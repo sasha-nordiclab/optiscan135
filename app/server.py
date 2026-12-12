@@ -38,7 +38,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from optiscan import frames, session  # noqa: E402
+from optiscan import dng, frames, session  # noqa: E402
 from optiscan.picture import chain, colour, crop, defects, detail, develop, fill, negative, noise, sharpness, stripes  # noqa: E402
 import dust  # noqa: E402  (app/dust.py)
 import orient  # noqa: E402  (app/orient.py)
@@ -46,6 +46,7 @@ import scanner  # noqa: E402  (app/scanner.py)
 
 STATIC = Path(__file__).resolve().parent / "static"
 STRIP_PIXELS = 43  # every 43rd pixel of the sensor: 120 wide
+AUTO_TURN = True  # frames nobody has turned are put upright when a scan is opened (Scan.turn_new); the tests switch it off
 TURNS_FILE = "turns.json"  # in the scan's folder: who turned each frame last, "auto" or "hand"
 SKY, SKY_SHARE, SKY_MORE = 0.85, 0.5, 0.4  # the upright guess: sky is above this share of the brightest; a side is the top when this share of it is sky, and this much more than of the side across
 TABLE_FINER = 4    # the picture of the pass on the cutting table: this many times finer than the strip
@@ -63,6 +64,11 @@ def jpeg(rgb: np.ndarray, quality: int = 85) -> bytes:
 
 
 PREVIEW = 720  # the longest side of the export preview
+# OptiSave: a TIFF no larger than the detail of its frame needs. The frame's own sharpness (optiscan/picture/sharpness.py)
+# says up to which pitch the scanner gave detail; the file keeps that with a margin and no less than a share of the size.
+OPTISAVE_MARGIN = 1.15  # pixels per inch written for each one the sharper axis of the frame holds
+OPTISAVE_LEAST = 0.25  # never smaller than this share of the full size
+OPTISAVE_WORTH = 0.9  # a reduction to more than this is not made: it saves little and resamples the picture
 
 
 def export_options(source: dict) -> dict:
@@ -70,8 +76,8 @@ def export_options(source: dict) -> dict:
     margin_colour, with the defaults of an export that asks for nothing. ValueError says what is wrong."""
     fmt, border = source.get("format", "tiff"), source.get("border", "white")
     fit, colour_ = source.get("fit"), source.get("margin_colour", "white")
-    if fmt not in ("tiff", "tiff-prophoto", "jpeg", "instagram") or border not in ("white", "black", "crop"):
-        raise ValueError("format: tiff, tiff-prophoto, jpeg or instagram; border: white, black or crop")
+    if fmt not in ("tiff", "tiff-prophoto", "jpeg", "instagram", "dng") or border not in ("white", "black", "crop"):
+        raise ValueError("format: tiff, tiff-prophoto, jpeg, instagram or dng; border: white, black or crop")
     if fit in ("", None):
         fit = None
     elif fit not in ("crop", "pad", "none"):
@@ -85,7 +91,8 @@ def export_options(source: dict) -> dict:
             raise ValueError
     except (TypeError, ValueError):
         raise ValueError("margin: a number from 0 to 20 (percent of the picture's shorter side)") from None
-    return {"format": fmt, "border": border, "fit": fit, "margin": margin, "margin_colour": colour_}
+    optisave = source.get("optisave") in (True, "1", "true") and fmt in ("tiff", "tiff-prophoto")
+    return {"format": fmt, "border": border, "fit": fit, "margin": margin, "margin_colour": colour_, "optisave": optisave}
 
 
 BODY_LIMIT = 1 << 20  # largest JSON body a request may carry
@@ -228,6 +235,7 @@ class Scan:
         self.turn_undo: dict = {}  # frame: (turn before, turn after, who turned it before) of the last automatic turn
         self.export_started, self.export_ends = 0.0, []  # when this export began, and when each of its frames was written
         self.export_state = {"running": False}  # how far the export is: the page asks while its request is out (GET /api/export)
+        self.export_saved: list = []  # of the last export with OptiSave: the frames written smaller
         self.export_dust = {"repaired": [], "unrepaired": []}  # of the last export: the frames whose dust was repaired, and those where it could not be
         self.calibration, self.bad_columns, self.ckey = self._calibration()
         self.cut = self._read_cut()
@@ -432,6 +440,11 @@ class Scan:
         passes = self._frame_passes()
         self.fills = self.with_pass(lambda samples, data: {n: self._frame_fill(data, n, passes) for n in sorted(previews)})
         self.strip_size = Image.open(io.BytesIO(self.strip_jpg)).size
+        try:
+            self.turn_new()
+        except Exception:  # a scan opens whether or not its frames could be turned
+            import traceback
+            traceback.print_exc()
         self.done, self.ready, self.stage = self.total, True, "ready"
 
     def _cached(self):
@@ -674,6 +687,22 @@ class Scan:
                     path.write_text(json.dumps(self.sharp[n]))
             return self.sharp[n]
 
+    def optisave(self, n: int) -> dict:
+        """How large OptiSave writes frame n: {"scale" (1: at full size), "dpi" (of the file), "detail_dpi" (what the
+        sharper axis of the frame holds, None when not measured), "why"}. A frame whose sharpness could not be measured,
+        or whose detail reaches the pixel pitch, stays at full size."""
+        s = self.sharpness(n)
+        pitch = s.get("nominal_dpi") or self.dpi
+        found = [s[a]["detail_dpi"] for a in ("across", "along") if s.get(a, {}).get("status") == "cutoff" and s[a].get("detail_dpi")]
+        full = any(s.get(a, {}).get("status") == "full" for a in ("across", "along"))
+        if full or len(found) < 2:  # one axis without a cut-off: nothing says the frame holds less there
+            return {"scale": 1.0, "dpi": pitch, "detail_dpi": None, "why": "detail up to the pixel pitch" if full else "sharpness not measured"}
+        detail_dpi = max(found)
+        scale = max(OPTISAVE_LEAST, min(1.0, OPTISAVE_MARGIN * detail_dpi / pitch))
+        if scale > OPTISAVE_WORTH:
+            return {"scale": 1.0, "dpi": pitch, "detail_dpi": detail_dpi, "why": "the frame needs nearly the full size"}
+        return {"scale": round(scale, 3), "dpi": round(pitch * scale), "detail_dpi": detail_dpi, "why": f"detail up to {detail_dpi} dpi"}
+
     def noise(self, n: int) -> dict:
         """The signal to noise of frame n (optiscan/picture/noise.py), from the samples of pass.raw inside its window:
         measured on the first request, kept in memory and in app-cache/noise-<n>.json."""
@@ -823,7 +852,7 @@ class Scan:
         return out.getvalue()
 
     def export(self, numbers: list[int], fmt: str = "tiff", border: str = "white", into: Path | None = None,
-               fit: str | None = None, margin: float = 0, margin_colour: str = "white") -> list[str] | None:
+               fit: str | None = None, margin: float = 0, margin_colour: str = "white", optisave: bool = False) -> list[str] | None:
         # "tiff": 16 bit, tagged sRGB; "tiff-prophoto": 16 bit, ProPhoto RGB (same colours, converted last)
         """Writes the frames at full size, with the numbers of the strip and the saved settings, into a folder of
         its own for each format in <scan dir>/export/ (EXPORT_FOLDERS): fmt "tiff" (16 bit), "jpeg" (quality 95,
@@ -835,6 +864,8 @@ class Scan:
             return None
         try:
             self.export_dust = {"repaired": [], "unrepaired": []}
+            self.export_saved = []  # OptiSave: per frame written smaller, its label, share of the full size and pixels
+            sizes = {n: self.optisave(n) for n in numbers} if optisave and fmt in ("tiff", "tiff-prophoto") else {}  # measured before the pass is held
             self.export_started, self.export_ends = time.time(), []
             space = "prophoto" if fmt == "tiff-prophoto" else "srgb"
             folder = into if into is not None else self.dir / "export" / EXPORT_FOLDERS[fmt]
@@ -849,14 +880,23 @@ class Scan:
                     s = self.look(self.settings(n))  # read once: an edit made while the frame is written does not part the picture from its key
                     label = self.labels[n - 1] if n <= len(self.labels) else n  # the number on the film
                     self.export_state = {"running": True, "format": fmt, "frame": label, "at": i, "of": len(numbers), "what": "developing", "done": 0, "total": 0,
-                                         "file": f"{stem}-{label}.{'tif' if fmt in ('tiff', 'tiff-prophoto') else 'jpg'}", "started": self.export_started}
-                    grain = self.grain_level(n, s) if self.needs_grain(s) else None
+                                         "file": f"{stem}-{label}.{EXPORT_EXT.get(fmt, 'jpg')}", "started": self.export_started}
                     window = self.windows[n - 1]
+                    if fmt == "dng":  # the scanner's samples as they are: nothing developed, no dust repair, no grain
+                        path = folder / f"{stem}-{label}.dng"
+                        self._dng(data, n, s, label, path)
+                        files.append(str(path.relative_to(self.dir)) if path.is_relative_to(self.dir) else str(path))
+                        self.export_ends.append(time.time())
+                        continue
+                    grain = self.grain_level(n, s) if self.needs_grain(s) else None
                     touch = self._dust(n, s, grain, label, space, data)
                     if fmt in ("tiff", "tiff-prophoto"):
                         path = folder / f"{stem}-{label}.tif"
-                        develop.export_frame(data, window, self.dpi, self.mirror, self.gains, self.numbers, n, s, path, grain=grain,
-                                             space=space, touch=touch)
+                        scale = sizes.get(n, {}).get("scale", 1.0)
+                        size = develop.export_frame(data, window, self.dpi, self.mirror, self.gains, self.numbers, n, s, path, grain=grain,
+                                                    space=space, touch=touch, scale=scale)
+                        if scale < 1:
+                            self.export_saved.append({"frame": label, "scale": scale, "size": list(size), "dpi": sizes[n]["dpi"]})
                     else:
                         path = folder / f"{stem}-{label}.jpg"
                         words = develop.developed(data, window, self.dpi, self.mirror, self.gains, self.numbers, n, s, grain)
@@ -874,6 +914,24 @@ class Scan:
         finally:
             self.export_state = {"running": False}
             self.export_lock.release()
+
+    def _dng(self, data, n: int, s: dict, label, path: Path) -> None:
+        """Frame n as a DNG (optiscan/dng.py): the samples of the pass inside the frame's window, linear and a negative
+        still (streaks taken out as in every picture of the frame, turned and mirrored as the export puts it), a small
+        positive as the file's preview, and inside the file what the editor needs to develop it the same way again:
+        the settings of the frame and the numbers of the film."""
+        x0, x1, y0, y1 = self.windows[n - 1]
+        picture = negative.window(data, x0, x1, y0, y1, self.dpi, False, self.gains)
+        words = np.ascontiguousarray(develop.orient(np.clip(np.round(picture), 0, 65535).astype("<u2"), self.mirror, s["rotation"]))
+        with Image.open(io.BytesIO(self.preview(n, "jpeg", size=1024)[0])) as small:
+            small = small.convert("RGB")
+            preview = (*small.size, small.tobytes())
+        notes = json.dumps({"program": "NordicLab OptiScan 135", "notes": 1, "scan": self.dir.name, "frame": label,
+                            "picture": "the scanner's samples, linear: a negative as scanned, not developed",
+                            "dpi": develop.pitch_dpi(self.dpi, data.shape[1]), "mirror": bool(self.mirror), "settings": s, "film": self.numbers},
+                           default=lambda v: v.tolist() if hasattr(v, "tolist") else str(v))
+        height, width = words.shape[:2]
+        dng.write(path, width, height, (row.tobytes() for row in words), develop.pitch_dpi(self.dpi, data.shape[1]), preview, notes)
 
     def export_progress(self) -> dict:
         """export_state for the page, with the time: "started" (epoch s), "elapsed", "file" (being written) and "eta"
@@ -894,14 +952,16 @@ class Scan:
             state["eta"] = round(spent * (total - done) / done + max(0.0, later), 1) if done else None
         return state
 
-    def preview(self, n: int, fmt: str, border: str = "white", fit: str | None = None, margin: float = 0, margin_colour: str = "white") -> tuple[bytes, str | None]:
-        """What the export would write for frame n, as a JPEG whose longest side is at most PREVIEW pixels, made from a
-        reduced render (never the full develop); the other formats give the reduced frame as is. The kept patch of the
+    def preview(self, n: int, fmt: str, border: str = "white", fit: str | None = None, margin: float = 0, margin_colour: str = "white",
+                size: int = PREVIEW) -> tuple[bytes, str | None]:
+        """What the export would write for frame n, as a JPEG whose longest side is at most `size` pixels (0: the frame at
+        its full size, which takes seconds), made from a reduced render (never the full develop: no detail settings); the
+        other formats give the reduced frame as is. The kept patch of the
         dust repair is put in when there is one for the frame as it is now, and never made here. Returns the JPEG and
         what is known of the dust: "repaired", "marks" (marked, no current patch) or None."""
         d = self.density[n]
         s = self.look(self.settings(n))
-        rgb = chain.to_bytes(self.render(n, negative.binned(d, max(1, -(-max(d.shape[:2]) // PREVIEW)))))
+        rgb = chain.to_bytes(self.render(n, negative.binned(d, max(1, -(-max(d.shape[:2]) // size)) if size else 1)))
         rgb = np.ascontiguousarray(np.rot90(rgb, -s["rotation"] // 90))
         state = None
         marks = dust.marks_of(self)
@@ -916,8 +976,8 @@ class Scan:
         if fmt == "instagram":
             out = develop.instagram_image(rgb.astype(np.uint16) * 257, border, fit, margin, margin_colour)
             h, w = out.shape[:2]
-            if max(h, w) > PREVIEW:
-                f = PREVIEW / max(h, w)
+            if size and max(h, w) > size:
+                f = size / max(h, w)
                 out = np.asarray(Image.fromarray(out).resize((max(1, round(w * f)), max(1, round(h * f))), Image.LANCZOS))
             rgb = out
         buf = io.BytesIO()
@@ -1039,6 +1099,31 @@ class Scan:
         self.turn_undo = undo_
         return {"turns": out, "frames": frames_}
 
+    def turn_new(self) -> list:
+        """Puts upright the frames nobody has turned yet, when a scan is opened: a frame without a record in turns.json
+        that still lies as scanned (turn 0) is asked about once, and with a sure answer it is turned and recorded as
+        "auto" (also when the answer is "as it lies", so that it is not asked again). By the model only: the guess from
+        the sky is for the button, where the person sees what it did. A frame turned by hand, or turned before there
+        were records, is left alone; an unsure frame is asked again at the next opening. Returns the frames turned.
+        The turns can be put back with Undo of the cut table."""
+        if not AUTO_TURN or not orient.available():
+            return []
+        by, turned, marks = self.turned_by(), [], {}
+        for n in sorted(self.density):
+            if str(n) in by or self.settings(n)["rotation"] != 0:
+                continue
+            turn, how, _ = self.upright_of(n)
+            if how != "model" or turn is None:
+                continue
+            marks[n] = "auto"
+            if turn:
+                self.turn_undo[n] = (0, turn, None)
+                self.put_settings(n, {**self.settings(n), "rotation": turn})
+                turned.append(n)
+        if marks:
+            self.mark_turns(marks)
+        return turned
+
     def thumb(self, n: int, size: int = 240) -> bytes:
         """The frame from its preview, about `size` pixels wide before the turn (no more than the preview has)."""
         d = self.density[n]
@@ -1066,7 +1151,8 @@ def scan_label(name: str, lines: int, width: int) -> str:
 
 
 # The folder of each format of the export beside a scan, in <scan dir>/export/: two formats never write over each other.
-EXPORT_FOLDERS = {"tiff-prophoto": "tiff-prophoto", "tiff": "tiff-srgb", "jpeg": "jpeg", "instagram": "instagram"}
+EXPORT_FOLDERS = {"tiff-prophoto": "tiff-prophoto", "tiff": "tiff-srgb", "jpeg": "jpeg", "instagram": "instagram", "dng": "dng"}
+EXPORT_EXT = {"tiff-prophoto": "tif", "tiff": "tif", "dng": "dng"}  # the others: jpg
 
 
 def folder_bytes(folder: Path) -> int:
@@ -1296,6 +1382,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(body, "application/octet-stream", headers={"X-Width": d.shape[1], "X-Height": d.shape[0]})
             if what == "sharpness":
                 return self.json(scan.sharpness(n))
+            if what == "optisave":  # how large OptiSave would write the frame
+                return self.json(scan.optisave(n))
             if what == "noise":
                 return self.json(scan.noise(n))
             if what == "thumb.jpg":
@@ -1341,9 +1429,10 @@ class Handler(BaseHTTPRequestHandler):
                 n = qint(query, "frame", None, 1, 1 << 30)
                 if n not in scan.density:
                     raise ValueError("no such frame")
+                size = qint(query, "size", PREVIEW, 0, 1 << 16)
             except ValueError as e:
                 return self.json({"error": str(e)}, 400)
-            body, state = scan.preview(n, options["format"], options["border"], options["fit"], options["margin"], options["margin_colour"])
+            body, state = scan.preview(n, options["format"], options["border"], options["fit"], options["margin"], options["margin_colour"], size)
             return self.send(body, "image/jpeg", headers={"X-Dust": state} if state else None)
         if parts[1:] == ["export"] and method == "POST":
             options = self.body()
@@ -1363,12 +1452,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self.json({"error": f"The export folder is not there: {options['folder']}. Choose another."}, 400)
             started = time.time()
             scan.export_note = ""
-            files = scan.export(wanted, fmt, opts["border"], into, opts["fit"], opts["margin"], opts["margin_colour"])
+            files = scan.export(wanted, fmt, opts["border"], into, opts["fit"], opts["margin"], opts["margin_colour"], opts["optisave"])
             if files is None:
                 return self.json({"error": "an export is running"}, 409)
             out = {"files": files, "seconds": round(time.time() - started, 1)}
             if scan.export_note:
                 out["note"] = scan.export_note
+            if opts["optisave"]:
+                out["optisave"] = scan.export_saved
             if scan.export_dust["repaired"] or scan.export_dust["unrepaired"]:
                 out["dust"] = scan.export_dust
             return self.json(out)

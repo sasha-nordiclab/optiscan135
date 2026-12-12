@@ -907,18 +907,16 @@ class Activity(Base):
         self.assertEqual((revision, len(rows)), (2, 0))
         self.assertEqual(station.strip_view(0)[2], 2)
 
-    def test_a_later_pass_of_a_frame_is_not_drawn_over_the_first(self):
-        # the shading table of each exposure brings a longer pass to the level of the first: drawn over it scaled by the
-        # exposures, the live picture turned red (2026-12-10)
+    def test_a_later_pass_of_a_frame_is_shown_over_the_first(self):
+        # every pass of a frame is shown by itself while it runs, as the sensor gave it; not scaled by the exposures,
+        # which turned the live picture red (2026-12-10)
         station = self.station()
-        station.scan_frames({"name": "preview", "frames": [{"exposure": 2.5}, {"exposure": 0}, {"exposure": 0}], "mirror": False})
-        wait(station, 60)
-        alone = [r.copy() for r in station._fine]
         station.scan_frames({"name": "preview", "frames": [{"exposure": 2.5, "colours": True}, {"exposure": 0}, {"exposure": 0}], "mirror": False})
         s = wait(station, 60)
-        self.assertEqual(s["pass"]["revision"], 0)
-        self.assertEqual(len(station.strip_changes(0)[2]), 0)
-        self.assertTrue(all(np.array_equal(a, b) for a, b in zip(alone, station._fine)))
+        self.assertGreater(s["pass"]["revision"], 0)
+        _, first, rows = station.strip_changes(0, True)
+        self.assertGreater(len(rows), 0)
+        self.assertLess(first, len(station._fine))
         self.assertGreaterEqual(s["pass"]["at_fine"], 0)
 
 

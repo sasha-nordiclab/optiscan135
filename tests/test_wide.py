@@ -85,6 +85,10 @@ class Corrected(unittest.TestCase):
         for y in range(10):
             self.assertTrue(np.all(out[y, 1::2] == 1000 + y))
             self.assertTrue(np.all(out[y, 0::2] == 5000 + max(y - 2, 0)))
+        back = wide.corrected(s, 0, 10, np.zeros((PIXELS, 3), np.float32), np.ones((PIXELS, 3), np.float32), -2)
+        for y in range(10):  # a pass that ran backwards: the other row is the early one
+            self.assertTrue(np.all(back[y, 1::2] == 1000 + y))
+            self.assertTrue(np.all(back[y, 0::2] == 5000 + min(y + 2, len(s) - 1)))
         out = wide.corrected(s, 3, 6, np.zeros((PIXELS, 3), np.float32), np.ones((PIXELS, 3), np.float32), 4)
         self.assertTrue(np.all(out[0, 0::2] == 5000))       # y = 3, 3 - 4 < 0
         self.assertTrue(np.all(out[2, 0::2] == 5001))       # y = 5

@@ -544,7 +544,8 @@ class Driver:
         (out / "sensor.json").write_text(json.dumps(widescan.info(run), indent=1) + "\n")
         self._emit("scan", "develop")
         for p, source, path in zip(passes, captured, paths):
-            wide.develop(out, report=lambda text: None, sensor=source.name, out=path.name, exposure=p["exposure"], average=average)
+            wide.develop(out, report=lambda text: None, sensor=source.name, out=path.name, exposure=p["exposure"], average=average,
+                         reverse=bool(p.get("reverse")))
             if average:
                 source.unlink()
 

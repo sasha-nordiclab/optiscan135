@@ -9,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
 import server  # noqa: E402
+server.AUTO_TURN = False  # the tests open scans without asking the turn model about every frame
 
 
 class Project(unittest.TestCase):

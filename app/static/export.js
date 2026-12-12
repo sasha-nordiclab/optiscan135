@@ -6,10 +6,11 @@
 import { pref, setPref } from "./prefs.js";
 
 const $ = (id) => document.getElementById(id);
-const FORMATS = { "tiff-prophoto": "TIFF 16 bit, ProPhoto RGB", tiff: "TIFF 16 bit, sRGB", jpeg: "JPEG full size", instagram: "JPEG for Instagram" };
-const SHORT = { "tiff-prophoto": "TIFF ProPhoto", tiff: "TIFF sRGB", jpeg: "JPEG", instagram: "Instagram" };
-const EXT = { "tiff-prophoto": "tif", tiff: "tif", jpeg: "jpg", instagram: "jpg" };
-const SUB = { "tiff-prophoto": "tiff-prophoto", tiff: "tiff-srgb", jpeg: "jpeg", instagram: "instagram" };  // server.py EXPORT_FOLDERS
+// DNG first: the format of a first start and of "+ Format" (the author's choice, 2026-12-12)
+const FORMATS = { dng: "DNG: the raw scan, settings inside", "tiff-prophoto": "TIFF 16 bit, ProPhoto RGB", tiff: "TIFF 16 bit, sRGB", jpeg: "JPEG full size", instagram: "JPEG for Instagram" };
+const SHORT = { "tiff-prophoto": "TIFF ProPhoto", tiff: "TIFF sRGB", jpeg: "JPEG", instagram: "Instagram", dng: "DNG" };
+const EXT = { "tiff-prophoto": "tif", tiff: "tif", jpeg: "jpg", instagram: "jpg", dng: "dng" };
+const SUB = { "tiff-prophoto": "tiff-prophoto", tiff: "tiff-srgb", jpeg: "jpeg", instagram: "instagram", dng: "dng" };  // server.py EXPORT_FOLDERS
 const FITS = { crop: "Crop", pad: "Pad", none: "As is" };
 const FIT_TITLES = { crop: "Crop: a frame that is not 4:5 is cut to 4:5, 1080 x 1350", pad: "Pad: the whole frame inside 4:5, the rest of the 1080 x 1350 canvas filled with the border colour", none: "As is: nothing cropped, nothing added; the frame only made smaller to fit 1080 x 1350" };
 const COLOURS = { white: "White", black: "Black" };
@@ -17,13 +18,13 @@ const COLOURS = { white: "White", black: "Black" };
 let scan = null;  // {name, path, frames} of the open scan
 let ticked = new Set();
 let focus = 0;  // the target the preview shows
-let lastFrame = 0;  // the frame clicked last: the one the preview shows (else the first ticked)
+let lastFrame = 0;  // the frame clicked last: the one the large picture shows (else the first)
 
 // The targets; the export options kept before there were targets (one format, one folder) become the first.
 function targets() {
   const kept = pref("export", {});
   const list = Array.isArray(kept.targets) && kept.targets.length ? kept.targets.map((t) => ({ ...t }))
-    : [{ on: true, format: FORMATS[kept.format] ? kept.format : "tiff-prophoto", border: kept.border,
+    : [{ on: true, format: FORMATS[kept.format] ? kept.format : "dng", border: kept.border,
       ...(kept.folder ? { folder: kept.folder, folderText: kept.folderText } : {}) }];
   // The Instagram options: what was once one choice "border" (white, black, crop) is now fit, size and colour.
   for (const t of list) {
@@ -35,7 +36,9 @@ function targets() {
   return list;
 }
 // What is sent for a target: the options of POST /api/export and of the preview (fit, size and colour only for Instagram).
-const options = (t) => ({ format: t.format, ...(t.format === "instagram" ? { border: t.colour, fit: t.fit, margin: t.margin, margin_colour: t.colour } : {}) });
+const isTiff = (t) => EXT[t.format] === "tif";
+const options = (t) => ({ format: t.format, ...(t.format === "instagram" ? { border: t.colour, fit: t.fit, margin: t.margin, margin_colour: t.colour } : {}),
+  ...(isTiff(t) && t.optisave ? { optisave: true } : {}) });
 const keep = (list) => setPref("export", { targets: list });
 const lastPart = (path) => path.split("/").filter(Boolean).pop() || path;
 
@@ -64,12 +67,15 @@ function drawTargets() {
     el.innerHTML = `<div class="row"><input type="checkbox" class="on" title="Write this format at Export"${t.on ? " checked" : ""}>`
       + `<select class="fmt" title="Format">${Object.entries(FORMATS).map(([v, n]) => `<option value="${v}"${v === t.format ? " selected" : ""}>${n}</option>`).join("")}</select>`
       + `<button class="del" title="Remove this format"${list.length > 1 ? "" : " disabled"}>&times;</button></div>`
+      + `<div class="row opti"${isTiff(t) ? "" : " hidden"}><label title="OptiSave: each frame is written no larger than its own detail needs. The sharpness of the frame says up to how many dpi the scanner gave detail; the TIFF is made that fine with a margin of 15 %, never below a quarter of the size, and stays at full size when that would save under 10 %. A soft frame or an Ultra scan becomes a much smaller file with the same detail"><input type="checkbox" class="optisave"${t.optisave ? " checked" : ""}> OptiSave: only as large as the detail</label></div>`
+      + `<div class="saving" title="What OptiSave does with the frame shown"></div>`
+      + `<div class="about"${t.format === "dng" ? "" : " hidden"} title="A DNG holds the frame as the scanner read it: linear 16 bit, still a negative, nothing developed, no dust repair. The editor's settings of the frame and the numbers of the film are kept inside the file (XMP and DNGPrivateData), and a small positive as its preview. Other programs show the negative">The frame as scanned (a negative), the editor's settings inside</div>`
       + `<div class="ig"${t.format === "instagram" ? "" : " hidden"}>`
-      + `<div class="row"><span class="seg fit" title="What is done with a frame that is not 4:5">${Object.entries(FITS).map(([v, n]) => `<button data-v="${v}" title="${FIT_TITLES[v]}"${v === t.fit ? ' class="on"' : ""}>${n}</button>`).join("")}</span></div>`
-      + `<div class="row"><label title="Border: a margin round the picture on all four sides, in per cent of its shorter side (0 to 20)">Border <input type="number" class="margin" min="0" max="20" step="0.5" value="${t.margin}"> %</label>`
+      + `<div class="row"><span class="lab">Fit</span><span class="seg fit" title="What is done with a frame that is not 4:5">${Object.entries(FITS).map(([v, n]) => `<button data-v="${v}" title="${FIT_TITLES[v]}"${v === t.fit ? ' class="on"' : ""}>${n}</button>`).join("")}</span></div>`
+      + `<div class="row"><span class="lab">Border</span><label title="Border: a margin round the picture on all four sides, in per cent of its shorter side (0 to 20)"><input type="number" class="margin" min="0" max="20" step="0.5" value="${t.margin}"> %</label>`
       + `<span class="seg quick"><button data-m="5" title="A border of 5 %">5</button><button data-m="10" title="A border of 10 %">10</button></span></div>`
-      + `<div class="row"><span class="seg colour" title="The colour of the border and of the padding">${Object.entries(COLOURS).map(([v, n]) => `<button data-v="${v}"${v === t.colour ? ' class="on"' : ""}>${n}</button>`).join("")}</span></div></div>`
-      + `<div class="row"><button class="folder"></button><button class="default" title="Back to the folder next to the scan"${t.folder ? "" : " hidden"}>Default</button><button class="show" title="Show this folder in the Finder">Show</button></div>`
+      + `<div class="row"><span class="lab">Colour</span><span class="seg colour" title="The colour of the border and of the padding">${Object.entries(COLOURS).map(([v, n]) => `<button data-v="${v}"${v === t.colour ? ' class="on"' : ""}>${n}</button>`).join("")}</span></div></div>`
+      + `<div class="row"><span class="lab">Folder</span><button class="folder"></button><button class="default" title="Back to the folder next to the scan"${t.folder ? "" : " hidden"}>Default</button><button class="show" title="Show this folder in the Finder">Show</button></div>`
       + `<div class="where"></div>`;
     const folder = el.querySelector(".folder");
     folder.textContent = t.folder ? `Into ${lastPart(t.folderText || t.folder)}` : "Next to the scan";
@@ -80,6 +86,7 @@ function drawTargets() {
     const change = (part) => { const now = targets(); now[i] = { ...now[i], ...part }; keep(now); drawTargets(); };
     el.querySelector(".on").onchange = (e) => change({ on: e.target.checked });
     el.querySelector(".fmt").onchange = (e) => change({ format: e.target.value });
+    el.querySelector(".optisave").onchange = (e) => change({ optisave: e.target.checked });
     el.querySelectorAll(".fit button").forEach((b) => (b.onclick = () => change({ fit: b.dataset.v })));
     el.querySelectorAll(".colour button").forEach((b) => (b.onclick = () => change({ colour: b.dataset.v })));
     el.querySelectorAll(".quick button").forEach((b) => (b.onclick = () => change({ margin: +b.dataset.m })));
@@ -119,35 +126,85 @@ function note(text, title = "") {
   $("ex-note").title = title;
 }
 
-// ---------- the preview: the chosen frame as the chosen format writes it, a little after the last change ----------
-let previewTimer = 0, previewSeq = 0;
-function schedulePreview() {
+// ---------- the large picture: the frame clicked in the strip as the chosen format writes it ----------
+// At once the picture of the strip (loaded already), then a quick small render, then one as sharp as its place on the
+// screen can show. A click on it: the frame at its full size (seconds for the first look), a click again: back.
+const ROUGH = 720;  // server.py PREVIEW: the quick render
+let previewTimer = 0, previewSeq = 0, previewOf = "", zoomed = false;
+const zoomAt = { x: 0.5, y: 0.5 };  // the place of the picture clicked for the full size, as shares of its sides
+const shownFrame = () => (scan?.frames.find((f) => f.number === lastFrame) || scan?.frames[0])?.number;
+function schedulePreview(now) {
   clearTimeout(previewTimer);
-  previewTimer = setTimeout(drawPreview, 350);
+  previewTimer = setTimeout(drawPreview, now ? 0 : 350);
+}
+function setPicture(src, mine) {  // mine: an object URL, freed when the next picture takes its place
+  const img = $("ex-preview-img");
+  if (img.dataset.url) URL.revokeObjectURL(img.dataset.url);
+  img.dataset.url = mine ? src : "";
+  img.src = src;
 }
 async function drawPreview() {
-  const box = $("ex-preview"), list = targets();
-  const n = scan && ticked.has(lastFrame) ? lastFrame : scan?.frames.find((f) => ticked.has(f.number))?.number;
-  const t = list[focus] || list[0];
+  const box = $("ex-preview"), pane = $("ex-preview-box"), list = targets(), n = shownFrame(), t = list[focus] || list[0];
   box.hidden = !n || !t;
   if (box.hidden) return;
-  const seq = ++previewSeq, q = new URLSearchParams({ frame: n, ...options(t) });
-  $("ex-preview-note").textContent = `Frame ${n}, ${SHORT[t.format]}…`;
+  drawSaving();
+  const seq = ++previewSeq, key = `${scan.name}/${scan.at}/${n}`, f = scan.frames.find((x) => x.number === n);
+  const say = (more) => { $("ex-preview-note").textContent = `Frame ${f.label ?? n}, ${SHORT[t.format]}${ticked.has(n) ? "" : ", not ticked: not exported"}${more}`; };
+  if (previewOf !== key) {  // another frame: its small picture until the renders come
+    previewOf = key;
+    box.classList.remove("zoom");
+    setPicture(`/api/frame/${n}/thumb.jpg?v=${scan.at}`);
+  }
   try {
-    const r = await fetch(`/api/export/preview?${q}`);
-    if (seq !== previewSeq) return;
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
-    const dust = r.headers.get("X-Dust"), url = URL.createObjectURL(await r.blob());
-    const img = $("ex-preview-img");
-    if (img.dataset.url) URL.revokeObjectURL(img.dataset.url);
-    img.src = img.dataset.url = url;
-    $("ex-preview-note").textContent = `Frame ${n}, ${SHORT[t.format]}${dust === "marks" ? ". Dust repair is made at export" : dust === "repaired" ? ". Dust repaired" : ""}`;
+    const screen = Math.ceil(Math.max(pane.clientWidth, pane.clientHeight) * (window.devicePixelRatio || 1));
+    let dust = null;
+    for (const size of [ROUGH, ...(zoomed ? [0] : screen > ROUGH ? [screen] : [])]) {
+      say(size === ROUGH ? "…" : size ? ", sharpening…" : ", loading the full size…");
+      const r = await fetch(`/api/export/preview?${new URLSearchParams({ frame: n, size, ...options(t) })}`);
+      if (seq !== previewSeq) return;
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+      dust = r.headers.get("X-Dust");
+      const url = URL.createObjectURL(await r.blob());
+      if (seq !== previewSeq) { URL.revokeObjectURL(url); return; }
+      setPicture(url, true);
+      if (!size) {  // the full size: shown pixel for pixel, the place clicked in the middle
+        await $("ex-preview-img").decode().catch(() => {});
+        if (seq !== previewSeq) return;
+        box.classList.add("zoom");
+        pane.scrollLeft = zoomAt.x * pane.scrollWidth - pane.clientWidth / 2;
+        pane.scrollTop = zoomAt.y * pane.scrollHeight - pane.clientHeight / 2;
+      }
+    }
+    say(`${dust === "marks" ? ". Dust repair is made at export" : dust === "repaired" ? ". Dust repaired" : ""}${zoomed ? ". Full size: click to fit" : ""}`);
   } catch (e) {
-    if (seq === previewSeq) $("ex-preview-note").textContent = `No preview: ${e.message}`;
+    if (seq === previewSeq) say(`. No preview: ${e.message}`);
   }
 }
+// Under a TIFF format with OptiSave: how large the frame shown would be written (asked once per frame: the first
+// answer measures the frame's sharpness from the pass, seconds).
+const savings = new Map();
+async function drawSaving() {
+  const n = shownFrame(), key = scan ? `${scan.name}/${n}` : "";
+  const lines = [...$("ex-targets").querySelectorAll(".saving")], list = targets();
+  lines.forEach((el, i) => { if (!(n && isTiff(list[i] || {}) && list[i].optisave)) el.textContent = ""; });
+  if (!n || !list.some((t) => isTiff(t) && t.optisave)) return;
+  if (!savings.has(key)) savings.set(key, fetch(`/api/frame/${n}/optisave`).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+  const o = await savings.get(key), f = scan?.frames.find((x) => x.number === n);
+  if (n !== shownFrame() || !f) return;
+  const text = !o ? "" : o.scale < 1 ? `Frame ${f.label ?? n}: ${Math.round(100 * o.scale)} % of the size, ${o.dpi} dpi (${o.why}); the file about ${Math.round(100 * o.scale * o.scale)} % as large`
+    : `Frame ${f.label ?? n}: full size (${o.why})`;
+  [...$("ex-targets").querySelectorAll(".saving")].forEach((el, i) => { const t = targets()[i]; el.textContent = t && isTiff(t) && t.optisave ? text : ""; });
+}
+$("ex-preview-img").onclick = (e) => {
+  zoomed = !zoomed;
+  const box = e.target.getBoundingClientRect();
+  Object.assign(zoomAt, zoomed ? { x: (e.clientX - box.left) / box.width, y: (e.clientY - box.top) / box.height } : { x: 0.5, y: 0.5 });
+  if (!zoomed) $("ex-preview").classList.remove("zoom");
+  schedulePreview(true);
+};
 
-// ---------- the frames ----------
+// ---------- the frames: a strip, one under another ----------
+// A click on a frame shows it large; only its box says whether it is exported.
 async function loadFrames() {
   const r = await fetch("/api/scan");
   const s = r.ok ? await r.json() : null;
@@ -156,26 +213,37 @@ async function loadFrames() {
   scan = { name: s.name, path: s.path, frames: s.frames, at: fresh || !scan ? Date.now() : scan.at };  // at: the thumbnails' version
   if (fresh) ticked = new Set(s.frames.map((f) => f.number));
   drawFrames();
+  schedulePreview(true);
+}
+const cardOf = (n) => $("ex-frames").querySelector(`.ex-card[data-n="${n}"]`);
+function show(n) {
+  lastFrame = n;
+  for (const c of $("ex-frames").children) c.classList.toggle("shown", +c.dataset.n === n);
+  cardOf(n)?.scrollIntoView({ block: "nearest" });
+  schedulePreview(true);
+}
+function tick(n, on) {
+  on ? ticked.add(n) : ticked.delete(n);
+  const card = cardOf(n);
+  card?.classList.toggle("on", on);
+  if (card) card.querySelector("input").checked = on;
+  count();
+  if (n === shownFrame()) schedulePreview(true);  // its line says whether it is exported
 }
 function drawFrames() {
   const grid = $("ex-frames");
   grid.replaceChildren();
   $("ex-empty").textContent = scan ? "" : "No scan is open. Scan, or open one in the Scan window.";
-  const v = scan?.at;
+  const v = scan?.at, now = shownFrame();
   for (const f of scan?.frames || []) {
-    const card = document.createElement("div");
-    card.className = `ex-card${ticked.has(f.number) ? " on" : ""}`;
-    card.title = `Frame ${f.label ?? f.number}: click to tick or untick`;
-    card.innerHTML = `<img alt="" src="/api/frame/${f.number}/thumb.jpg?v=${v}"><span>${f.label ?? f.number}</span><input type="checkbox"${ticked.has(f.number) ? " checked" : ""}>`;
-    card.onclick = () => {
-      const on = !ticked.has(f.number);
-      on ? ticked.add(f.number) : ticked.delete(f.number);
-      if (on) lastFrame = f.number;
-      schedulePreview();
-      card.classList.toggle("on", on);
-      card.querySelector("input").checked = on;
-      count();
-    };
+    const card = document.createElement("div"), name = f.label ?? f.number;
+    card.className = `ex-card${ticked.has(f.number) ? " on" : ""}${f.number === now ? " shown" : ""}`;
+    card.dataset.n = f.number;
+    card.title = `Frame ${name}: click to see it large`;
+    card.innerHTML = `<img alt="" src="/api/frame/${f.number}/thumb.jpg?v=${v}"><span>${name}</span><label title="Export frame ${name}"><input type="checkbox"${ticked.has(f.number) ? " checked" : ""}></label>`;
+    card.onclick = () => show(f.number);
+    card.querySelector("label").onclick = (e) => e.stopPropagation();  // the box only ticks: it does not change the frame shown
+    card.querySelector("input").onchange = (e) => tick(f.number, e.target.checked);
     grid.append(card);
   }
   count();
@@ -185,11 +253,23 @@ function count() {
   $("ex-count").textContent = scan ? `${n} of ${scan.frames.length} frames of ${scan.name} ticked` : "";
   $("ex-count").title = scan ? `The open scan: ${scan.path || scan.name}` : "";
   $("ex-go").disabled = !scan || !n;
-  if (!n) $("ex-preview").hidden = true;
+  if (!scan) $("ex-preview").hidden = true;
   $("ex-all").disabled = $("ex-none").disabled = !scan;
 }
-$("ex-all").onclick = () => { ticked = new Set((scan?.frames || []).map((f) => f.number)); drawFrames(); schedulePreview(); };
-$("ex-none").onclick = () => { ticked = new Set(); drawFrames(); };
+$("ex-all").onclick = () => { ticked = new Set((scan?.frames || []).map((f) => f.number)); drawFrames(); schedulePreview(true); };
+$("ex-none").onclick = () => { ticked = new Set(); drawFrames(); schedulePreview(true); };
+// The arrow keys go through the frames, Space ticks the one shown.
+window.addEventListener("keydown", (e) => {
+  if (!scan || !$("app").classList.contains("tab-export") || document.querySelector("dialog[open]") || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target.closest?.("select, textarea, input:not([type=checkbox])")) return;
+  const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key], n = shownFrame();
+  if (step) {
+    const i = scan.frames.findIndex((f) => f.number === n) + step;
+    if (scan.frames[i]) show(scan.frames[i].number);
+  } else if (e.key === " " && !e.target.closest?.("button, input")) tick(n, !ticked.has(n));
+  else return;
+  e.preventDefault();
+});
 
 // ---------- the work ----------
 // numbers: the frames (null: every frame). Writes every ticked target in turn; the line under the button and the
@@ -261,7 +341,9 @@ async function run(numbers) {
     const where = done.map((d) => `${SHORT[d.t.format]}: ${d.t.folder ? d.t.folderText || d.t.folder : `export/${SUB[d.t.format]} beside the scan`}`).join("; ");
     const title = done.map((d) => d.out.files.join(", ") + (d.out.note ? `. ${d.out.note}` : "")).join("\n");
     const dust = dustText(done);  // said in the line itself, not in its tooltip: dust left in a file is to be seen
-    note(`${files} file${plural(files)} in ${Math.round(seconds)} s. ${where}${dust ? `. ${dust}` : ""}`, title);
+    const small = done.flatMap((d) => (d.out.optisave || []).map((o) => `${o.frame}: ${Math.round(100 * o.scale)} %`));
+    const saved = done.some((d) => d.out.optisave) ? `. OptiSave: ${small.length ? `frame${plural(small.length)} ${[...new Set(small)].join(", ")} of the full size` : "every frame needed the full size"}` : "";
+    note(`${files} file${plural(files)} in ${Math.round(seconds)} s. ${where}${saved}${dust ? `. ${dust}` : ""}`, title);
     $("saved").textContent = `Exported: ${files} file${plural(files)}${dust ? `. ${dust}` : ""}`;
     $("saved").title = title;
     $("ex-delete").hidden = false;  // an export is done: the temporary project can go

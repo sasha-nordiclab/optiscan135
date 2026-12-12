@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "app"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import server  # noqa: E402
+server.AUTO_TURN = False  # the tests open scans without asking the turn model about every frame
 from optiscan.picture import detail, develop  # noqa: E402
 from test_dustexport import Bed, MARK  # noqa: E402
 
@@ -146,6 +147,57 @@ class Served(Bed):
             self.assertTrue(json.loads(body)["error"])
         for query in ("frame=1&format=instagram&margin=99", "frame=1&format=instagram&fit=x", "frame=99&format=instagram", "frame=abc"):
             self.assertEqual(self.call("/api/export/preview?" + query)[0], 400, query)
+
+    def test_optisave_writes_a_tiff_as_large_as_the_detail_of_the_frame_needs(self):
+        def sharp(across, along, status="cutoff"):
+            return {"nominal_dpi": 3600, "across": {"status": status, "detail_dpi": across}, "along": {"status": status, "detail_dpi": along}}
+
+        with mock.patch.object(self.scan, "sharpness", return_value=sharp(1500, 1800)):
+            o = self.scan.optisave(1)
+            self.assertEqual((o["scale"], o["dpi"], o["detail_dpi"]), (0.575, 2070, 1800))  # the sharper axis, 15 % above it
+            status, body, _ = self.call("/api/export", {"frames": [1], "format": "tiff", "optisave": True})
+            self.assertEqual(status, 200)
+            out = json.loads(body)
+            with Image.open(self.folder / out["files"][0]) as im:
+                small = im.size
+            self.assertEqual(out["optisave"], [{"frame": out["optisave"][0]["frame"], "scale": 0.575, "size": list(small), "dpi": 2070}])
+            status, body, _ = self.call("/api/export", {"frames": [1], "format": "tiff"})
+            with Image.open(self.folder / json.loads(body)["files"][0]) as im:
+                full = im.size
+            self.assertNotIn("optisave", json.loads(body))
+            self.assertEqual(small, (round(full[0] * 0.575), round(full[1] * 0.575)))
+            self.assertEqual(json.loads(self.call("/api/frame/1/optisave")[1])["scale"], 0.575)
+        for found, why in ((sharp(3000, 3100), "nearly the full size"), (sharp(None, None, "full"), "pixel pitch"), (sharp(None, None, "none"), "not measured"),
+                           (sharp(100, 200), None)):
+            with mock.patch.object(self.scan, "sharpness", return_value=found):
+                o = self.scan.optisave(1)
+                self.assertEqual(o["scale"], 1.0 if why else server.OPTISAVE_LEAST, found)
+                if why:
+                    self.assertIn(why, o["why"])
+        self.assertFalse(server.export_options({"format": "jpeg", "optisave": True})["optisave"])  # for the TIFFs only
+
+    def test_a_dng_holds_the_scan_as_it_is_a_preview_and_the_settings(self):
+        from optiscan import dng
+
+        status, body, _ = self.call("/api/export", {"frames": [1], "format": "dng"})
+        self.assertEqual(status, 200)
+        path = self.folder / json.loads(body)["files"][0]
+        self.assertEqual((path.suffix, path.parent.name), (".dng", "dng"))
+        notes = json.loads(dng.read_notes(path))
+        self.assertEqual(notes["settings"], self.scan.look(self.scan.settings(1)))
+        self.assertEqual((notes["scan"], notes["program"]), (self.folder.name, "NordicLab OptiScan 135"))
+        self.assertIn("film", notes)
+        with Image.open(path) as im:  # the first directory: the small positive
+            self.assertEqual(im.mode, "RGB")
+            self.assertLessEqual(max(im.size), 1024)
+            tags = dict(im.tag_v2)
+        self.assertEqual(tuple(tags[50706]), (1, 4, 0, 0))  # DNGVersion
+        self.assertIn(b"optiscan:Settings", bytes(tags[700]))
+        with Image.open(self.folder / json.loads(self.call("/api/export", {"frames": [1], "format": "tiff"})[1])["files"][0]) as full:
+            size = full.size
+        raw = np.frombuffer(path.read_bytes()[-size[0] * size[1] * 6:], dtype="<u2")  # the raw picture is the end of the file
+        self.assertGreater(int(raw.max()), 255)  # 16 bit samples of the pass, as large as the developed frame
+        self.assertEqual(self.call("/api/export/preview?frame=1&format=dng")[0], 200)
 
     def test_the_preview_is_a_small_jpeg_with_the_proportions_of_the_export(self):
         for query in ("", "&fit=none&margin=8&margin_colour=black", "&fit=crop&border=crop&margin=5", "&border=black"):

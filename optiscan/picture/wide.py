@@ -72,9 +72,10 @@ def row_distance(dpi: int) -> int:
 def corrected(sensor: np.ndarray, y0: int, y1: int, dark: np.ndarray, gain: np.ndarray, distance: int,
               average: bool = False) -> np.ndarray:
     """Lines y0..y1 of pass.raw from the lines of the sensor; `average`: the
-    pixel pairs (2i, 2i+1) averaged into one, as floats before the clip."""
+    pixel pairs (2i, 2i+1) averaged into one, as floats before the clip.
+    `distance` below zero: a pass that ran backwards, in which the other row is the early one."""
     block = sensor[y0:y1].astype(np.float32)
-    early = np.clip(np.arange(y0, y1) - distance, 0, None)
+    early = np.clip(np.arange(y0, y1) - distance, 0, len(sensor) - 1)
     block[:, 0::2] = sensor[early, 0::2]
     block = (block - dark) * gain
     if average:
@@ -93,12 +94,14 @@ def exposure_key(by_exposure: dict, exposure) -> str:
 
 
 def develop(directory: Path, report=print, sensor: str = "sensor.raw", out: str = "pass.raw",
-            exposure: float | None = None, average: bool = False) -> Path:
+            exposure: float | None = None, average: bool = False, reverse: bool = False) -> Path:
     """Write pass.raw and pass.json into `directory` from its sensor.raw,
     sensor.json and the still lines; returns the path of pass.raw. For a pass
     of a scan frame by frame: its file `sensor`, the file to write, `out`
     (with its .json beside it) and its `exposure`. `average`: lines of half the
-    pixels, the two rows averaged (see above)."""
+    pixels, the two rows averaged (see above). `reverse`: the pass ran backwards (a frame's pass there and back): the
+    film met the rows in the other order, so the row that is taken from earlier lines forwards is taken from later
+    ones. Worked out, not seen on the scanner: no backward pass at sensor speed 1 has run."""
     directory = Path(directory)
     info = json.loads((directory / "sensor.json").read_text())
     if exposure is not None:
@@ -111,15 +114,15 @@ def develop(directory: Path, report=print, sensor: str = "sensor.raw", out: str 
     dark = still("dark").astype(np.float32)
     gain = table(still("dark_white"), still("white"), info["targets"])
     sensor = lines_of(np.memmap(directory / sensor, dtype="<u2", mode="r"), pixels)
-    distance = row_distance(info["dpi"])
+    distance = row_distance(info["dpi"]) * (-1 if reverse else 1)
     path = directory / out
     with open(path, "wb") as f:
         for y0 in range(0, len(sensor), CHUNK):
             f.write(corrected(sensor, y0, min(y0 + CHUNK, len(sensor)), dark, gain, distance, average).tobytes())
     path.with_suffix(".json").write_text(json.dumps(
         {"line_pixels": pixels // 2 if average else pixels, "dpi": info["dpi"], "lines": len(sensor),
-         "row_distance": distance, **({"averaged": True} if average else {})}, indent=1))
-    report(f"{path}: {len(sensor)} lines of {pixels // 2 if average else pixels} pixels, the rows {distance} lines apart "
+         "row_distance": distance, **({"averaged": True} if average else {}), **({"reverse": True} if reverse else {})}, indent=1))
+    report(f"{path}: {len(sensor)} lines of {pixels // 2 if average else pixels} pixels, the rows {abs(distance)} lines apart "
            + ("brought together and averaged" if average else "brought together"))
     return path
 

@@ -150,11 +150,10 @@ class WideFramePasses(Wide, FramePasses):
 
     def __init__(self, io, sink, passes, sleep=time.sleep, clock=time.monotonic, lamp_on: bool = False,
                  after_pass: bool = False, dpi: int = 3600):
-        """As framescan.FramePasses at 3600 or 7200 dpi; `sink(number, data)` gets lines of 62208 bytes. Forward
-        passes only, with the chip's return or chained ("stay", then "here"). 7200 frame by frame: not run on the
-        scanner."""
-        if any(p.get("reverse") for p in passes):
-            raise ValueError("at sensor speed 1 a frame's pass runs forward: backwards the two rows of the sensor come in the other order")
+        """As framescan.FramePasses at 3600 or 7200 dpi; `sink(number, data)` gets lines of 62208 bytes. Passes with
+        the chip's return or chained ("stay", then "here"). 7200 frame by frame: not run on the scanner. A backward
+        pass ("reverse", at 3600 only as in FramePasses) gives the two rows of the sensor in the other order, which
+        optiscan/picture/wide.py's develop is told; backwards at sensor speed 1 has not run on the scanner."""
         if dpi not in DPIS:
             raise ValueError(f"a pass at sensor speed 1 is made at {DPIS} lines per inch")
         super().__init__(io, sink, passes, sleep, clock, lamp_on, after_pass, dpi)

@@ -1933,6 +1933,27 @@ film in a pass and is not to be trusted.
   back to the frame's start costs about 5 s per pass (chip's return and fast
   move) against passes of 93 to 372 s, so there-and-back saves almost nothing.
 
+#### There and back in the editor (written 2026-12-12, not run on the scanner)
+
+The author's choice of 2026-12-12, against the consequence above: in the editor the later passes of a frame
+(OptiScan) run back and forth, so that the holder no longer comes out to the home sensor and in again between
+them. `framescan.there_and_back` (3600 dpi only; Ultra 7200 and the preview keep `chain_sweeps`): the first
+exposures forward over a run of frames next to each other, every pass but the last of the whole group with "stay";
+the second exposures backward over the same lines from the last frame to the first ("reverse", "here"); the third
+forward again; the chip's return after the last pass. Where the frames with a further exposure are not the same as
+before, or not next to each other, the holder comes home and they are passed forward as before.
+
+- New against what ran (2026-12-07: one frame, sensor speed 2, quarter steps, exposures 2 and 6): a backward pass
+  at sensor speed 1 (`WideFramePasses` refused it before), in eighth steps, over several frames in one run, and with
+  the exposures up to 12.
+- The two rows of the sensor: forwards the even pixels are taken from `ROW_LINES` lines earlier
+  (`wide.corrected`); for a backward pass `wide.develop(reverse=True)` takes them from as many lines later. Worked
+  out from the direction alone, not seen: if it is wrong, a backward pass shows a comb of two lines at edges.
+- The join is `tools/merge.py` as before: a backward pass is turned round and laid on the first by blocks. What is
+  lost of the finest detail is in the table above.
+- The live strip shows a backward pass from the far end of the frame down, its lines placed without the shift of
+  82 to 93 lines.
+
 #### `scan --plan --ultra`: two forward passes per frame (written 2026-12-07, run once that day, see below)
 
 At the author's wish: a mode against the scanner's noise in blue that keeps the
@@ -3200,6 +3221,50 @@ without it. Before that the bit was set once from the state after `start`
 So what switches the infrared lamp of the 135i lights nothing the sensor of
 the 135 sees: no lamp, or none on that output of the chip. Which of the two
 cannot be told from the outside.
+
+### How the 135i scans infrared (read 2026-12-12)
+
+Read in the 135i's `ScanApi` of QuickScan Plus 2.8.8.2 (x86_64 slice, decompiled into `local/ghidra-135i`, project
+`of135i`) and its settings file. Nothing was run and nothing sent to a scanner; there is no 135i to try it on. By the
+author's decision of 2026-12-12 the infrared mode is for the 135i only: on the 135 it is not offered. **[mac]** **[cfg]**
+
+- Two infrared modes, named in the settings as the film mode plus "IR" or "Toggle" (`CRegistry::ReadSettings`):
+  - `NegativeIR`, `PositiveIR`: a pass of its own, three channels in a line as always, with the white lamp off and the
+    infrared light on.
+  - `NegativeToggle`, `PositiveToggle`: one pass in which whole lines alternate between the two lights; the driver
+    hands the two pictures to the program (`apiReadDuplex`). `SetUserWindow` takes this mode when the program asks
+    for both pictures and `EnableLightIRToggleScan` is 1, as it is in the file. Which line of a pair is the infrared
+    one was not read; the order of `PIXELGAIN` (0xf000 three times, then 0x16000 three times) suggests the first.
+- What the settings change against `Negative`: reg 0x32 bit 5 set in both; `PIXELGAIN` 0xf000 for infrared; in Toggle
+  also reg 0x0c low nibble 1 (`CCDLMT`), reg 0x19 bit 3 (`CNT0_EN`) and regs 0x23-0x24 = 00 01 (`TGW`; the speed
+  tables have 00 0f). The same in all three: reg 0x03 bit 4, reg 0x15 bit 4, reg 0x90 = 00 2a f8, `LINEGAIN` 0xd600,
+  the speed tables and `LPERIOD`.
+- The infrared pass: `SetScanParam` writes the mode's registers, then `CAsic::_LAMPPWR(false)` clears reg 0x03 bit 4,
+  then reg 0x32 is read and written with bit 5 set. Its dark lines (`DarkShading`) are read with bit 5 cleared and
+  the lamp still off, and the bit is set again after them. Nothing puts the lamp or the bit back after the pass: the
+  registers of the next mode do.
+- Toggle: the dark lines (`DuplexDarkShading`) are read with the lamp off, `CNT0_EN` off and bit 5 clear, after 100 ms;
+  then all three are switched on again. `StartMove` doubles the step count and `StartScan1` the line count, so the
+  pass takes about twice the time (the guide: 360 s for a strip with infrared). `CScanApi::StopScan` clears bit 5 and
+  `CNT0_EN`; `CScan::StopScan` writes the stop register and then clears reg 0x15 bit 4.
+- Calibration: `CScanApi::StartScan` calibrates a film source twice when the settings have `IRMASK`, the second time
+  for infrared, with its own offset and gain search and its own dark and white tables under the infrared light
+  (`LINEGAIN` 0xd600, `PIXELGAIN` 0xf000). Toggle has one gain and offset of the front end for both lines and a
+  dark and a white table for each.
+- All three channels of the converter carry infrared; the driver picks none and adds nothing up, and makes no map of
+  defects: that is the program's work.
+- The infrared picture has another magnification: every line of an infrared pass is resized across with factors
+  read from the scanner's flash (`ReadIRScalingInfo`). Our driver never sends the flash requests, so these factors
+  would have to be found from the pictures.
+- No check of the model in the infrared code: everything hangs on keys of the settings file that the 135's file does
+  not have. Reg 0x32 bit 5 is the only switch; no GPIO is used.
+
+Not known: what `CNT0_EN` and reg 0x15 bit 4 do in the chip; what `EXPB` = 11000 is for; why Toggle sets `TGW` to 1;
+the scaling factors. The author's way to the scale (2026-12-12): the first calibration holes of the holder are in
+both pictures, so the infrared picture is laid on the visible one by them, across and along, before the frames
+are compared; not written yet. Not written: an infrared pass in our driver (every command but `status` refuses a 135i). The
+picture side is prepared for a file `infrared.raw` beside `pass.raw` (`optiscan/picture/infrared.py`, `tools/irdust.py`:
+the infrared pass laid on the visible one, a mask of the defects and their places), tried on made-up data only.
 
 ## Cold start, step by step
 

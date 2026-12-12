@@ -182,6 +182,17 @@ def render_float(data, window, dpi, gains, numbers, frame_number, settings, regi
     return out
 
 
+def reduced(words: np.ndarray, scale: float) -> np.ndarray:
+    """A 16-bit picture (H, W, 3) made smaller by `scale` in both directions (Lanczos, each colour in float): the
+    detail above the new pixel pitch is taken out, not folded back. Needs Pillow."""
+    from PIL import Image
+
+    h, w = words.shape[:2]
+    size = (max(1, round(w * scale)), max(1, round(h * scale)))
+    small = np.stack([np.asarray(Image.fromarray(words[..., c].astype(np.float32), "F").resize(size, Image.LANCZOS)) for c in range(3)], axis=-1)
+    return np.clip(np.round(small), 0, 65535).astype("<u2")
+
+
 def developed(data, window, dpi, mirror, gains, numbers, frame_number, settings, grain=None, block=BLOCK, space=None) -> np.ndarray:
     """The whole frame at full size as uint16 (H, W, 3), mirrored and turned, as the export writes it.
     space "prophoto": burned to ProPhoto RGB, else to sRGB, in float, after the detail work."""
@@ -192,7 +203,7 @@ def developed(data, window, dpi, mirror, gains, numbers, frame_number, settings,
 
 def export_frame(data: np.ndarray, window, dpi: int, mirror: bool, gains: np.ndarray | None, numbers: dict,
                  frame_number: int, settings: dict, path, block: int = BLOCK, grain: dict | None = None,
-                 space: str | None = None, touch=None) -> tuple[int, int]:
+                 space: str | None = None, touch=None, scale: float = 1.0) -> tuple[int, int]:
     """Writes the frame at full size as a 16-bit TIFF: the window cut as the
     previews are (`negative.window`, streaks taken out, nothing binned),
     developed with the stored numbers and the settings of the frame, turned by
@@ -201,14 +212,18 @@ def export_frame(data: np.ndarray, window, dpi: int, mirror: bool, gains: np.nda
     the sRGB profile; "prophoto": converted to ProPhoto RGB (float, at the very end) and tagged.
     Without Pillow (the profile of sRGB) "srgb" writes untagged.
     `touch(words)`: called with the whole frame, 16 bit, mirrored and turned, just before it is written; it may
-    change it in place (the editor's dust repair)."""
+    change it in place (the editor's dust repair).
+    `scale` below 1: the frame is written that much smaller (`reduced`), its dpi tag lowered with it."""
     icc = tiff_profile(space)
-    if detail.active(chain.clean(settings)):  # filtered as one piece (see render_float)
+    if scale < 1 or detail.active(chain.clean(settings)):  # filtered or made smaller as one piece (see render_float)
         words = developed(data, window, dpi, mirror, gains, numbers, frame_number, settings, grain, block, space)
         if touch:
             touch(words)
+        if scale < 1:
+            words = reduced(words, scale)
         height, width = words.shape[:2]
-        tiff.write(Path(path), width, height, (np.ascontiguousarray(row).tobytes() for row in words), pitch_dpi(dpi, data.shape[1]), None, icc)
+        tiff.write(Path(path), width, height, (np.ascontiguousarray(row).tobytes() for row in words),
+                   max(1, round(pitch_dpi(dpi, data.shape[1]) * min(1.0, scale))), None, icc)
         return width, height
     x0, x1, y0, y1 = window
     across = frames.picture_steps(dpi, data.shape[1])[0]

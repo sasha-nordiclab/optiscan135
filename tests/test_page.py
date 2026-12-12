@@ -1,7 +1,7 @@
 """What is where on the editor's web page (app/static), read from the files without a browser.
 
 The tests are a description of the layout the author asked for: a later change that moves or drops a part of it fails
-one of them.  index.html is parsed into a small tree; the Dust tab button sits in an HTML comment and is not part of it.
+one of them.  index.html is parsed into a small tree.
 """
 import ast
 import re
@@ -127,12 +127,11 @@ class TopBarTests(unittest.TestCase):
         self.assertTrue(any(re.search(r"font-family[^;]*Impact", r) for r in rules))
 
     def test_tabs_follow_the_work(self):
-        """Scan, Cut table, Edit, Export: the order a film goes through, and no Dust button while it is put away."""
+        """Scan, Cut table, Edit, Export: the order a film goes through; Dust before Export, shown for trials of its repair (2026-12-12)."""
         nav = need(self, "tabs")
         buttons = under(nav, "button")
-        self.assertEqual([b.attrs.get("data-tab") for b in buttons], ["scan", "cut", "edit", "export"])
-        self.assertEqual([b.text for b in buttons], ["Scan", "Cut table", "Edit", "Export"])
-        self.assertFalse([n for n in ALL if n.attrs.get("data-tab") == "dust"])
+        self.assertEqual([b.attrs.get("data-tab") for b in buttons], ["scan", "cut", "edit", "dust", "export"])
+        self.assertEqual([b.text for b in buttons], ["Scan", "Cut table", "Edit", "Dust", "Export"])
 
 
 class ScannerPanelTests(unittest.TestCase):
@@ -337,6 +336,8 @@ class EditAndExportControlsTests(unittest.TestCase):
         """Export: a progress bar and a preview, and fit, border size and colour for Instagram, all with titles."""
         self.assertTrue(need(self, "ex-progress").inside(need(self, "export-section")))
         self.assertTrue(need(self, "ex-preview").inside(need(self, "export-view")))
+        self.assertTrue(need(self, "ex-frames").inside(need(self, "export-view")))  # the strip beside the large picture
+        self.assertIn('card.querySelector("label").onclick = (e) => e.stopPropagation()', SCRIPTS["export.js"])  # the box ticks, a click on the frame only shows it
         js = SCRIPTS["export.js"]
         for word in ("/api/export/preview", "margin_colour", "As is", "estimating", "X-Dust"):
             self.assertIn(word, js)

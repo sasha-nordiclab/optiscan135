@@ -262,11 +262,12 @@ class FramePasses(unittest.TestCase):
 
 
 class FramePassesRefused(unittest.TestCase):
-    def test_a_pass_backwards_is_refused(self):
+    def test_a_pass_backwards_is_taken_at_3600_only(self):
+        # there and back over a frame (framescan.there_and_back): forward, then backward from where it stopped
+        back = [dict(PASSES[0], stay=True), dict(PASSES[0], first_line=PASSES[0]["first_line"] + 40, reverse=True, here=True)]
+        self.assertEqual(len(widescan.WideFramePasses(None, None, back).passes), 2)
         with self.assertRaises(ValueError):
-            widescan.WideFramePasses(None, None, [dict(PASSES[0], reverse=True)])
-        with self.assertRaises(ValueError):
-            widescan.WideFramePasses(None, None, [dict(PASSES[0], reverse=True, here=True)])
+            widescan.WideFramePasses(None, None, back, dpi=7200)
 
     def test_forward_chains_and_the_long_exposures_are_accepted(self):
         stay = dict(PASSES[0], stay=True)

@@ -9,9 +9,7 @@
 <link rel="stylesheet" href="scanview.css">
 </head>
 <body>
-<nav id="tabs"><div id="logo" title="NordicLab OptiScan 135: an open driver and film editor for the Plustek OpticFilm 135"><span class="lab">NordicLab</span><b>OptiScan</b><i>135</i></div><button data-tab="scan" class="on" title="The scanner: resolution, exposure, preview and scan, the quality of the scan, calibration. The pass is shown as the sensor read it, a negative">Scan</button><button data-tab="cut" title="The whole pass as a positive: set where the frames are cut and which way up they are">Cut table</button><button data-tab="edit" title="Colour, tone and detail of the frames">Edit</button><button data-tab="export" title="Which frames go out, in which formats and into which folders">Export</button><!-- The Dust window is put away until its repair works (2026-12-10); the page (dust.html) and tabs.js still know it.
-<button data-tab="dust" title="Mark dust and scratches on the frames of the open scan, repair them and check the result">Dust</button>
---></nav>
+<nav id="tabs"><div id="logo" title="NordicLab OptiScan 135: an open driver and film editor for the Plustek OpticFilm 135"><span class="lab">NordicLab</span><b>OptiScan</b><i>135</i></div><button data-tab="scan" class="on" title="The scanner: resolution, exposure, preview and scan, the quality of the scan, calibration. The pass is shown as the sensor read it, a negative">Scan</button><button data-tab="cut" title="The whole pass as a positive: set where the frames are cut and which way up they are">Cut table</button><button data-tab="edit" title="Colour, tone and detail of the frames">Edit</button><!-- The Dust window is shown for the time being, for trying its repair (2026-12-12); it was put away 2026-12-10 until the repair works. --><button data-tab="dust" title="Mark dust and scratches on the frames of the open scan, repair them and check the result (shown for trials)">Dust</button><button data-tab="export" title="Which frames go out, in which formats and into which folders">Export</button></nav>
 <iframe id="dust-tab" title="Dust and scratches" hidden></iframe>
 <div id="app" class="tab-scan">
   <aside id="controls" data-fit="scroll-y">
@@ -84,16 +82,15 @@
     </section>
     <section id="export-section">
       <h2>Export</h2>
-      <h3 class="step" title="Tick the frames on the right, or here all or none">Frames</h3>
-      <div class="row"><button id="ex-all" title="Tick every frame">All</button><button id="ex-none" title="Tick no frame">None</button></div>
-      <div id="ex-count" class="note"></div>
-      <h3 class="step" title="Every ticked format is written, each into its folder, one after another">Formats and folders</h3>
+      <div class="step-head"><h3 class="step" title="Which frames are written: the box of each frame in the strip, or all or none here. A click on a frame only shows it large">1 &middot; Frames</h3><span class="seg" id="ex-pick"><button id="ex-all" title="Tick every frame">All</button><button id="ex-none" title="Tick no frame">None</button></span></div>
+      <div id="ex-count" class="note" data-fit="elide"></div>
+      <div class="step-head"><h3 class="step" title="What is written for every ticked frame: each ticked format into its own folder, one after another">2 &middot; Formats</h3><button id="ex-add" title="One more format, with a folder and options of its own">+ Format</button></div>
       <div id="ex-targets"></div>
-      <div class="row"><button id="ex-add" title="One more format, with a folder of its own">Add a format</button></div>
+      <h3 class="step" title="Writes the ticked frames in every ticked format">3 &middot; Export</h3>
       <div class="row"><button id="ex-go" class="big" title="Export the ticked frames in every ticked format">Export</button></div>
       <div id="ex-progress" hidden><progress max="1" value="0"></progress><div class="what"></div><div class="frame" data-fit="elide"></div><div class="time"></div><div class="dust"></div></div>
       <div id="ex-note" class="note"></div>
-      <div class="row"><button id="ex-delete" hidden title="The strip just scanned is temporary: delete its folder (the raw pass and the files beside it) for good. Exported files are never touched. Asks first">Delete project…</button></div>
+      <div id="ex-project"><button id="ex-delete" hidden title="The strip just scanned is temporary: delete its folder (the raw pass and the files beside it) for good. Exported files are never touched. Asks first">Delete project…</button></div>
     </section>
     <div class="spacer"></div>
     <footer>
@@ -110,7 +107,7 @@
     <div id="cut-nav" title="Click or drag: the place the full size view shows"><img id="cut-nav-img" alt=""><div id="cut-nav-patch"></div></div>
     <div id="cut-view-note" data-fit="elide"></div>
   </section>
-  <section id="export-view" data-fit="scroll-y" title="The frames of the open scan: click to tick or untick"><div id="ex-preview" hidden><img id="ex-preview-img" alt="" title="The chosen frame as the chosen format writes it"><div id="ex-preview-note" class="note" title="Click a frame to preview it; click the controls of a format to preview that format"></div></div><div id="ex-frames"></div><div id="ex-empty" class="note"></div></section>
+  <section id="export-view" data-fit="scroll-y"><div id="ex-frames" title="The frames of the open scan: click one to see it large (or the arrow keys); its box says whether it is exported (or Space)"></div><div id="ex-preview" hidden><div id="ex-preview-box"><img id="ex-preview-img" alt="" title="The frame as the chosen format writes it. Click: full size and back"></div><div id="ex-preview-note" class="note" data-fit="elide" title="Click a frame to see it; click the controls of a format to see that format"></div></div><div id="ex-empty" class="note"></div></section>
   <main id="editor">
     <canvas id="gl"></canvas>
     <img id="detail-img" alt="" hidden>

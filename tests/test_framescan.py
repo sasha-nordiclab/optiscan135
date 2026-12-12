@@ -388,6 +388,37 @@ class ExposureInBetween(unittest.TestCase):
         self.assertEqual(sorted(result["dark_by_exposure"]), [1, 2.5, 3])
 
 
+
+class ThereAndBack(unittest.TestCase):
+    """framescan.there_and_back: the later passes of the frames of a run back and forth, the holder home only at the end."""
+
+    FRAMES = [{"number": 2, "first_line": 9000, "lines": 5500, "sweep": [3, 6, 8]},
+              {"number": 3, "first_line": 14600, "lines": 5500, "sweep": [2, 4, 8]},
+              {"number": 5, "first_line": 26000, "lines": 5500, "sweep": [2, 5]}]
+
+    @staticmethod
+    def said(p):
+        return (p["frame"], p["pass_of_frame"], p["exposure"], p["first_line"], p["at_line"], p["lines"],
+                "".join(k[0] for k in ("reverse", "here", "stay") if p.get(k)))
+
+    def test_a_run_goes_forward_back_and_forward_and_home_once(self):
+        passes = framescan.there_and_back(self.FRAMES)
+        self.assertEqual([self.said(p) for p in passes], [
+            (1, 0, 3, 9000, 9000, 5550, "s"), (2, 0, 2, 14550, 14550, 5550, "hs"),      # forward over frames 2 and 3
+            (2, 1, 4, 20100, 14550, 5550, "rhs"), (1, 1, 6, 14550, 9000, 5550, "rhs"),  # back from the far end
+            (1, 2, 8, 9000, 9000, 5550, "hs"), (2, 2, 8, 14550, 14550, 5550, "h"),      # forward again, then home
+            (3, 0, 2, 26000, 26000, 5500, "s"), (3, 1, 5, 31500, 26000, 5500, "rh")])   # frame 5 alone: there and back
+        framescan.FramePasses(None, None, passes)  # the order the driver takes: every "here" after a "stay", home at the end
+
+    def test_a_frame_without_the_next_exposure_sends_the_holder_home(self):
+        frames = [dict(self.FRAMES[0]), dict(self.FRAMES[1], sweep=[2])]
+        passes = framescan.there_and_back(frames)
+        self.assertEqual([self.said(p) for p in passes], [
+            (1, 0, 3, 9000, 9000, 5550, "s"), (2, 0, 2, 14550, 14550, 5550, "h"),  # home after the run
+            (1, 1, 6, 9000, 9000, 5500, "s"), (1, 2, 8, 14500, 9000, 5500, "rh")])  # frame 2 alone: forward after a move, then back
+        self.assertEqual(framescan.there_and_back([dict(f, sweep=f["sweep"][:1]) for f in self.FRAMES]),
+                         framescan.chain_sweeps([dict(f, sweep=f["sweep"][:1]) for f in self.FRAMES]))  # no OptiScan: the chain as it was
+
 class ChainForward(unittest.TestCase):
     """framescan.chain_sweeps: frames next to each other in one go forward, no return between them."""
 

@@ -11,6 +11,7 @@ only return what is stored; they never touch USB.
 from __future__ import annotations
 
 import contextlib
+import io
 import itertools
 import json
 import queue
@@ -135,6 +136,7 @@ class Station:
         self._fine: list = []  # the same pass FINE times finer, for the large picture of the Scan window
         self._pending = bytearray()
         self._lines = 0
+        self._back = None  # (first line, lines) of the strip a backward pass covers while it runs: its lines count down
         self._line_bytes = session.LINE_BYTES
         self._raw = None  # where the raw lines of the pass under way (or made last) are on the disk (Station.raw_lines)
         self._last_scan = None
@@ -151,7 +153,7 @@ class Station:
         self._hist = fill.Histogram()
         self._hist_basis, self._hist_exposure = "film", None
         self._activity = None  # what the job under way is doing now (Station._stage); None when idle
-        self._revision = 0  # of the strip: +1 on every batch of rows rewritten after they were shown (none now)
+        self._revision = 0  # of the strip: +1 on every batch of rows rewritten after they were shown (_over, _strip_from)
         self._changes: dict = {"coarse": [], "fine": []}  # per rewrite batch: (revision, first row, end row)
 
     # ---- what the page asks ----
@@ -172,8 +174,9 @@ class Station:
                 p["revision"] = self._revision
                 # where the scanner reads now, in lines of a whole pass and in rows of the fine picture: in a later pass
                 # of a frame the rows are there already, and only this says where the pass is
-                p["at_line"] = self._lines
-                p["at_fine"] = round(self._lines / fine_step(p["dpi"]), 2)
+                at = self._lines if self._back is None else max(self._back[0], 2 * self._back[0] + self._back[1] - self._lines)
+                p["at_line"] = at
+                p["at_fine"] = round(at / fine_step(p["dpi"]), 2)
             status = self._status
             model = status["usb"]["model"] if status else None
             activity = None
@@ -311,7 +314,7 @@ class Station:
             if self._busy:
                 return False
             self._plan, self._previewed, self._strip_root, self._scanned, self._loaded_at = None, {}, None, {}, time.time()
-            self._rows, self._fine, self._pending, self._lines = [], [], bytearray(), 0
+            self._rows, self._fine, self._pending, self._lines, self._back = [], [], bytearray(), 0, None
             self._revision, self._changes = 0, {"coarse": [], "fine": []}
             self._pass, self._error, self._folder, self._raw = None, None, None, None
             self._message = "New strip: Preview finds its frames."
@@ -854,7 +857,7 @@ class Station:
             self._folder = out  # the page shows where the files of the pass go
             k = strip_step(dpi)
             self._line_bytes = session.LINE_BYTES * (3 - speed)  # speed 1: lines of 10368 pixels
-            self._rows, self._fine, self._pending, self._lines = [], [], bytearray(), 0
+            self._rows, self._fine, self._pending, self._lines, self._back = [], [], bytearray(), 0, None
             self._revision, self._changes = 0, {"coarse": [], "fine": []}
             self._pass = {"got": 0, "total": session.pass_lines(dpi), "of_rows": -(-session.pass_lines(dpi) // k),
                           "dpi": dpi, "exposure": exposure, "start": time.monotonic(),
@@ -985,8 +988,8 @@ class Station:
 
     def _scan_frames(self, chosen: list, mirror: bool, preview: bool = False, name: str = "", every: list = (), ultra: bool = False,
                      half: bool = False) -> None:
-        """Every frame of `chosen` by passes of its own (Driver.scan_frames), one per exposure of its "sweep", all
-        forward; the passes of a frame joined into one (tools/merge.py: every colour takes the light of every pass
+        """Every frame of `chosen` by passes of its own (Driver.scan_frames), one per exposure of its "sweep", the
+        first forward and at 3600 dpi the later ones back and forth (framescan.there_and_back); the passes of a frame joined into one (tools/merge.py: every colour takes the light of every pass
         that does not cut it off); then the frames put together as one pass.raw, each at its lines of a whole
         pass and nothing in between, with the windows of the plan as its cut: the scan opens like any other.
 
@@ -1022,9 +1025,11 @@ class Station:
         # "frame": from 1 among the chosen; "at_line": the first line of the pass in a whole pass at `dpi`
         # the frames in one go forward, each at its own exposure, no return between them (framescan.chain_sweeps)
         # at 7200 the frames' lines twice as many, their pixels in lines of 10368
-        passes = framescan.chain_sweeps([{**f, "first_line": 2 * f["first_line"], "lines": 2 * f["lines"],
-                                          **({"pixels": [2 * v for v in f["pixels"]]} if "pixels" in f else {})} for f in chosen]
-                                        if ultra else chosen, dpi)
+        # at 3600 the later passes of a frame (OptiScan) run back and forth over it, the holder not coming home in
+        # between (framescan.there_and_back, the author's choice of 2026-12-12); a backward pass is made at 3600 only
+        passes = framescan.there_and_back(chosen) if dpi == frames.DPI else framescan.chain_sweeps(
+            [{**f, "first_line": 2 * f["first_line"], "lines": 2 * f["lines"],
+              **({"pixels": [2 * v for v in f["pixels"]]} if "pixels" in f else {})} for f in chosen] if ultra else chosen, dpi)
         first = {p["frame"]: p for p in passes if p["pass_of_frame"] == 0}
         if preview:  # where each frame lies in the scan's own lines
             per_line = frames.DPI // dpi
@@ -1058,7 +1063,7 @@ class Station:
 
         with self._lock:
             self._line_bytes = session.LINE_BYTES * (3 - speed)  # speed 1: the driver counts the lines of both rows (10368 pixels)
-            self._rows, self._fine, self._pending, self._lines = [], [], bytearray(), 0
+            self._rows, self._fine, self._pending, self._lines, self._back = [], [], bytearray(), 0, None
             self._revision, self._changes = 0, {"coarse": [], "fine": []}
             self._pass = {"got": 0, "total": sum(p["lines"] for p in passes), "of_rows": -(-whole // k), "frames_total": len(chosen),
                           "dpi": dpi, "exposure": passes[0]["exposure"], "start": time.monotonic(), "frame": chosen[0]["number"],
@@ -1082,6 +1087,7 @@ class Station:
             with self._lock:
                 self._pending = bytearray()
                 self._lines = p["at_line"]  # passes of one frame start at the same line: row i of each is row i of the strip
+                self._back = (p["at_line"], p["lines"]) if p.get("reverse") else None  # a backward pass: its lines come from the far end
                 if p["pass_of_frame"] == 0:
                     self._rows.extend(between(self._rows, -(-p["at_line"] // k), k, STRIP_PIXELS, STRIP_WIDTH))
                     self._fine.extend(between(self._fine, -(-p["at_line"] // kf), kf, FINE_PIXELS, FINE_WIDTH))
@@ -1092,13 +1098,13 @@ class Station:
         def on_data(number: int, data: bytes) -> None:
             p = passes[number]
             begin(number)
-            # The strip and the fill show the first pass of a frame. A later pass (a longer exposure) is not drawn over it:
-            # the shading table of each exposure brings it to the level of the first, so a rescale by the exposures
-            # made the live picture red (2026-12-10, OptiScan of frames 2 and 3); the join shows the passes together.
+            # The fill shows the first pass of a frame. A later pass (a longer exposure) is shown by itself as it comes,
+            # over the rows of the pass before and not rescaled by the exposures (that made the live picture red,
+            # 2026-12-10, OptiScan of frames 2 and 3); the join shows the passes together.
             if p["pass_of_frame"] == 0:
                 self._on_data(data, k)
             else:
-                self._split(data)  # counted only, for where the sensor is
+                self._over(data, k)
             # derived: data of pass N is pass N; all its lines in is the chip's way back, then the move to the next pass
             # (the driver says nothing of either; they are told apart only if it emits "move" and "return")
             got[number] += len(data)
@@ -1113,8 +1119,8 @@ class Station:
             label = f"Frame {f} of {len(chosen)}" + (f": pass {n} of {count[f]}" if count[f] > 1 else "")
             if lines_in < p["lines"]:
                 self._stage("pass", f"{label} at exposure {p['exposure']:g}", **where(p))
-            elif p.get("stay"):  # the next frame's pass starts from here
-                self._stage("pass", f"{label} done: on to the next frame", **where(p))
+            elif p.get("stay"):  # the next pass starts from here: of the next frame, or of this one the other way
+                self._stage("pass", f"{label} done: on to the next {'pass' if passes[number + 1]['frame'] == f else 'frame'}", **where(p))
             elif number + 1 < len(passes):
                 self._stage("returning", f"{label} done: holder returning, then on to the next pass", **where(p))
             else:
@@ -1142,26 +1148,27 @@ class Station:
 
         def show_sensor_lines(got_bytes: int) -> None:
             """The driver gives no picture at sensor speed 1, but it flushes the sensor lines of each pass to
-            frame-N-sensor.raw as they come: the first pass of each frame is drawn from there, rough (no shading, the two rows
-            not yet brought to one line), and the strip is made again from the finished scan (_strip_from)."""
+            frame-N-sensor.raw as they come: every pass is drawn from there, a later pass of a frame over the one before,
+            rough (no shading, the two rows not yet brought to one line), and the strip is made again from the finished
+            scan (_strip_from)."""
             for i, p in enumerate(passes):
                 if got_bytes <= starts[i]:
                     break
                 have = min(got_bytes - starts[i], p["lines"] * self._line_bytes)
                 if have <= fed[i]:
                     continue
+                try:
+                    with open(out / f"frame-{i + 1}-sensor.raw", "rb") as f:
+                        f.seek(fed[i])
+                        data = f.read(have - fed[i])
+                except OSError:
+                    continue
+                begin(i)
+                fed[i] += len(data)
                 if p["pass_of_frame"] == 0:
-                    try:
-                        with open(out / f"frame-{i + 1}-sensor.raw", "rb") as f:
-                            f.seek(fed[i])
-                            data = f.read(have - fed[i])
-                    except OSError:
-                        continue
-                    begin(i)
-                    fed[i] += len(data)
                     self._on_data(data, k, False)
-                else:
-                    fed[i] = have
+                else:  # a later pass of a frame is shown by itself, over the rows of the pass before
+                    self._over(data, k)
 
         after_pass = False
         try:
@@ -1337,6 +1344,28 @@ class Station:
                 keep = film_rows(self._pass["dpi"] if self._pass else 3600, first_row, len(rows), k)
                 if count and keep.any():
                     self._hist.add(np.stack(rows)[keep][:, FILM_COLUMNS], self._hist_exposure, self._hist_basis)
+
+    def _over(self, data: bytes, k: int) -> None:
+        """The data of a later pass of a frame, whose rows are in the strip already: its rows take their place, as the
+        sensor gave them (strip_changes tells the page), so that the page shows the pass that runs. Not counted in the fill."""
+        got = self._split(data)
+        if got is None:
+            return
+        if self._back is not None:  # a backward pass: its first line is the last of the strip it covers (to some 90
+            block, first = got  # lines, which a picture this rough does not show)
+            got = block[::-1], max(0, 2 * self._back[0] + self._back[1] - first - len(block))
+        (fine_at, fine), (rows_at, rows) = self._reduce(*got, k)
+        with self._lock:
+            revision, rewrote = self._revision + 1, False
+            for kind, now, numbers, made in (("coarse", self._rows, rows_at, rows), ("fine", self._fine, fine_at, fine)):
+                put = [(n, row) for n, row in zip(numbers, made) if n < len(now)]
+                for n, row in put:
+                    now[n] = row
+                if put:
+                    self._changes[kind].append((revision, put[0][0], put[-1][0] + 1))
+                    rewrote = True
+            if rewrote:
+                self._revision = revision
 
 
 PREVIEW_JOIN = (24, 64, 24)  # for passes at 300 dpi: tools/backtest.py's SKIP_LINES, BLOCK and BLOCK_REACH (made for 3600: 100, 200, 130)
@@ -1693,9 +1722,13 @@ class SimulatedDriver:
                     paths.append(out / f"frame-{number + 1}.raw")
                     src.seek({3600: p["first_line"], 7200: p["at_line"] // 2}.get(dpi, p["at_line"]) * size)
                     left = p["lines"] * size
+                    back = None
+                    if p.get("reverse"):  # the lines before first_line, the last of them first
+                        src.seek((p["first_line"] - p["lines"]) * size)
+                        back = io.BytesIO(np.frombuffer(src.read(left).ljust(left, b"\0"), "u1").reshape(-1, size)[::-1].tobytes())
                     with open(paths[-1], "wb") as dst, (open(out / f"frame-{number + 1}-sensor.raw", "wb") if wide else contextlib.nullcontext()) as raw:
                         while left and not cancelled:
-                            data = take(min(chunk, left))
+                            data = back.read(min(chunk, left)) if back else take(min(chunk, left))
                             dst.write(self._wide(data, average) if wide else data)
                             dst.flush()  # as the driver: what on_data has delivered is in the file
                             if wide:  # and the sensor lines of the pass, as the driver flushes them

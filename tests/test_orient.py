@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "app"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import orient  # noqa: E402
 import server  # noqa: E402
+server.AUTO_TURN = False  # the tests open scans without asking the turn model about every frame
 from test_dustexport import Bed  # noqa: E402
 
 
@@ -76,6 +77,26 @@ class Turning(Bed):
 
     def rotation(self, n):
         return self.scan.settings(n)["rotation"]
+
+    def test_frames_nobody_turned_are_put_upright_when_the_scan_opens(self):
+        ks = {n: 1 for n in self.scan.density}  # every frame lies a quarter turn off
+        first, other = sorted(self.scan.density)[:2]
+        self.scan.put_frame_settings(other, {**self.scan.settings(other), "rotation": 180})  # turned by hand: left alone
+        with self.pictures(ks), mock.patch.object(orient, "available", return_value=True), mock.patch.object(orient, "run", scorer()), \
+                mock.patch.object(server, "AUTO_TURN", True):
+            turned = self.scan.turn_new()
+            self.assertIn(first, turned)
+            self.assertNotIn(other, turned)
+            self.assertEqual(self.rotation(other), 180)
+            self.assertNotEqual(self.rotation(first), 0)
+            self.assertEqual(self.scan.turned_by()[str(first)], "auto")
+            self.assertEqual(self.scan.turn_new(), [])  # asked once: the record says who turned it
+        with self.pictures(ks), mock.patch.object(orient, "available", return_value=True), mock.patch.object(orient, "run", scorer(0.5)), \
+                mock.patch.object(server, "AUTO_TURN", True):
+            self.scan.mark_turns({first: None})
+            self.scan.put_settings(first, {**self.scan.settings(first), "rotation": 0})
+            self.assertEqual(self.scan.turn_new(), [])  # unsure: as it lies, and no record
+            self.assertNotIn(str(first), self.scan.turned_by())
 
     def test_the_model_turns_the_frames_and_says_so(self):
         out = self.run_with_model({1: 1, 2: 3})

@@ -216,6 +216,9 @@ scanner off and on before trying again.
   exposure
 - `optiscan/frames.py`, `optiscan/tiff.py`: the windows of the holder cut out of a
   pass and written as 16-bit TIFF
+- `optiscan/dng.py`: a frame as a DNG, the scanner's samples with the editor's settings inside
+- `optiscan/picture/infrared.py`, `tools/irdust.py`: a mask of dust from an infrared pass (for the 135i; made-up
+  data only so far)
 - `optiscan/__main__.py`: the commands
 - `tests/`: every sequence compared with the vendor traces (`trace_io.py` plays a
   recording back in place of the scanner); guard tests
@@ -233,6 +236,9 @@ scanner off and on before trying again.
 - `captures/`: register dumps and USB traces of the vendor application (start with
   and without a holder, two scans, a restart after the holder was pulled out)
 - `docs/protocol.md`: what is known about the protocol, with the source of each fact
+- `docs/editor.md`: what the parts of the editor do that the page does not say (the live strip, frames put
+  upright, export with OptiSave and DNG)
+- `docs/plan.md`: what comes next: trials on the scanner, the edits, dust removal, getting ready for publication
 
 ## Related work
 

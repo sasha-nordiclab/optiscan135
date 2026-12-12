@@ -183,6 +183,60 @@ def chain_sweeps(frames, dpi: int = 3600) -> list:
     return out
 
 
+def there_and_back(frames) -> list:
+    """chain_sweeps at 3600 dpi with the later passes of the frames (OptiScan) made on the way back and forth: after the
+    passes at the first exposures, forward over a run of frames next to each other, the holder is not brought home;
+    the passes at the second exposures run backward over the same lines, from the last frame of the run to its first,
+    those at the third forward again, and the chip brings the holder home after the last. A backward pass has
+    "reverse" and "first_line" at its far end (the line it starts from); "at_line" is, as for every pass, the first
+    line of the strip it covers. The passes of a run come one after another, a run after the run before.
+
+    Only where the same frames have the next exposure too and lie next to each other: else the holder comes home
+    after the pass and the frames that have one are passed forward, as chain_sweeps does it. The author's choice of 2026-12-12 (the holder no
+    longer comes out and in between the passes of a frame). A backward pass lies on the forward one shifted by 82 to
+    93 lines, wandering along the frame, and not to a fraction of a line (docs/protocol.md, "What the join keeps of
+    the grain"): the join lays it by blocks and loses some of the finest detail. Forward and backward in turn ran on
+    the scanner 2026-12-07 at sensor speed 2 in quarter steps, one frame; not with both rows of the sensor, not in
+    eighth steps, not over several frames."""
+    numbers = [f.get("number") for f in frames]
+    runs, run = [], []
+    for k in range(len(frames)):  # frames next to each other make a run
+        if run and not (numbers[k] is not None and numbers[run[-1]] is not None and numbers[k] == numbers[run[-1]] + 1):
+            runs.append(run)
+            run = []
+        run.append(k)
+    if run:
+        runs.append(run)
+    out = []
+    for run in runs:
+        deepest = max(len(frames[k]["sweep"]) for k in run)
+        before, had, forward = None, None, True  # the passes and frames of the level before, when the holder can go on from where they ended
+        for i in range(deepest):
+            have = [k for k in run if len(frames[k]["sweep"]) > i]
+            level = chain_sweeps([{**frames[k], "sweep": [frames[k]["sweep"][i]]} for k in have])
+            for p in level:
+                p["frame"], p["pass_of_frame"] = have[p["frame"] - 1] + 1, i
+            chained = all(p.get("here") for p in level[1:])  # one go without a move in between
+            on = before is not None and have == had and chained  # the same frames again: no way home in between
+            if on:
+                before[-1]["stay"] = True
+                forward = not forward
+                if forward:
+                    for p in level:
+                        p["here"] = True
+                else:
+                    level = [{**p, "first_line": p["at_line"] + p["lines"], "reverse": True, "here": True} for p in reversed(level)]
+                    for p in level:
+                        p.pop("stay", None)
+                    for p in level[:-1]:
+                        p["stay"] = True
+            else:
+                forward = True
+            out.extend(level)
+            before, had = (level, have) if chained else (None, None)
+    return out
+
+
 def feed_steps(first_line: int) -> int:
     """Feed length of the fast move that brings line `first_line` of a whole
     pass at 3600 dpi under the sensor (CAsic::MoveCarriage: the distance in
