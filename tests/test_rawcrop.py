@@ -35,6 +35,7 @@ def during(station, poll, seconds=15.0) -> list:
 class RawLinesOfAPlainScan(Base):
     def run_scan(self, seconds=1.0):
         station = self.simulated(seconds=seconds)
+        station.one_way = False  # a plain pass, its lines served as they come (not the preview that stays at the far end)
         for button in (station.connect, station.start, station.load):
             button(); wait(station)
         return station

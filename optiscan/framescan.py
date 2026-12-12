@@ -72,6 +72,12 @@ FAST_STEPS_PER_SECOND = 4800  # half steps; the holder speed is the same in fine
 MOVE_SPARE_SECONDS = 2.0
 STATUS_AT_FRAME = PWRBIT | BUFEMPTY | FEEDFSH | SCANFSH | LAMP  # 0xf4: as after the load's forward move, lamp on
 LEAST_FIRST_LINE = RAMP_STEPS + 1
+# Lines by which the picture of a pass from the far end lies later than the lines it was sent over: the frame scanned
+# backward right after the preview had its picture 108 and 120 lines later than the preview has it (2026-12-12, two
+# runs, frame 6; app/scanner.py's late_by_preview). The bounds between the frames are sent that much earlier, so that
+# each frame's picture is whole in its own pass; the editor places each frame by its picture.
+FAR_END_EARLY = 110
+TURN_PAUSE = 0.5  # seconds with the motor stopped before a pass in the other direction (the author's wish, 2026-12-12)
 STOP_LIMIT_SECONDS = 3.0  # for the motor to stop after the last data of a pass that stays
 HOME_LINES = 64  # the short pass with AGOHOME that brings the holder home after a cancel in a pass that stays
 PASS_DPIS = (300, 3600, 7200)  # of the passes of a scan frame by frame (7200: both rows of the sensor, widescan.py)
@@ -260,8 +266,8 @@ def from_far_end(frames, position: int | None = None) -> list:
     where the holder stands, whatever lies between there and the last frame: there is no fast move backward to
     skip it yet. Once the frames that have a further exposure are not all of them, the pass before brings the
     holder home and the rest is there_and_back's. Every pass has "frame" (place in `frames`, from 1),
-    "pass_of_frame" and "at_line" (the first line of the strip it covers). Written 2026-12-12, not run on the
-    scanner."""
+    "pass_of_frame" and "at_line" (the first line of the strip it covers). Ran on the scanner 2026-12-12 (one frame,
+    one and three exposures)."""
     end = session.pass_lines(3600)
     position = min(end, far_end() if position is None else position)
     if not frames:
@@ -273,9 +279,13 @@ def from_far_end(frames, position: int | None = None) -> list:
         if not f["sweep"]:
             raise ValueError("frame %d has no exposure" % number)
     bounds = []
+    def early(line: int) -> int:
+        """Where a pass is sent for the picture of `line`: FAR_END_EARLY lines before it."""
+        return line - FAR_END_EARLY if line - FAR_END_EARLY >= LEAST_FIRST_LINE else line
+
     for k in range(len(frames)):
-        lo = (spans[k - 1][1] + spans[k][0]) // 2 if k else spans[0][0]
-        hi = (spans[k][1] + spans[k + 1][0]) // 2 if k + 1 < len(frames) else position
+        lo = early((spans[k - 1][1] + spans[k][0]) // 2 if k else spans[0][0])
+        hi = early((spans[k][1] + spans[k + 1][0]) // 2) if k + 1 < len(frames) else position
         bounds.append((lo, hi))
     out, backward, tail = [], True, None  # tail: the last pass of the chain from the far end
     for i in range(max(len(f["sweep"]) for f in frames)):
@@ -365,7 +375,9 @@ class FramePasses(Scan):
                 # a backward pass covers the lines first_line - lines .. first_line
                 if p["lines"] < 1 or p["first_line"] > end or p["first_line"] - p["lines"] < LEAST_FIRST_LINE:
                     raise ValueError("a backward pass must lie within lines %d to %d of the whole pass" % (LEAST_FIRST_LINE, end))
-            elif p["lines"] < 1 or p["first_line"] + p["lines"] * per_line > end:
+            elif p["lines"] < 1 or (p["first_line"] + p["lines"] * per_line > end
+                                    # the vendor's whole pass at a lower dpi ends a few lines of 3600 dpi later
+                                    and not (p.get("home", False) and p["lines"] <= session.pass_lines(dpi))):
                 raise ValueError("a frame's pass must lie within the whole pass of %d lines" % end)
             if not exposure_allowed(p["exposure"], self.exposures):
                 raise ValueError(f"exposure must be between 1 and {max(self.exposures)}")
@@ -466,6 +478,9 @@ class FramePasses(Scan):
             if p.get("here", False):
                 self.where = "pass %d, from where the pass before stopped" % number
                 paused = self.pause_seconds
+                before = self.passes[number - 1] if number else {}
+                if bool(before.get("reverse", False)) != bool(p.get("reverse", False)):
+                    paused = max(paused, TURN_PAUSE)  # the holder turns round: let it come to rest first
                 if paused > 0:
                     self.sleep(paused)
                 self.text("003=30")

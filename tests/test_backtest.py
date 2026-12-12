@@ -206,9 +206,10 @@ class Pause(unittest.TestCase):
         self.assertEqual(log_at[0::2], log_at[1::2])
         self.assertEqual(["pause_seconds" in d for d in result["passes"]], [False, True, True, True])
 
-    def test_no_pause_by_default(self):
+    def test_only_the_pause_of_a_turn_by_default(self):
+        from optiscan import framescan
         _, result, _ = run_sweeps()
-        self.assertFalse(any("pause_seconds" in d for d in result["passes"]))
+        self.assertEqual({d["pause_seconds"] for d in result["passes"] if "pause_seconds" in d}, {framescan.TURN_PAUSE})
 
     def test_bad_values(self):
         for bad in (-1, 61):

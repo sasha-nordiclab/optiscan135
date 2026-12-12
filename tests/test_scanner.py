@@ -584,6 +584,57 @@ class FrameByFrame(Base):
         self.assertTrue((rows[: -(-100 // k)] == 0).all())
         self.assertTrue((rows[-(-100 // k)] == self.data[-(-100 // k) * k, :: scanner.STRIP_PIXELS]).all())
 
+    def previewed(self):
+        """A station whose preview left the holder at the far end (line 380 of the stored pass)."""
+        station = self.station()
+        station.scan(OPTS); s = wait(station)
+        self.assertIsNone(s["error"])
+        self.assertIn("far end", s["message"])
+        station._driver.strip_position = 380
+        self.assertTrue(station._driver.strip_open)
+        return station
+
+    def test_after_a_preview_the_frames_are_scanned_from_the_far_end(self):
+        json = __import__("json")
+        station = self.previewed()
+        calls = []
+        frames_ = station._driver.strip_frames
+        station._driver.strip_frames = lambda out, passes, **more: calls.append(passes) or frames_(out, passes, **more)
+        self.assertTrue(station.scan_frames({"name": "preview", "frames": [{"exposure": 3, "colours": True}, {"exposure": 0}, {"exposure": 2}], "mirror": False}))
+        s = wait(station)
+        self.assertIsNone(s["error"])
+        passes = calls[0]
+        self.assertTrue(passes[0]["reverse"] and passes[0]["here"])  # backward from where the preview stopped
+        self.assertEqual(passes[0]["first_line"], 380)
+        self.assertEqual([p["frame"] for p in passes if p["pass_of_frame"] == 0], [2, 1])  # the last frame first
+        self.assertFalse(any("first_line" in p and not p.get("here") for p in passes[:2]))  # no move between them
+        out, size = Path(s["last_scan"]), session.LINE_BYTES
+        with open(out / "pass.raw", "rb") as f:  # every frame the right way round at its lines, the backward ones too
+            for first, lines in ((100, 50), (300, 40)):
+                f.seek(first * size)
+                self.assertEqual(f.read(lines * size), self.data[first : first + lines].tobytes())
+        self.assertEqual([f["number"] for f in json.loads((out / "scan.json").read_text())["frames"]], [1, 3])
+        self.assertFalse(station._driver.strip_open)
+        self.assertEqual(station._driver.state, "scanned")
+
+    def test_eject_after_a_preview_brings_the_holder_home_first(self):
+        station = self.previewed()
+        station.eject(); s = wait(station)
+        self.assertIsNone(s["error"])
+        self.assertFalse(station._driver.strip_open)
+        self.assertEqual(station._driver.state, "out")
+        self.assertTrue(any("Holder home" in line for line in s["log"]), s["log"])
+
+    def test_a_holder_left_waiting_too_long_goes_home(self):
+        station = self.previewed()
+        station._strip_since = time.monotonic() - scanner.STRIP_WAIT_SECONDS - 1
+        end = time.time() + 5
+        while station._driver.strip_open and time.time() < end:
+            time.sleep(0.05)
+        wait(station)
+        self.assertFalse(station._driver.strip_open)
+        self.assertEqual(station._driver.state, "scanned")
+
     def test_frames_next_to_each_other_go_in_one_run_without_a_gap(self):
         station = self.station()
         self.assertTrue(station.scan_frames({"name": "preview", "exposures": [3, 2, 3], "mirror": False}))

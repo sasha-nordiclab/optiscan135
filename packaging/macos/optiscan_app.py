@@ -233,8 +233,16 @@ def main() -> int:
         webview.start(selftest, window, private_mode=False, storage_path=str(storage))
     else:
         webview.start(no_toolbar_items, private_mode=False, storage_path=str(storage))
+    try:
+        server.Handler.station.settle()  # a holder left at the far end by a preview goes home first
+    except Exception:
+        pass
     httpd.shutdown()
-    return 0
+    # The window is gone and nothing is left to do. A thread of the webview that answered a call of the page (Api.quit
+    # after "Delete the project?") can wait for the closed window for ever, and the interpreter would wait for it.
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0)
 
 
 if __name__ == "__main__":

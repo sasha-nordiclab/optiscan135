@@ -4068,7 +4068,7 @@ sensor, so the chip had no way back to make and no feed to finish. The driver of
 stopped there and the editor refused Eject. `scan.STATUS_BACK_AT_ONCE` (`c8`) is now taken as a holder at home after a
 cancel, by the wait for the holder and by `quit`. The quit move from `c8` has not been run on the scanner.
 
-## A strip without idle moves (written 2026-12-12, not run on the scanner)
+## A strip without idle moves (written 2026-12-12, ran on the scanner the same day)
 
 The author's wish of 2026-12-12: fewer moves of the holder that take no picture, more work on the computer. What
 moves today in the editor, from the code and the sections above: the load (in and back), the preview pass (17 s),
@@ -4132,6 +4132,39 @@ backward pass looked softer. The trial is to say.
 The trial, each step on the author's word: `oneway --preview-only` (calibration, preview, the holder home by the
 short backward pass), then `oneway --frames 6 --single`, then `oneway --frames 5,6`, then with the further
 exposures. The editor is not changed: its Preview and Scan run as before until this has passed.
+
+### The runs on the scanner (2026-12-12) and the editor
+
+Three runs of `oneway`, each from the state a pass leaves (`--after-pass`), film in the holder, all ending with
+`0x101 = f8`:
+
+- `--preview-only` (`local/scans/20261212-192238-oneway`): the preview of 3019 lines in 17.0 s, the motor stopped
+  0.02 s after the last data, `0x101 = d0`, the holder stayed at the far end; six frames found; the short backward
+  pass with AGOHOME brought the holder home in 12.2 s.
+- `--frames 6 --single` (`20261212-192409-oneway`): frame 6 backward from the far end, 6013 lines at exposure 3 in
+  101.0 s, no move before it, a pause of 0.5 s before the turn; the chip's return 10.4 s.
+- `--frames 6` (`20261212-192711-oneway`): exposures 2, 4, 8 backward, forward, backward over the same lines: 67.4,
+  134.7 and 269.4 s, 0.5 s of pause before each, return 10.8 s. `tools/merge.py`: the second backward pass lies on the
+  first to -1.3..0.0 lines; the forward pass 78.6..90.6 lines off them (26 of 29 blocks match in both).
+
+Found on the way: the check of the passes refused the real preview (3019 lines at 300 dpi are 36228 lines of 3600,
+nine more than a whole pass of 3600 has; the tests had a short preview) - a "home" pass may be the vendor's whole
+pass. A pause of `TURN_PAUSE` = 0.5 s with the motor stopped comes before every pass that runs the other way than
+the pass before it (the author's wish).
+
+Where the picture lies: the frame scanned backward right after the preview has its picture 108 and 120 lines (two
+runs) later than the lines it was sent over, measured against the preview (`late_by_preview` in `app/scanner.py`;
+the far edge of the film agrees: line 35297 by the arithmetic, 35400 in the preview). `from_far_end` therefore sends
+the bounds between the frames `FAR_END_EARLY` = 110 lines earlier, and the editor lays each frame where its picture
+is in the preview.
+
+The editor (`app/scanner.py`, `Station.one_way`): Preview is `Driver.strip_preview` (the picture of the strip comes
+when the rows are joined, not line by line); Scan at 3600 or 1800 dpi with the holder waiting is
+`Driver.strip_frames` over `framescan.from_far_end`; a single backward pass of a frame is turned round in
+`join_passes`. Anything else that starts at the home sensor (Eject, a new preview, an Ultra scan, a preview of
+frames, the calibration) brings the holder home first (`strip_home`); so does a wait of more than
+`STRIP_WAIT_SECONDS` = 600 s after the preview and the closing of the app. Not run on the scanner: the editor's own
+path, more than one frame in a chain, frames with different numbers of exposures, the wait limit.
 
 ## Sharpness of a frame joined in the editor against one pass (measured 2026-12-12, no new scanner run)
 
