@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-look="mac">
 <head>
 <meta charset="utf-8">
 <title>NordicLab OptiScan 135: film editor</title>
@@ -7,10 +7,12 @@
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="live.css">
 <link rel="stylesheet" href="scanview.css">
+<link rel="stylesheet" href="look.css">
 </head>
 <body>
 <nav id="tabs"><div id="logo" title="NordicLab OptiScan 135: an open driver and film editor for the Plustek OpticFilm 135"><span class="lab">NordicLab</span><b>OptiScan</b><i>135</i></div><button data-tab="scan" class="on" title="The scanner: resolution, exposure, preview and scan, the quality of the scan, calibration. The pass is shown as the sensor read it, a negative">Scan</button><button data-tab="cut" title="The whole pass as a positive: set where the frames are cut and which way up they are">Cut table</button><button data-tab="edit" title="Colour, tone and detail of the frames">Edit</button><!-- The Dust window is shown for the time being, for trying its repair (2026-12-12); it was put away 2026-12-10 until the repair works. --><button data-tab="dust" title="Mark dust and scratches on the frames of the open scan, repair them and check the result (shown for trials)">Dust</button><button data-tab="export" title="Which frames go out, in which formats and into which folders">Export</button></nav>
 <iframe id="dust-tab" title="Dust and scratches" hidden></iframe>
+<div id="busy">Loading…</div>
 <div id="app" class="tab-scan">
   <aside id="controls" data-fit="scroll-y">
     <div id="side-tabs" class="seg" title="The scanner step by step with the quality of the scan, or the calibration"><button data-v="scanner" title="The scanner, from top to bottom in the order of the work, and how full the sensor is in every frame">Scanner</button><!-- 2026-12-11: opening other scans is put away; the program works with what was scanned in this session. <button data-v="scans" title="Open a scan made before">Scans</button> --><button data-v="calibration" title="The calibration of the sensor: the pixels that read wrong, the noise">Calibration</button></div>
@@ -52,8 +54,7 @@
       <h2>Cut table</h2>
       <div class="row"><button id="cut-auto" title="Auto crop: find the windows of the holder again and bring each in to its picture. The sliver of clear film that shows when the film lies a little off, and the shadow of the holder's edge, are left out">Auto crop</button><select id="cut-trim" title="Trim: how much more Auto crop takes off every side of a frame, in per cent of its length and height, for a clean edge whatever the film did"><option value="0">No trim</option><option value="1">1 %</option><option value="2">2 %</option><option value="3">3 %</option><option value="5">5 %</option></select><button id="cut-reset" title="Forget the boxes you set and let the program find the frames again">Find again</button></div>
       <div id="cut-note" class="note"></div>
-      <div class="row" id="turns"><button id="turn-left" title="Turn the chosen frame left (click a frame in the pass or below to choose it)">Turn left</button><button id="turn-right" title="Turn the chosen frame right">Turn right</button><button id="turn-auto" title="Turn every frame upright by a guess: the bright side of a frame (the sky) goes up. Frames with no clearly brighter side are left as they are">Upright all</button><button id="turn-undo" hidden title="Undo: put back the turns the last Upright all made">Undo</button></div>
-      <div id="turn-note" class="note"></div>
+      <div class="row" id="turns"><button id="turn-left" title="Turn the chosen frame left (click a frame in the pass or below to choose it)">Turn left</button><button id="turn-right" title="Turn the chosen frame right">Turn right</button></div>
     </section>
     <section id="frame-section">
       <h2 id="frame-title">Frame</h2>
@@ -138,6 +139,8 @@
   </div>
   <div id="set-general" class="set-page" data-fit="scroll-y">
     <label class="field" title="The correction step the program starts with">Start step <select id="set-step"><option>2.5</option><option>5</option><option>10</option><option>20</option></select></label>
+    <label class="field" title="How the program looks: as a Mac program, or black with yellow and strong contrast">Look <select id="set-look"><option value="mac">Mac</option><option value="contrast">High Contrast</option></select></label>
+    <label class="field" title="Frames nobody has turned yet are put upright when a scan is opened or new frames come in. A frame you turned yourself is never turned again; a frame the program is not sure about stays as it lies">Turn frames upright <input type="checkbox" id="set-autoturn"></label>
     <label class="field" title="The exposure a pass starts with, in units of the vendor's exposure (1 to 3). Kept as the default; no pass takes it from here yet">Start exposure <select id="set-exposure"><option>1</option><option>2</option><option>3</option></select></label>
     <h3 title="Where the passes are written and the list of scans comes from">Scans folder</h3>
     <div id="set-folder" class="note folder" title="The folder of the scans"></div>

@@ -4,23 +4,23 @@
 /* the column's width follows the window's height only, for a whole strip of six frames (121 / 842), not the pass shown:
    with the pass the large picture jumped sideways when a pass began or opened */
 #app.tab-scan { --sv-col: clamp(96px, calc((100vh - 30px - 20px) * (121 / 842) + 20px), 190px); grid-template-columns: 280px var(--sv-col) minmax(0, 1fr); }
-#app.tab-scan #strip { display: block !important; grid-column: 2; grid-row: 1; padding: 10px; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; background: #262626; }
-#app.tab-scan #strip-box { width: 100%; height: auto; aspect-ratio: var(--sv-pass, 121 / 842); box-shadow: 0 0 0 1px #1a1a1a; touch-action: none; }
+#app.tab-scan #strip { display: block !important; grid-column: 2; grid-row: 1; padding: 10px; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; background: var(--panel2); }
+#app.tab-scan #strip-box { width: 100%; height: auto; aspect-ratio: var(--sv-pass, 121 / 842); box-shadow: 0 0 0 1px var(--line); touch-action: none; }
 /* the boxes of the frames show in the column while the open scan does; while the scanner's rows stand there, live.css hides them */
 #app.tab-scan #strip-box:not(.living) .win { display: block !important; visibility: hidden; }  /* no boxes of the frames in the Scan window: the pass alone; scanview.js still reads where they are */
 #app.tab-scan #strip-box .win span { font-size: 11px; }
-#app.tab-scan #scan-view { display: block; grid-column: 3; grid-row: 1; position: relative; overflow: hidden; background: #333; touch-action: none; }
+#app.tab-scan #scan-view { display: block; grid-column: 3; grid-row: 1; position: relative; overflow: hidden; background: var(--ctl-off); touch-action: none; }
 
 #sv-pass { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; user-select: none; }
 #scan-view.held #sv-pass { cursor: grabbing; }
 #scan-view.none #sv-pass { display: none; }
 
-#sv-bar { position: absolute; top: 7px; left: 10px; right: 10px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: #c8c8c8; z-index: 3; pointer-events: none; }
+#sv-bar { position: absolute; top: 7px; left: 10px; right: 10px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text); z-index: 3; pointer-events: none; }
 #sv-bar > * { pointer-events: auto; flex: none; }
 #sv-bar > #sv-gap { flex: 1; pointer-events: none; }
 #sv-bar .seg { box-shadow: 0 1px 5px rgba(0, 0, 0, .4); border-radius: 3px; }
 #sv-bar .seg button:only-child { border-radius: 3px; }
-#sv-bar .seg button.on { box-shadow: inset 0 -2px 0 #c85a1c; }
+#sv-bar .seg button.on { box-shadow: inset 0 -2px 0 var(--accent2); }
 #sv-pct, #sv-name, #sv-note { background: rgba(24, 24, 24, .78); border-radius: 4px; padding: 3px 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 #sv-pct { min-width: 52px; text-align: center; }
 #sv-name, #sv-note { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -28,15 +28,15 @@
 #sv-name { flex-shrink: 100; }  /* the size of the pass gives way to what is going on */
 #sv-name:empty, #sv-note:empty { display: none; }
 #scan-view.busy #sv-note { position: relative; padding-left: 26px; }
-#scan-view.busy #sv-note::before { content: ""; position: absolute; left: 8px; top: 5px; width: 10px; height: 10px; border: 2px solid #777; border-top-color: #e8e8e8; border-radius: 50%; animation: cut-spin .8s linear infinite; }
+#scan-view.busy #sv-note::before { content: ""; position: absolute; left: 8px; top: 5px; width: 10px; height: 10px; border: 2px solid var(--dim); border-top-color: var(--text-hi); border-radius: 50%; animation: cut-spin .8s linear infinite; }
 #scan-view.none :is(#sv-zoom, #sv-pct, .seg:has(#sv-loupe-on)), #scan-view:not(.live) .seg:has(#sv-follow) { display: none; }
-#sv-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 40px; text-align: center; color: #8a8a8a; font-size: 12px; pointer-events: none; }
+#sv-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 40px; text-align: center; color: var(--dim); font-size: 12px; pointer-events: none; }
 #sv-empty:empty { display: none; }
 
-#sv-loupe { position: absolute; left: 0; top: 0; width: 300px; height: 300px; border: 1px solid #e6e6e6; outline: 1px solid rgba(0, 0, 0, .7); background: #222; box-shadow: 0 6px 22px rgba(0, 0, 0, .55); pointer-events: none; z-index: 4; will-change: transform; overflow: hidden; }
+#sv-loupe { position: absolute; left: 0; top: 0; width: 300px; height: 300px; border: 1px solid var(--text-hi); outline: 1px solid rgba(0, 0, 0, .7); background: var(--well); box-shadow: 0 6px 22px rgba(0, 0, 0, .55); pointer-events: none; z-index: 4; will-change: transform; overflow: hidden; }
 #sv-loupe[hidden] { display: none; }
 #sv-loupe canvas { display: block; width: 100%; height: 100%; }
-#sv-loupe span { position: absolute; left: 0; bottom: 0; padding: 1px 6px; font-size: 11px; color: #e6e6e6; background: rgba(24, 24, 24, .78); border-top-right-radius: 3px; font-variant-numeric: tabular-nums; }
+#sv-loupe span { position: absolute; left: 0; bottom: 0; padding: 1px 6px; font-size: 11px; color: var(--text-hi); background: rgba(24, 24, 24, .78); border-top-right-radius: 3px; font-variant-numeric: tabular-nums; }
 #sv-loupe.wait span { color: #e0c070; }
 
 /* the part of the pass the large picture shows */

@@ -1,0 +1,42 @@
+/* The looks of the editor: every colour of style.css, live.css, scanview.css and dust.html is a variable set here.
+   "mac" is the look of a Mac program and the one the page has when nothing is chosen; "contrast" (High Contrast) is
+   black with the NordicLab yellow. The server writes the chosen one into <html data-look> (settings.js changes it).
+   Every grey is without a tint, and the picture lies on a middle grey: colour is judged against it. */
+:root {
+  --line: #161616; --line-soft: #3c3c3c; --well: #1c1c1c; --panel2: #242424; --bg: #282828; --panel: #2b2b2b;
+  --ctl-off: #353535; --ctl: #4a4a4a; --ctl-hover: #5a5a5a; --ctl2: #454545; --track: #5a5a5a; --surround: #5e5e5e;
+  --dim: #989898; --dim2: #adadad; --text: #e3e3e3; --text-hi: #f2f2f2;
+  --accent: #ffd60a; --accent2: #f5c800; --accent-line: #c9a400; --accent-wash: #3a3518; --accent-wash2: #5c5220; --accent-text: #ffe066;
+  --accent-rgb: 255, 214, 10; --on-accent: #1c1c1c; --radius: 6px;
+}
+button, select { border-radius: var(--radius); border-color: transparent; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .6), inset 0 .5px 0 rgba(255, 255, 255, .08); }
+button.primary:not(:disabled), #ex-go:not(:disabled), #repair:not(:disabled) { color: var(--on-accent); font-weight: 600; border-color: transparent; }
+input[type=range]::-webkit-slider-runnable-track { height: 4px; }
+input[type=range]::-webkit-slider-thumb { width: 14px; height: 14px; margin-top: -5px; background: #fff; border: 0; box-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
+input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
+#settings { border-radius: 12px; }
+/* The windows of the program as one switch of segments, in place of a row of words with a line under the chosen one. */
+#tabs { background: #323232; gap: 2px; }
+#tabs button { margin: 4px 0; padding: 0 14px; border-radius: 6px; box-shadow: none; }
+#tabs button + button::before { content: none; }
+#tabs button.on { background: #646464; box-shadow: 0 1px 2px rgba(0, 0, 0, .5); }
+.seg button.on, #viewbar .tog.on { background: #646464; box-shadow: none; }
+.card, .ex-card { border-radius: 5px; overflow: hidden; }
+
+html[data-look="contrast"] {
+  --line: #3a3a3a; --line-soft: #3a3a3a; --well: #000; --panel2: #000; --bg: #0b0b0b; --panel: #0b0b0b;
+  --ctl-off: #161616; --ctl: #222; --ctl-hover: #3a3a3a; --ctl2: #2a2a2a; --track: #555; --surround: #6a6a6a;
+  --dim: #b8b8b8; --dim2: #d0d0d0; --text: #f4f4f4; --text-hi: #fff;
+  --accent: #ffd400; --accent2: #ffd400; --accent-line: #ffd400; --accent-wash: #33300a; --accent-wash2: #5e5510; --accent-text: #ffe24d;
+  --accent-rgb: 255, 212, 0; --on-accent: #000; --radius: 0px;
+}
+html[data-look="contrast"] button, html[data-look="contrast"] select { box-shadow: none; border-color: #6a6a6a; }
+html[data-look="contrast"] h2 { color: var(--accent); font-weight: 800; }
+html[data-look="contrast"] #tabs { background: var(--accent); gap: 0; }
+html[data-look="contrast"] #tabs #logo, html[data-look="contrast"] #tabs #logo * { color: #000; }
+html[data-look="contrast"] #tabs button { margin: 0; border: 0; border-radius: 0; color: #000; font-weight: 700; text-transform: uppercase; font-size: 11px; letter-spacing: .06em; }
+html[data-look="contrast"] #tabs button:hover:not(.on) { color: #000; background: rgba(0, 0, 0, .12); }
+html[data-look="contrast"] #tabs button.on { background: #0b0b0b; color: var(--accent); box-shadow: none; }
+html[data-look="contrast"] .seg button.on, html[data-look="contrast"] #viewbar .tog.on { background: var(--accent); color: #000; }
+html[data-look="contrast"] #settings, html[data-look="contrast"] .card, html[data-look="contrast"] .ex-card { border-radius: 0; }
+html[data-look="contrast"] input[type=range]::-webkit-slider-thumb { border-radius: 0; width: 7px; background: var(--accent); box-shadow: none; }

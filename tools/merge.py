@@ -301,7 +301,31 @@ def weight(longr: np.ndarray, valid: np.ndarray, clip: float) -> np.ndarray:
     without long data."""
     m = box_max(np.where(valid, longr, 0))
     w = np.clip((W_ZERO * clip - m) / ((W_ZERO - W_ONE) * clip), 0, 1)
-    return np.where(valid, w, 0).astype(np.float32)
+    w = np.where(valid, w, 0).astype(np.float32)
+    w[after_overflow(np.where(valid, longr, 0), clip)] = 0
+    return w
+
+
+OVERFLOW_RUN = 32  # pixels in a row at the ceiling that count as the sensor overflowing
+OVERFLOW_AT = 0.98  # of the level at which the pass clips
+
+
+def after_overflow(longr: np.ndarray, clip: float) -> np.ndarray:
+    """(n, w) bool: the pixels of each line from the first run of OVERFLOW_RUN clipped pixels on. Where a channel
+    of the sensor is driven far over its ceiling the charge runs on along the line: in a pass at exposure 10.8
+    (red clips near 6) the holder beyond the frame held patches of full red, hundreds of pixels past the frame's
+    edge, on the far side of the line only (scan 20261212-130317, frame 6). What comes after such a run in a
+    line cannot be told from picture, so that channel of the pass is not used there. A few clipped pixels (a
+    scratch, a speck of clear film) do not count."""
+    full = longr >= OVERFLOW_AT * clip
+    n, w = full.shape
+    if w < OVERFLOW_RUN:
+        return np.zeros((n, w), bool)
+    c = np.cumsum(np.pad(full, ((0, 0), (1, 0))), axis=1, dtype=np.int32)
+    run = (c[:, OVERFLOW_RUN:] - c[:, :-OVERFLOW_RUN]) == OVERFLOW_RUN  # run[k, x]: x .. x+RUN-1 all clipped
+    hit = run.any(axis=1)
+    first = np.where(hit, run.argmax(axis=1), w)
+    return np.arange(w)[None, :] >= first[:, None]
 
 
 class Joiner:

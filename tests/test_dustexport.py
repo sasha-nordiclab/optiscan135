@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dust  # noqa: E402
 import server  # noqa: E402
 server.AUTO_TURN = False  # the tests open scans without asking the turn model about every frame
+server.BACKGROUND = False  # and without work done ahead in a thread
 from optiscan import frames, session  # noqa: E402
 from optiscan.picture import develop  # noqa: E402
 from test_develop import read_tiff  # noqa: E402

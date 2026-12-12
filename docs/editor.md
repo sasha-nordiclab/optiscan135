@@ -20,10 +20,9 @@ and their mean probability is at least `SURE`.
 - When a scan opens, every frame nobody has turned yet is asked once and turned (`Scan.turn_new`); who turned a
   frame last is kept in `turns.json` of the scan ("auto" or "hand"). A frame turned by hand is never turned
   again; an unsure frame is asked again at the next opening.
-- The button Auto of the cut table does the same for every frame not turned by hand and says what it did; Undo
-  puts the turns back.
-- Without the model or onnxruntime (the Mac app as it is built now) only the button works, by a guess from the
-  sky, which decides few frames.
+- "Turn frames upright" in the settings window switches this off and on (editor.json, `autoturn`). The cut table
+  has no button for it; `POST /api/upright` (every frame not turned by hand, with an undo) is kept in the server.
+- Without the model or onnxruntime (the Mac app as it is built now) no frame is turned.
 - Tried on the stored scans, 2026-12-12: 24 frames (the same six pictures in four scans, two of them turned a
   quarter left, two a quarter right), all upright, every answer near 0.92. One film is not enough to set `SURE`.
 
@@ -47,3 +46,13 @@ and their mean probability is at least `SURE`.
   A file made this way passes `exiftool -validate` and is read as a DNG by macOS; it was not opened in a raw
   converter, and the editor cannot open one yet.
 - The Dust window stands before Export again, for trials of the repair.
+
+## The look and the settings
+
+- Every colour of the page is a variable of `app/static/look.css`. Two looks: `mac` (the one a page has when nothing
+  is chosen: neutral greys, the windows as one switch of segments, the NordicLab yellow for what is chosen and for
+  the button to press next) and `contrast` (High Contrast: black and yellow, square corners). The picture lies on a
+  middle grey without a tint in both. The choice is "Look" in the settings window and two items of the Mac app's
+  Settings menu; it is kept in editor.json (`look`) and the server writes it into `<html data-look>` of the page.
+- A line over the top bar (`#busy`) says when the page or a scan is loading. After a change of the cut the other
+  windows read the frames again in place; the page still loads anew when another scan is opened from the list.

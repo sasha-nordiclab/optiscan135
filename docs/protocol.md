@@ -4067,3 +4067,109 @@ reg `0x101` read `c8`: the home sensor on, "scan finished" and "feed finished" b
 sensor, so the chip had no way back to make and no feed to finish. The driver of that day took only `f8` and `e8`,
 stopped there and the editor refused Eject. `scan.STATUS_BACK_AT_ONCE` (`c8`) is now taken as a holder at home after a
 cancel, by the wait for the holder and by `quit`. The quit move from `c8` has not been run on the scanner.
+
+## A strip without idle moves (written 2026-12-12, not run on the scanner)
+
+The author's wish of 2026-12-12: fewer moves of the holder that take no picture, more work on the computer. What
+moves today in the editor, from the code and the sections above: the load (in and back), the preview pass (17 s),
+the chip's return after it (15.5 s, idle), the fast move to the first frame (1.3 to 13 s, idle), the passes, the
+chip's return after the last (2 to 15 s, idle), the quit move.
+
+`python -m optiscan oneway` (`framescan.strip_preview`, `framescan.from_far_end`, `Driver.strip_preview`,
+`strip_frames`, `strip_home`) leaves one idle move, the return at the very end:
+
+1. One calibration at the home sensor with both rows of the sensor (`WideFramePasses`): the front end, the dark
+   lines at the vendor's line period and at exposure 12, the open light.
+2. The preview: the whole pass at 300 dpi from the home sensor in half steps, read with both rows (scan mode 03,
+   no table in the chip), reg 0x02 = 10: no AGOHOME, the holder stays where the last line was taken.
+   `optiscan/picture/wide.py` makes the preview of it as it makes a frame (the rows are 2 lines of 3600 apart,
+   less than a line at 300: nothing is moved, the pairs are averaged).
+3. The frames are measured on the computer (`meter`), the holder standing.
+4. The first exposures backward (reg 0x02 = 14), from where the holder stands over the frames from the last to the
+   first, each pass starting where the one before stopped; the second exposures forward (10) over the same lines;
+   the third backward. The last pass has AGOHOME (30 forward, 34 backward) and the chip brings the holder home.
+   The registers of sensor speed 2 are written then.
+
+Why one calibration and why the preview at sensor speed 1: the open light can be read at the home sensor only
+(away from it the film or the holder is over the sensor), so a scan started from the far end cannot calibrate
+there. With the preview read the way the frames are, the calibration made before it serves both and nothing is
+written between the preview and the first frame but what is written between any two passes of a run (the line
+period back, 003=30). To the chip the whole strip is one run of "stay" and "here" passes with a pause in it.
+
+Dark lines for exposures not known before the preview: they cannot be taken away from home (the still scans switch
+motor power off). The dark level grows in a straight line with the exposure, measured on the dark lines of
+`~/Documents/OptiScan/20261212-130317` (exposures 1, 2.9, 4.9, 10.8, 64 lines of 10368 pixels each): the lines at
+2.9 and 4.9 against the line through 1 and 10.8, pixel by pixel, differ by 0.0 to 0.5 counts in the mean and 4.6
+to 5.0 rms, where two halves of one block differ by 7.5 to 7.8 rms. So the run takes dark lines at 1 and 12 and
+`wide.between` works out the rest.
+
+What has run on the scanner before, one by one: "stay" and "here" passes forward at 300 and at 3600 dpi
+(2026-12-10), forward and backward in turn at sensor speed 2 in quarter steps over one frame, and a backward pass
+with AGOHOME (2026-12-07), frames at sensor speed 1 forward (2026-12-11). What is new, in the order the trial
+meets it:
+
+- a pass at 300 dpi in half steps with the registers of sensor speed 1, and from the home sensor without AGOHOME
+  (does reg 0x101 lose the loader bit, does the motor stop at once);
+- a wait of minutes with the holder away (in the editor: while the frames are chosen). Whether motor power stays
+  on with reg 0x02 = 10 and what that does to the motor is not known;
+- a pass in eighth steps after one in half steps in the same run (reg 0xa0 is written by every pass that is not
+  in half steps);
+- a backward pass at sensor speed 1, in eighth steps, over several frames, at exposures up to 12 (the same as for
+  "There and back in the editor");
+- where the picture of a backward pass started at the far end lies against the preview: `from_far_end` starts the
+  first pass at the line the arithmetic gives (3019 x 12, held to the 36219 of a whole pass); a backward pass lay
+  75 to 93 lines off a forward one. The frames must be laid by their pictures;
+- `home_now` and a cancel in a backward pass that stays: a short backward pass with AGOHOME (64 lines).
+
+Not solved: there is no fast move backward (none has run above 80 % of the curve), so the first pass begins at the
+far end whatever lies between it and the last frame chosen (700 lines, 12 s at exposure 2.9, when the last frame
+of the holder is chosen; a whole frame, 90 s, for every frame left out at that end), and a frame left out in the
+middle is crossed by its neighbour's pass. When not every frame has the next exposure, the holder comes home and
+those frames are passed from there (`there_and_back`). A scan that begins and ends its picture with backward
+passes takes its sharpness along the holder from them: "What the join keeps of the grain" has one run in which a
+backward pass looked softer. The trial is to say.
+
+The trial, each step on the author's word: `oneway --preview-only` (calibration, preview, the holder home by the
+short backward pass), then `oneway --frames 6 --single`, then `oneway --frames 5,6`, then with the further
+exposures. The editor is not changed: its Preview and Scan run as before until this has passed.
+
+## Sharpness of a frame joined in the editor against one pass (measured 2026-12-12, no new scanner run)
+
+The author's impression: a frame scanned with OptiScan looks less sharp. Checked on what the editor kept
+(`~/Documents/OptiScan`; the passes themselves are removed after the join, so only joined frames against single
+passes of the same frame; one-off scripts, not tools in the repo). All passes of these scans ran forward: the
+installed app of 03:43 has no `there_and_back`.
+
+- Frame 6, single pass 2.9 (`20261212-125118`) against the join of 2.9, 4.9, 10.8 (`20261212-130317`), same
+  loading. Width of the holder's edges, 10 to 90 %, median over strips of 64: along the holder green 2.39 and 4.69
+  lines single, 2.40 and 4.54 joined; blue 2.83 and 4.95 against 2.67 and 4.87; across 3.16 and 4.16 pixels against
+  3.24 and 4.18. No difference.
+- The same pair crossed with a third scan of the frame from the day before (`20261211-223234`, single pass):
+  the cross-spectrum with the joined frame is not below that with the single one in any band, along or across
+  (1.0 to 1.4 in the bands where the two days still agree). The power of the joined frame itself falls in green and
+  blue towards the fine end (to 0.46 along, 0.76 across) while the cross-spectrum does not: what is gone is the
+  scanner's noise, not the film.
+- Frame 4 joined the day before (noise 0.62, 0.74, 0.51 of one pass) against a single pass of 12 December: edges
+  along 3.4 to 4.0 lines joined, 4.2 to 5.5 single. Different loadings, so only: not wider.
+- Not covered: a join with a backward pass. That loses a third to two thirds of the fine structure along the holder
+  ("What the join keeps of the grain") and is what `there_and_back` will do once the app is built from the
+  current code.
+
+## Red patches on the holder beside a frame joined from several passes (seen 2026-12-12, no new scanner run)
+
+Scan `20261212-130317`, frame 6 joined from passes at exposures 2.9, 4.9 and 10.8 (sensor speed 1, averaged). In the
+stored pass the holder beyond the frame, on the side of the high pixel numbers only (pixels 4461 to 5183), holds
+patches of red: short runs along the line, up to about 6100 counts in the joined data, green and blue there 20 to
+60, on 2148 of the frame's 5088 lines. The other side of the frame (pixels 100 to 900) has none, and neither have
+frames 1 to 5 of the same scan, taken in one pass each (their holder: red 99.9th percentile about 900).
+
+In the pass at 10.8 red is over its ceiling in 92 to 98 % of the pixels of every line of the frame (red clips near
+exposure 6). The patches are therefore read as charge of the overflowing red channel running on along the line of
+the sensor, past the end of the frame. The single passes were not kept, so the long pass itself was not looked at:
+this is concluded from the joined data, not seen. Not known: whether the same charge also falls inside the frame,
+on pixels after a clipped run that are not clipped themselves.
+
+What the join does about it (`tools/merge.py`, `after_overflow`): in a longer pass, from the first run of 32
+clipped pixels of a channel in a line to the end of that line, that channel is not used. Frames joined before
+this keep their patches until they are scanned again. Not done: keeping the exposure of the extra passes, or of
+the red channel alone (the shutter per channel, `TGMODE`), below the point where a channel overflows.

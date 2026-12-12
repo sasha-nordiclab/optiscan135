@@ -28,6 +28,27 @@ def dy_true(j):
 
 @unittest.skipIf(np is None, "numpy is not installed")
 class RobustLineTest(unittest.TestCase):
+    def test_what_follows_an_overflowing_run_in_a_line_is_not_taken_from_the_long_pass(self):
+        """A channel driven far over its ceiling spills along the line: after a run of clipped pixels the long pass
+        is not used, so a patch of false light on the dark holder beyond the frame does not reach the join."""
+        ref = np.full((8, 400, 3), 100, np.uint16)
+        ref[:, 50:250] = 30000  # the frame; the rest is the holder
+        long = np.full((8, 400, 3), 300, np.float32)
+        long[:, 50:250, 0] = 65535  # red at the ceiling over the whole frame
+        long[:, 50:250, 1:] = 60000
+        long[2:6, 320:340, 0] = 40000  # spilt charge on the holder, red only
+        valid = np.ones((8, 400), bool)
+        w = merge.weight(long[:, :, 0], valid, 65535.0)
+        self.assertTrue((w[:, :45] == 1).all())  # before the run the long pass counts
+        self.assertTrue((w[:, 50:] == 0).all())
+        self.assertTrue((merge.weight(long[:, :, 1], valid, 65535.0)[:, 300:] == 1).all())  # green did not overflow
+        j = merge.Joiner(ref, 1.0)
+        j.add(long, valid, [(3.0, 0.0, 0.0, 65535.0)] * 3, 3.0)
+        self.assertTrue((j.result()[:, 300:, 0] == 100).all())
+        speck = np.full((2, 400), 300, np.float32)
+        speck[:, 100:110] = 65535  # ten clipped pixels: a speck, not an overflow
+        self.assertTrue((merge.weight(speck, np.ones((2, 400), bool), 65535.0)[:, 120:] == 1).all())
+
     def test_points_on_the_line_exactly(self):
         # two equal passes (the simulation replays one pass for all): every block lies on the line, the spread is 0
         x = np.linspace(100.0, 40000.0, 200)

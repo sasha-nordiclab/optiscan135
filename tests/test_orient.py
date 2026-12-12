@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import orient  # noqa: E402
 import server  # noqa: E402
 server.AUTO_TURN = False  # the tests open scans without asking the turn model about every frame
+server.BACKGROUND = False  # and without work done ahead in a thread
 from test_dustexport import Bed  # noqa: E402
 
 
@@ -91,6 +92,10 @@ class Turning(Bed):
             self.assertNotEqual(self.rotation(first), 0)
             self.assertEqual(self.scan.turned_by()[str(first)], "auto")
             self.assertEqual(self.scan.turn_new(), [])  # asked once: the record says who turned it
+            self.scan.mark_turns({first: None})
+            self.scan.put_settings(first, {**self.scan.settings(first), "rotation": 0})
+            with mock.patch.object(server, "auto_turn_chosen", return_value=False):
+                self.assertEqual(self.scan.turn_new(), [])  # switched off in the settings
         with self.pictures(ks), mock.patch.object(orient, "available", return_value=True), mock.patch.object(orient, "run", scorer(0.5)), \
                 mock.patch.object(server, "AUTO_TURN", True):
             self.scan.mark_turns({first: None})

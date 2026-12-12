@@ -198,6 +198,7 @@ window.addEventListener("resize", () => { if (dialog.open) drawFolder(); });
 // What the items of the Mac app's Settings menu do (packaging/macos/optiscan_app.py).
 window.optiscanMenu = (what) => {
   if (["keys", "panels", "general"].includes(what)) { if (!dialog.open) openSettings(); showPage(what); }
+  else if (what === "look-mac" || what === "look-contrast") setLook(what.slice(5));
   else if (what === "scans-choose") chooseScans({});
   else if (what === "scans-default") chooseScans({ default: true });
   else if (what === "scans-show") fetch("/api/reveal", { method: "POST", body: "{}" });
@@ -210,6 +211,8 @@ export function openSettings() {
   drawPanels();
   $("set-step").value = String(pref("step", 10));
   $("set-exposure").value = String(pref("exposure", 2));
+  $("set-look").value = document.documentElement.dataset.look;
+  $("set-autoturn").checked = pref("autoturn", true) !== false;
   $("set-reset").textContent = "Reset all settings";
   dialog.showModal();
   drawFolder();
@@ -220,6 +223,16 @@ $("set-keys-defaults").onclick = () => { recording = null; note = ""; setPref("k
 $("set-panels-all").onclick = () => { setPref("hidden", []); applyPanels(); drawPanels(); };
 $("set-step").onchange = () => setPref("step", +$("set-step").value);
 $("set-exposure").onchange = () => setPref("exposure", +$("set-exposure").value);
+// The look of the page (look.css): here, in the Dust window inside it, and kept for the next start.
+function setLook(look) {
+  document.documentElement.dataset.look = look;
+  const inner = $("dust-tab")?.contentDocument?.documentElement;
+  if (inner) inner.dataset.look = look;
+  $("set-look").value = look;
+  setPref("look", look);
+}
+$("set-look").onchange = () => setLook($("set-look").value);
+$("set-autoturn").onchange = () => setPref("autoturn", $("set-autoturn").checked);
 // Two clicks: the first only asks.
 $("set-reset").onclick = async () => {
   if ($("set-reset").textContent !== "Click again to reset") { $("set-reset").textContent = "Click again to reset"; return; }

@@ -237,6 +237,70 @@ def there_and_back(frames) -> list:
     return out
 
 
+def strip_preview(exposure: float = 1) -> dict:
+    """The preview of a strip scanned without idle moves: the whole pass at 300 dpi from the home sensor, after
+    which the holder stays at the far end."""
+    return {"first_line": 0, "lines": session.pass_lines(PREVIEW_DPI), "exposure": exposure, "dpi": PREVIEW_DPI,
+            "home": True, "stay": True, "at_line": 0, "preview": True}
+
+
+def far_end() -> int:
+    """Where the holder stands after `strip_preview`, in lines of a whole pass at 3600 dpi (the arithmetic; where
+    the pictures of the passes from there lie is found from the pictures)."""
+    return session.pass_lines(PREVIEW_DPI) * (3600 // PREVIEW_DPI)
+
+
+def from_far_end(frames, position: int | None = None) -> list:
+    """The passes of `frames` ("first_line", "lines", "sweep", "pixels", "number" as for there_and_back) for a
+    holder that stands at the far end after `strip_preview`, at line `position`: the first exposures backward, from
+    the far end over the frames from the last to the first, each pass ending half way to the frame before it; the
+    second exposures forward over the same lines, the third backward, and the chip brings the holder home after the
+    last pass. No fast move and no return until then. The strip between the first and the last of `frames` is
+    passed whole (a frame left out in between is crossed at its neighbour's exposure), and the first pass begins
+    where the holder stands, whatever lies between there and the last frame: there is no fast move backward to
+    skip it yet. Once the frames that have a further exposure are not all of them, the pass before brings the
+    holder home and the rest is there_and_back's. Every pass has "frame" (place in `frames`, from 1),
+    "pass_of_frame" and "at_line" (the first line of the strip it covers). Written 2026-12-12, not run on the
+    scanner."""
+    end = session.pass_lines(3600)
+    position = min(end, far_end() if position is None else position)
+    if not frames:
+        return []
+    spans = [(f["first_line"], f["first_line"] + f["lines"]) for f in frames]
+    if any(b[0] < a[1] for a, b in zip(spans, spans[1:])) or spans[-1][1] > position:
+        raise ValueError("the frames must be in their order along the holder, before line %d" % position)
+    for number, f in enumerate(frames, 1):
+        if not f["sweep"]:
+            raise ValueError("frame %d has no exposure" % number)
+    bounds = []
+    for k in range(len(frames)):
+        lo = (spans[k - 1][1] + spans[k][0]) // 2 if k else spans[0][0]
+        hi = (spans[k][1] + spans[k + 1][0]) // 2 if k + 1 < len(frames) else position
+        bounds.append((lo, hi))
+    out, backward, tail = [], True, None  # tail: the last pass of the chain from the far end
+    for i in range(max(len(f["sweep"]) for f in frames)):
+        have = [k for k, f in enumerate(frames) if len(f["sweep"]) > i]
+        if len(have) < len(frames):  # the holder comes home and the frames that go on are passed from there
+            rest = there_and_back([{**frames[k], "sweep": frames[k]["sweep"][i:]} for k in have])
+            for p in rest:
+                p["frame"], p["pass_of_frame"] = have[p["frame"] - 1] + 1, p["pass_of_frame"] + i
+            out.extend(rest)
+            break
+        for k in (reversed(range(len(frames))) if backward else range(len(frames))):
+            lo, hi = bounds[k]
+            p = {"first_line": hi if backward else lo, "lines": hi - lo, "exposure": frames[k]["sweep"][i],
+                 "frame": k + 1, "pass_of_frame": i, "at_line": lo, "here": True, "stay": True}
+            if backward:
+                p["reverse"] = True
+            if "pixels" in frames[k]:
+                p["window_pixels"] = list(frames[k]["pixels"])
+            out.append(p)
+        tail = len(out) - 1
+        backward = not backward
+    out[tail].pop("stay")  # the chip brings the holder home after it
+    return out
+
+
 def feed_steps(first_line: int) -> int:
     """Feed length of the fast move that brings line `first_line` of a whole
     pass at 3600 dpi under the sensor (CAsic::MoveCarriage: the distance in
@@ -251,7 +315,7 @@ class FramePasses(Scan):
     pause_seconds = 0.0  # wait with the motor stopped before a "here" pass; nothing is written
 
     def __init__(self, io, sink, passes, sleep=time.sleep, clock=time.monotonic, lamp_on: bool = False,
-                 after_pass: bool = False, dpi: int = 3600):
+                 after_pass: bool = False, dpi: int = 3600, open_end: bool = False):
         """`passes`: one dict per pass with "first_line" (of a whole pass at
         3600 dpi: where the fast move goes), "lines" (of the pass itself, at
         `dpi`) and "exposure". `sink(number, data)` takes the image data of
@@ -259,15 +323,41 @@ class FramePasses(Scan):
 
         `dpi` 300 makes every pass the quick pass of a preview (half steps,
         optiscan/scan.py) over the frame alone: the frames at their exposures
-        in a fraction of the time. Not the vendor's; run once on the scanner, 2026-12-10 (one frame, exposures 3.3, 5.5, 12)."""
+        in a fraction of the time. Not the vendor's; run once on the scanner, 2026-12-10 (one frame, exposures 3.3, 5.5, 12).
+
+        Three more things for a strip scanned without idle moves (written 2026-12-12, none run on the scanner; see
+        `from_far_end`). A pass with "home" starts at the home sensor with no move before it (the first pass of a run
+        only): with "stay" it is the preview that leaves the holder at the far end. A pass with "dpi" is made at
+        that resolution instead of the run's (300: the preview, in half steps, inside a run of 3600). `open_end`:
+        the last pass may "stay" and the run is not finished: `more(passes)` goes on from where the holder stands,
+        with the same calibration, as often as its last pass stays; `home_now()` brings the holder home instead."""
         if dpi not in PASS_DPIS:
             raise ValueError("a scan frame by frame is made at %s dpi" % " or ".join(map(str, PASS_DPIS)))
         super().__init__(io, None, sleep, clock, lamp_on, DEFAULT_STEPS if dpi >= 3600 else HALF, FLAT, 1, dpi, after_pass)
         self.line_gain = _HALF_SCALE
-        self.passes = list(passes)
-        end, per_line = session.pass_lines(3600), 3600 / dpi  # a line of the pass in lines of 3600 dpi
-        for p in self.passes:
-            if not p.get("here", False):
+        self.run_dpi, self.run_steps = dpi, self.step_select
+        self.open_end = open_end
+        self.made = 0  # passes run so far, over `steps` and every `more`
+        self.calibration: dict | None = None
+        self.passes = self._checked(list(passes), None)
+        self.dark_exposures = {p["exposure"] for p in self.passes} - {1}
+        self.frame_sink = sink
+        self.away = False
+        self.after_cut = False  # the short pass home after a cancel in a pass that stays (_cancelled_away)
+
+    def _checked(self, passes: list, previous) -> list:
+        """`passes` if they can follow `previous` (the last pass before them, None at the start of the run)."""
+        end = session.pass_lines(3600)
+        first = previous is None
+        for n, p in enumerate(passes):
+            dpi = p.get("dpi", self.run_dpi)
+            if dpi not in PASS_DPIS or dpi > self.run_dpi:
+                raise ValueError("a pass of this run is made at %d dpi or below, at one of %s" % (self.run_dpi, PASS_DPIS))
+            per_line = 3600 / dpi  # a line of the pass in lines of 3600 dpi
+            if p.get("home", False):
+                if not (first and n == 0) or p.get("here") or p.get("reverse") or p["first_line"] != 0:
+                    raise ValueError("only the first pass of a run starts at the home sensor, forward from line 0")
+            elif not p.get("here", False):
                 feed_steps(p["first_line"])
             if p.get("reverse", False):
                 if dpi != 3600:
@@ -279,20 +369,16 @@ class FramePasses(Scan):
                 raise ValueError("a frame's pass must lie within the whole pass of %d lines" % end)
             if not exposure_allowed(p["exposure"], self.exposures):
                 raise ValueError(f"exposure must be between 1 and {max(self.exposures)}")
-        previous = None
-        for n, p in enumerate(self.passes):
+        for n, p in enumerate(passes):
             here, stay = p.get("here", False), p.get("stay", False)
             if here and (previous is None or not previous.get("stay", False)):
                 raise ValueError("pass %d starts where the pass before stopped, which must be a 'stay' pass" % n)
             if previous is not None and previous.get("stay", False) and not here:
                 raise ValueError("pass %d follows a 'stay' pass and must be a 'here' pass" % n)
             previous = p
-        if previous is not None and previous.get("stay", False):
+        if previous is not None and previous.get("stay", False) and not self.open_end:
             raise ValueError("the last pass must not 'stay': the holder must end at the home sensor")
-        self.dark_exposures = {p["exposure"] for p in self.passes} - {1}
-        self.frame_sink = sink
-        self.away = False
-        self.after_cut = False  # the short pass home after a cancel in a pass that stays (_cancelled_away)
+        return passes
 
     def expect(self, reg: int, *known: int) -> int:
         if self.away:
@@ -305,13 +391,70 @@ class FramePasses(Scan):
                     known += tuple(k & ~SCANFSH for k in known)
         return super().expect(reg, *known)
 
+    @property
+    def open(self) -> bool:
+        """The run is not finished: the holder stands where the last pass stopped and `more` or `home_now` follows."""
+        return self.calibration is not None and bool(self.passes) and bool(self.passes[-1].get("stay", False))
+
+    todo = None  # what `run` does in place of the whole run: the passes of `more` or `home_now`
+
     def steps(self) -> dict:
+        return self.todo() if self.todo else self._whole()
+
+    def _whole(self) -> dict:
         self._setup()
         result = self._front_end()
         result.update(self._prepare(result))
-        self.loaded, done = 1, []
-        for number, p in enumerate(self.passes):
-            if number:
+        self.loaded = 1
+        self.calibration = result
+        done = self._passes(self.passes, 0)
+        if not self.open:
+            self._finish()
+        return {**result, "passes": done, "lines": self.lines, "blocks": self.blocks, "status": self.status}
+
+    def more(self, passes: list) -> dict:
+        """Further passes of a run left open (`open_end`, the last pass a "stay"): the first is a "here" pass. The
+        sink gets them numbered on from the passes before. Run as `run` runs `steps`: an error stops the motor."""
+        if not self.open:
+            raise ValueError("the run is not open: its last pass did not stay")
+        passes = self._checked(list(passes), self.passes[-1])
+        first = len(self.passes)
+        self.passes += passes
+        return self._run_only(lambda: self._more(passes, first))
+
+    def _run_only(self, todo) -> dict:
+        self.todo = todo
+        try:
+            return self.run()
+        finally:
+            self.todo = None
+
+    def _more(self, passes: list, first: int) -> dict:
+        done = self._passes(passes, first)
+        if not self.open:
+            self._finish()
+        return {**self.calibration, "passes": done, "lines": self.lines, "blocks": self.blocks, "status": self.status}
+
+    def home_now(self) -> dict:
+        """The holder home from where an open run left it: a short pass with AGOHOME (HOME_LINES lines, the data
+        dropped), as after a cancel in a pass that stays, and the end of the run."""
+        if not self.open:
+            raise ValueError("the run is not open: the holder is at the home sensor")
+        last = self.passes[-1]
+        per_line = 3600 // last.get("dpi", self.run_dpi) if last.get("dpi", self.run_dpi) <= 3600 else 1
+        at = last["first_line"] - last["lines"] if last.get("reverse") else last["first_line"] + last["lines"] * per_line
+        at = min(session.pass_lines(3600), max(LEAST_FIRST_LINE + HOME_LINES, at))
+        # backward: forward from the far end there may be no way left, and a backward pass with AGOHOME brought
+        # the holder home on the scanner (2026-12-07)
+        short = {"first_line": at, "lines": HOME_LINES, "exposure": 1, "here": True, "reverse": True, "dropped": True}
+        self._checked([short], last)
+        self.passes.append(short)
+        return self._run_only(lambda: self._more([short], len(self.passes) - 1))
+
+    def _passes(self, passes: list, first: int) -> list:
+        done = []
+        for number, p in enumerate(passes, first):
+            if self.made:
                 # The vendor's line period back before every pass but the first, with the motor stopped, as the
                 # calibration leaves it after each block of dark lines: every pass then comes up from it as the first
                 # pass of the run does. A pass at a shorter exposure than the pass before it gave no data on the
@@ -319,7 +462,7 @@ class FramePasses(Scan):
                 self.where = "line period back before pass %d" % number
                 self.text(line_period(LPERIOD))
                 self.sleep(PAUSE_SETTLE)
-            self._table_for(p["exposure"], result)
+            self._table_for(p["exposure"], self.calibration)
             if p.get("here", False):
                 self.where = "pass %d, from where the pass before stopped" % number
                 paused = self.pause_seconds
@@ -328,10 +471,17 @@ class FramePasses(Scan):
                 self.text("003=30")
                 self.away = True
                 moved = 0.0
+            elif p.get("home", False):
+                self.where = "pass %d, from the home sensor" % number
+                paused, moved = 0.0, 0.0
             else:
                 moved = self._move(p["first_line"])
             self.exposure, self.pass_lines = p["exposure"], p["lines"]
-            self.sink = lambda data, number=number: self.frame_sink(number, data)
+            self.dpi = p.get("dpi", self.run_dpi)
+            self.step_select = self.run_steps if self.dpi >= 3600 else HALF
+            if self.step_select == HALF and self.run_steps != HALF and self.made:
+                self.write((0xA0, moves.reg_a0(HALF)))  # the passes before left the step of theirs in it
+            self.sink = (lambda data: None) if p.get("dropped") else (lambda data, number=number: self.frame_sink(number, data))
             # only optiscan/backtest.py's passes carry these keys; reg 0x02: 30, 34, 10, 14
             self.pass_reg02 = 0x30 + (0x04 if p.get("reverse") else 0) - (0x20 if p.get("stay") else 0)
             try:
@@ -339,12 +489,13 @@ class FramePasses(Scan):
             finally:
                 self.away = False
                 self.pass_reg02 = 0x30
+                self.dpi, self.step_select = self.run_dpi, self.run_steps
             r.update(self._stopped() if p.get("stay") else self._return())
             if p.get("here", False) and paused > 0:
                 r["pause_seconds"] = paused
             done.append({"move_seconds": moved, **r})
-        self._finish()
-        return {**result, "passes": done, "lines": self.lines, "blocks": self.blocks, "status": self.status}
+            self.made += 1
+        return done
 
     # optiscan/widescan.py has its own of these three
     def _prepare(self, result: dict) -> dict:
@@ -403,10 +554,13 @@ class FramePasses(Scan):
         and a short pass from there with AGOHOME (HOME_LINES lines, the data dropped) lets the chip bring the holder
         home. Each part ran on the scanner in the runs of 2026-12-10; a cancel followed by them has not. `home` is set
         when the holder is back; anything else raises Cancelled with what went wrong, after the motor stop if needed.
-        Any other pass without AGOHOME (a pass backwards): the motor stop."""
-        if self.pass_reg02 != 0x10:
+        A backward pass that stays (0x02 = 14, the passes of from_far_end and there_and_back) is ended the same way,
+        the short pass backward with AGOHOME (written 2026-12-12, not run). A backward pass with AGOHOME: the motor
+        stop."""
+        if self.pass_reg02 not in (0x10, 0x14):
             super()._cancelled_away()
             return
+        home_reg02 = 0x34 if self.pass_reg02 == 0x14 else 0x30
         self.home = False
         try:
             self.where = "pass that stays, cancelled"
@@ -424,7 +578,7 @@ class FramePasses(Scan):
             self.where = "after the cancel: a short pass home"
             self.text("003=30")
             self.after_cut = True
-            self.pass_lines, self.sink, self.pass_reg02 = HOME_LINES, lambda data: None, 0x30
+            self.pass_lines, self.sink, self.pass_reg02 = HOME_LINES, lambda data: None, home_reg02
             try:
                 Scan._pass(self)
             finally:

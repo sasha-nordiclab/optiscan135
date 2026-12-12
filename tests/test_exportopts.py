@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT / "app"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import server  # noqa: E402
 server.AUTO_TURN = False  # the tests open scans without asking the turn model about every frame
+server.BACKGROUND = False  # and without work done ahead in a thread
 from optiscan.picture import detail, develop  # noqa: E402
 from test_dustexport import Bed, MARK  # noqa: E402
 

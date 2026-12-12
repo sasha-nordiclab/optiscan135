@@ -11,7 +11,8 @@ import unittest
 from pathlib import Path
 
 from optiscan import __main__ as cli
-from optiscan import scan, session, shading, tiff, widescan
+from optiscan import framescan, scan, session, shading, tiff, widescan
+from optiscan.picture import wide as wide_picture
 from optiscan.sequence import Cancelled
 from optiscan.speedtest import SPEED2_BACK
 from test_speedtest import SPEED1, SPEED2, Speed1Model
@@ -394,3 +395,84 @@ class FramePassesAt7200(unittest.TestCase):
         widescan.WideFramePasses(None, None, [{"first_line": end - 100, "lines": 200, "exposure": 2}], dpi=7200)
         with self.assertRaises(ValueError):
             widescan.WideFramePasses(None, None, [{"first_line": end - 100, "lines": 202, "exposure": 2}], dpi=7200)
+
+
+class StripWithoutIdleMoves(unittest.TestCase):
+    """framescan.strip_preview and from_far_end: the preview from the home sensor leaves the holder away, the frames
+    are passed from there with the same calibration. On the model only: nothing of it has run on the scanner."""
+
+    PREVIEW = dict(framescan.strip_preview(), lines=40)
+
+    def open_run(self):
+        model, got = WideModel(), {}
+
+        def sink(number, data):
+            got[number] = got.get(number, 0) + len(data)
+
+        run = widescan.WideFramePasses(model, sink, [self.PREVIEW], sleep=model.sleep, clock=model.clock, open_end=True)
+        return model, run, run.run(), got
+
+    def test_the_preview_starts_at_the_home_sensor_and_stays(self):
+        model, run, result, got = self.open_run()
+        self.assertEqual(got, {0: 40 * 62208})
+        self.assertEqual(model.moves, [])  # no fast move
+        self.assertEqual(model.passes[0]["place"], 0)
+        self.assertGreater(model.place, 0)  # the holder is not brought home
+        self.assertTrue(run.open)
+        self.assertEqual(model.regs[0x32] & 0x80, 0)  # still the registers of sensor speed 1: the run is not finished
+        self.assertIn("12", widescan.info(run)["by_exposure"])  # dark lines of the longest exposure, for those in between
+
+    def test_the_frames_follow_from_there_and_the_holder_comes_home_once(self):
+        model, run, result, got = self.open_run()
+        here = 2000  # the model does not know where the lines of a pass lie
+        frames_ = [{"first_line": here - 200, "lines": 40, "sweep": [2.9, 4.9], "number": 1},
+                   {"first_line": here - 100, "lines": 40, "sweep": [2.9, 4.9], "number": 2}]
+        passes = framescan.from_far_end(frames_, here)
+        self.assertEqual([(p["frame"], bool(p.get("reverse"))) for p in passes], [(2, True), (1, True), (1, False), (2, False)])
+        self.assertTrue(all(p.get("here") for p in passes))
+        self.assertEqual([bool(p.get("stay")) for p in passes], [True, True, True, False])
+        r = run.more(passes)
+        self.assertEqual(len(r["passes"]), 4)
+        self.assertEqual(model.moves, [])  # not one fast move in the whole strip
+        self.assertEqual({n: got[n] for n in range(1, 5)}, {n: p["lines"] * 62208 for n, p in enumerate(passes, 1)})
+        self.assertEqual((model.place, model.regs[0x32]), (0, 0x9D))  # home, the registers of speed 2 back
+        self.assertFalse(run.open)
+
+    def test_the_holder_can_be_brought_home_without_a_scan(self):
+        model, run, result, got = self.open_run()
+        run.home_now()
+        self.assertEqual((model.place, model.regs[0x32]), (0, 0x9D))
+        self.assertEqual(list(got), [0])  # the data of the short pass home is dropped
+        self.assertFalse(run.open)
+
+    def test_what_cannot_follow_is_refused(self):
+        model, run, result, got = self.open_run()
+        with self.assertRaises(ValueError):
+            run.more([{"first_line": 3338, "lines": 40, "exposure": 2}])  # a fast move from the far end
+        with self.assertRaises(ValueError):  # without open_end the last pass may not stay
+            widescan.WideFramePasses(None, None, [self.PREVIEW])
+        with self.assertRaises(ValueError):  # only the first pass starts at the home sensor
+            widescan.WideFramePasses(None, None, [dict(PASSES[0]), dict(self.PREVIEW)], open_end=True)
+
+    def test_when_not_every_frame_goes_on_the_holder_comes_home_first(self):
+        frames_ = [{"first_line": 19666, "lines": 5100, "sweep": [2.8, 4.7], "number": 4},
+                   {"first_line": 30406, "lines": 5088, "sweep": [2.9, 4.9, 10.8], "number": 6}]
+        passes = framescan.from_far_end(frames_)
+        self.assertEqual(passes[0]["first_line"], session.pass_lines(3600))  # from where the holder stands
+        self.assertEqual(passes[0]["at_line"] + passes[0]["lines"], passes[0]["first_line"])
+        self.assertEqual(passes[1]["first_line"], passes[0]["at_line"])  # the strip in between is passed whole
+        third = [p for p in passes if p["pass_of_frame"] == 2]
+        self.assertEqual([(p["frame"], bool(p.get("here"))) for p in third], [(2, False)])  # a move from home
+        self.assertNotIn("stay", passes[3])  # the pass before it lets the chip bring the holder home
+
+
+class DarkLinesBetween(unittest.TestCase):
+    def test_an_exposure_without_dark_lines_lies_between_its_neighbours(self):
+        by = {"1": {"dark": "d1", "targets": [300, 300, 300]}, "12": {"dark": "d12", "targets": [25, 25, 25]}}
+        (lo, hi), targets = wide_picture.between(by, 6.5)
+        self.assertEqual((lo[0], hi[0]), ("1", "12"))
+        self.assertAlmostEqual(lo[1], 0.5)
+        self.assertAlmostEqual(hi[1], 0.5)
+        self.assertAlmostEqual(targets[0], 300 / 6.5)
+        with self.assertRaises(KeyError):
+            wide_picture.between({"1": by["1"]}, 3)

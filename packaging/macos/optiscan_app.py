@@ -163,6 +163,7 @@ def menu() -> list:
     """The Settings menu of the menu bar: each item asks the page (settings.js, window.optiscanMenu) to do it, so the
     page and the menu do the same thing. Menu actions run on a thread of their own, so evaluate_js may wait."""
     items = [("Settings…", "general"), None,  # one window holds the keys, the panels and the rest
+             ("Look: Mac", "look-mac"), ("Look: High Contrast", "look-contrast"), None,
              ("Choose Scans Folder…", "scans-choose"), ("Show Scans Folder in Finder", "scans-show")]
     actions = []
     for item in items:

@@ -93,27 +93,55 @@ def exposure_key(by_exposure: dict, exposure) -> str:
     raise KeyError(f"no dark lines for exposure {exposure:g}; there are {', '.join(by_exposure)}")
 
 
+def between(by_exposure: dict, exposure: float) -> tuple:
+    """For an exposure no dark lines were taken at: ((key, weight), (key, weight)) of the two exposures that have
+    them and lie nearest around it (or, outside them all, the two nearest), and the targets of the table. The dark
+    level of the sensor grows in a straight line with the exposure: the dark lines at 2.9 and 4.9 lie on the line
+    through those at 1 and 10.8 to 0.5 counts in the mean and to the noise of the lines themselves pixel by pixel
+    (measured 2026-12-12 on the lines of one scan; docs/protocol.md, "A strip without idle moves")."""
+    known = sorted(by_exposure, key=float)
+    if len(known) < 2:
+        raise KeyError(f"no dark lines for exposure {exposure:g}; there are {', '.join(by_exposure)}")
+    below = [k for k in known if float(k) <= exposure]
+    above = [k for k in known if float(k) >= exposure]
+    lo, hi = (below[-1], above[0]) if below and above else (known[0], known[1]) if not below else (known[-2], known[-1])
+    w = (exposure - float(lo)) / (float(hi) - float(lo))
+    unit = by_exposure[known[0]]
+    targets = [v * float(known[0]) / exposure for v in unit["targets"]]
+    return ((lo, 1 - w), (hi, w)), targets
+
+
 def develop(directory: Path, report=print, sensor: str = "sensor.raw", out: str = "pass.raw",
-            exposure: float | None = None, average: bool = False, reverse: bool = False) -> Path:
+            exposure: float | None = None, average: bool = False, reverse: bool = False, dpi: int | None = None) -> Path:
     """Write pass.raw and pass.json into `directory` from its sensor.raw,
     sensor.json and the still lines; returns the path of pass.raw. For a pass
     of a scan frame by frame: its file `sensor`, the file to write, `out`
     (with its .json beside it) and its `exposure`. `average`: lines of half the
     pixels, the two rows averaged (see above). `reverse`: the pass ran backwards (a frame's pass there and back): the
     film met the rows in the other order, so the row that is taken from earlier lines forwards is taken from later
-    ones. Worked out, not seen on the scanner: no backward pass at sensor speed 1 has run."""
+    ones. Worked out, not seen on the scanner: no backward pass at sensor speed 1 has run. `dpi`: of this pass, when
+    it is not the run's (the preview at 300 inside a run of 3600: the rows are then less than a line apart and
+    nothing is moved). An `exposure` the run took no dark lines at gets them from the two it has (`between`)."""
     directory = Path(directory)
     info = json.loads((directory / "sensor.json").read_text())
-    if exposure is not None:
-        info.update(info["by_exposure"][exposure_key(info["by_exposure"], exposure)])
     pixels = info["line_pixels"]
 
-    def still(key: str) -> np.ndarray:
-        return level(lines_of((directory / file_name(info[key])).read_bytes(), pixels))
+    def still(name: str) -> np.ndarray:
+        return level(lines_of((directory / file_name(name)).read_bytes(), pixels))
 
-    dark = still("dark").astype(np.float32)
-    gain = table(still("dark_white"), still("white"), info["targets"])
+    mixed = None
+    if exposure is not None:
+        try:
+            info.update(info["by_exposure"][exposure_key(info["by_exposure"], exposure)])
+        except KeyError:
+            mixed, info["targets"] = between(info["by_exposure"], float(exposure))
+    if mixed:
+        dark = sum(w * still(info["by_exposure"][k]["dark"]) for k, w in mixed).astype(np.float32)
+    else:
+        dark = still(info["dark"]).astype(np.float32)
+    gain = table(still(info["dark_white"]), still(info["white"]), info["targets"])
     sensor = lines_of(np.memmap(directory / sensor, dtype="<u2", mode="r"), pixels)
+    info["dpi"] = dpi or info["dpi"]
     distance = row_distance(info["dpi"]) * (-1 if reverse else 1)
     path = directory / out
     with open(path, "wb") as f:

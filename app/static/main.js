@@ -169,8 +169,11 @@ function draw() {
 
 function resize() {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  canvas.width = Math.round(canvas.clientWidth * dpr);
-  canvas.height = Math.round(canvas.clientHeight * dpr);
+  const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
+  if (!w || !h) return;  // the Edit window is hidden: nothing to draw, and its size is asked again when it is shown
+  if (canvas.width === w && canvas.height === h) return;  // setting the size clears the canvas: only when it changed
+  canvas.width = w;
+  canvas.height = h;
   requestRedraw();
 }
 
@@ -587,15 +590,19 @@ async function openScan() {
   bw = !!scan.bw;
   showBw();
   state.settings = {};
-  for (const f of scan.frames) state.settings[f.number] = clean(await json(`/api/frame/${f.number}/settings`));
+  await Promise.all(scan.frames.map(async (f) => { state.settings[f.number] = clean(await json(`/api/frame/${f.number}/settings`)); }));
   buildStrips();
   await show(1);
 }
 
-window.addEventListener("optiscan:opened", () => openScan().catch((e) => { console.error(e); location.reload(); }));
+// The line at the top that says the page is at work: while a scan is read into the page, and when the page loads anew.
+const busy = (text) => { $("busy").textContent = text; $("busy").hidden = !text; };
+window.addEventListener("optiscan:opened", () => { busy("Loading the scan…"); openScan().catch((e) => { console.error(e); location.reload(); }).finally(() => busy("")); });
+window.addEventListener("beforeunload", () => busy("Loading…"));
 
 showBw();
 start()
+  .finally(() => busy(""))
   .then(() => { if (new URLSearchParams(location.search).has("check")) runCheck(); })
   .catch((e) => { console.error(e); $("message").textContent = String(e); });
 

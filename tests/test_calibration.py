@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
 import scanner  # noqa: E402
 import server  # noqa: E402
 server.AUTO_TURN = False  # the tests open scans without asking the turn model about every frame
+server.BACKGROUND = False  # and without work done ahead in a thread
 from optiscan import frames, session  # noqa: E402
 from optiscan.picture import chain, defects, negative  # noqa: E402
 

@@ -1,32 +1,32 @@
 /* The Scan window while the scanner works: what it is doing, where the sensor is (scanner.js). */
-#sc-activity { margin-top: 6px; padding: 6px 8px; background: #262626; border: 1px solid #383838; border-radius: 4px; font-size: 11px; }
+#sc-activity { margin-top: 6px; padding: 6px 8px; background: var(--panel2); border: 1px solid var(--ctl); border-radius: 4px; font-size: 11px; }
 #sc-activity[hidden] { display: none; }
 .act-head { display: flex; align-items: center; gap: 6px; }
-.act-stage { flex: 1; font-size: 12px; font-weight: 600; color: #e0e0e0; }
-.act-clock { color: #999; font-variant-numeric: tabular-nums; }
-.act-dot { width: 7px; height: 7px; border-radius: 50%; background: #c85a1c; animation: act-pulse 1.4s ease-in-out infinite; }
-#sc-activity[data-stage="moving"] .act-dot, #sc-activity[data-stage="returning"] .act-dot { background: #999; }
-.act-text { margin-top: 2px; color: #bbb; line-height: 1.35; }
-.act-bar { height: 4px; margin-top: 6px; background: #383838; border-radius: 2px; overflow: hidden; position: relative; }
-.act-bar i { display: block; height: 100%; width: 0; background: #c85a1c; transition: width .5s linear; }
+.act-stage { flex: 1; font-size: 12px; font-weight: 600; color: var(--text-hi); }
+.act-clock { color: var(--dim); font-variant-numeric: tabular-nums; }
+.act-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent2); animation: act-pulse 1.4s ease-in-out infinite; }
+#sc-activity[data-stage="moving"] .act-dot, #sc-activity[data-stage="returning"] .act-dot { background: var(--dim); }
+.act-text { margin-top: 2px; color: var(--dim2); line-height: 1.35; }
+.act-bar { height: 4px; margin-top: 6px; background: var(--ctl); border-radius: 2px; overflow: hidden; position: relative; }
+.act-bar i { display: block; height: 100%; width: 0; background: var(--accent2); transition: width .5s linear; }
 .act-bar.wait i { position: absolute; width: 30%; animation: act-slide 1.6s ease-in-out infinite; }
-.act-meta { display: flex; justify-content: space-between; gap: 6px; margin-top: 3px; color: #999; font-variant-numeric: tabular-nums; }
+.act-meta { display: flex; justify-content: space-between; gap: 6px; margin-top: 3px; color: var(--dim); font-variant-numeric: tabular-nums; }
 .act-meta:has(.act-pct:empty):has(.act-eta:empty) { display: none; }
 .act-steps { display: flex; gap: 3px; margin-top: 6px; }
 .act-steps[hidden] { display: none; }
-.act-steps .step { flex: 1; min-width: 0; min-height: 8px; display: flex; gap: 2px; align-items: center; justify-content: center; padding: 2px; box-sizing: border-box; border-radius: 2px; background: #333; border: 1px solid #444; }
-.act-steps .step.done { background: #5a4430; border-color: #5a4430; }
-.act-steps .step.run { border-color: #c85a1c; background: #2e2e2e; }
-.act-steps .step i { flex: 1; height: 4px; border-radius: 1px; background: #444; }
-.act-steps .step i.done { background: #c85a1c; }
-.act-steps .step i.run { background: #ed6b21; animation: act-pulse 1.4s ease-in-out infinite; }
-.frame-row.now { background: #3a3027; box-shadow: inset 3px 0 0 #ed6b21; }
-.frame-row.now .pick { color: #ed6b21; }
-.frame-row.done .pick::after { content: "\2713"; margin-left: 2px; color: #888; font-weight: 400; }
+.act-steps .step { flex: 1; min-width: 0; min-height: 8px; display: flex; gap: 2px; align-items: center; justify-content: center; padding: 2px; box-sizing: border-box; border-radius: 2px; background: var(--ctl-off); border: 1px solid var(--ctl2); }
+.act-steps .step.done { background: var(--accent-wash2); border-color: var(--accent-wash2); }
+.act-steps .step.run { border-color: var(--accent2); background: var(--panel); }
+.act-steps .step i { flex: 1; height: 4px; border-radius: 1px; background: var(--ctl2); }
+.act-steps .step i.done { background: var(--accent2); }
+.act-steps .step i.run { background: var(--accent); animation: act-pulse 1.4s ease-in-out infinite; }
+.frame-row.now { background: var(--accent-wash); box-shadow: inset 3px 0 0 var(--accent); }
+.frame-row.now .pick { color: var(--accent); }
+.frame-row.done .pick::after { content: "\2713"; margin-left: 2px; color: var(--dim); font-weight: 400; }
 .frame-row.done { opacity: .8; }
-#sensor-line { position: absolute; left: 0; right: 0; top: 0; height: 2px; margin-top: -1px; background: #ffb27a; box-shadow: 0 0 6px 1px rgba(237, 107, 33, .8); pointer-events: none; transition: opacity .3s; z-index: 2; }  /* scanner.js moves it with every row it shows */
+#sensor-line { position: absolute; left: 0; right: 0; top: 0; height: 2px; margin-top: -1px; background: var(--accent-text); box-shadow: 0 0 6px 1px rgba(var(--accent-rgb), .8); pointer-events: none; transition: opacity .3s; z-index: 2; }  /* scanner.js moves it with every row it shows */
 #sensor-line[hidden] { display: none; }
-#sensor-line.dim { opacity: .35; box-shadow: none; background: #aaa; }
+#sensor-line.dim { opacity: .35; box-shadow: none; background: var(--dim2); }
 @keyframes act-pulse { 50% { opacity: .35; } }
 @keyframes act-slide { from { left: -30%; } to { left: 100%; } }
 @media (prefers-reduced-motion: reduce) {

@@ -46,6 +46,7 @@ import scanner  # noqa: E402  (app/scanner.py)
 
 STATIC = Path(__file__).resolve().parent / "static"
 STRIP_PIXELS = 43  # every 43rd pixel of the sensor: 120 wide
+BACKGROUND = True  # work done ahead in a thread once a scan is open (Scan._warm); the tests switch it off
 AUTO_TURN = True  # frames nobody has turned are put upright when a scan is opened (Scan.turn_new); the tests switch it off
 TURNS_FILE = "turns.json"  # in the scan's folder: who turned each frame last, "auto" or "hand"
 SKY, SKY_SHARE, SKY_MORE = 0.85, 0.5, 0.4  # the upright guess: sky is above this share of the brightest; a side is the top when this share of it is sky, and this much more than of the side across
@@ -213,6 +214,26 @@ def film_numbers(windows: list, listed) -> list[int]:
     return [n if n else next(free) for n in out]
 
 
+LOOKS = ("mac", "contrast")  # app/static/look.css
+
+
+def look_chosen() -> str:
+    """The look of the page the person chose in the settings (editor.json, "look"); "mac" when not said."""
+    try:
+        look = json.loads((SCANS / PREFS_FILE).read_text()).get("look")
+    except (OSError, ValueError, AttributeError):
+        look = None
+    return look if look in LOOKS else LOOKS[0]
+
+
+def auto_turn_chosen() -> bool:
+    """Whether the person left "Turn frames upright" on in the settings (editor.json, "autoturn"; on when not said)."""
+    try:
+        return json.loads((SCANS / PREFS_FILE).read_text()).get("autoturn") is not False
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
 class Scan:
     def __init__(self, directory: Path, mirror: bool):
         self.dir, self.mirror = directory, mirror
@@ -235,6 +256,7 @@ class Scan:
         self.turn_undo: dict = {}  # frame: (turn before, turn after, who turned it before) of the last automatic turn
         self.export_started, self.export_ends = 0.0, []  # when this export began, and when each of its frames was written
         self.export_state = {"running": False}  # how far the export is: the page asks while its request is out (GET /api/export)
+        self.thumbs: dict = {}  # (frame, size, frame_key): the JPEG of thumb()
         self.export_saved: list = []  # of the last export with OptiSave: the frames written smaller
         self.export_dust = {"repaired": [], "unrepaired": []}  # of the last export: the frames whose dust was repaired, and those where it could not be
         self.calibration, self.bad_columns, self.ckey = self._calibration()
@@ -437,15 +459,25 @@ class Scan:
         self.fill = self._fill(previews)
         # the same per frame, from the samples of the pass itself (as the meter of a preview reads them)
         self.labels = film_numbers(self.windows, self._listed())
+        self.stage = "measuring the frames"
         passes = self._frame_passes()
         self.fills = self.with_pass(lambda samples, data: {n: self._frame_fill(data, n, passes) for n in sorted(previews)})
         self.strip_size = Image.open(io.BytesIO(self.strip_jpg)).size
+        self.stage = "turning the frames upright"
         try:
             self.turn_new()
         except Exception:  # a scan opens whether or not its frames could be turned
             import traceback
             traceback.print_exc()
         self.done, self.ready, self.stage = self.total, True, "ready"
+        if BACKGROUND:  # the large picture of the pass for the Scan and Cut windows, made before they ask (seconds the first time)
+            threading.Thread(target=self._warm, daemon=True).start()
+
+    def _warm(self):
+        try:
+            self.table_jpg()
+        except Exception:  # the window that asks for it makes it then, and shows what went wrong
+            pass
 
     def _cached(self):
         """(meta, previews) from the cache; (None, {}) when there is none, it
@@ -1106,7 +1138,7 @@ class Scan:
         the sky is for the button, where the person sees what it did. A frame turned by hand, or turned before there
         were records, is left alone; an unsure frame is asked again at the next opening. Returns the frames turned.
         The turns can be put back with Undo of the cut table."""
-        if not AUTO_TURN or not orient.available():
+        if not AUTO_TURN or not auto_turn_chosen() or not orient.available():
             return []
         by, turned, marks = self.turned_by(), [], {}
         for n in sorted(self.density):
@@ -1126,10 +1158,17 @@ class Scan:
 
     def thumb(self, n: int, size: int = 240) -> bytes:
         """The frame from its preview, about `size` pixels wide before the turn (no more than the preview has)."""
-        d = self.density[n]
-        k = max(1, round(d.shape[1] / size))
-        rgb = self.render(n, negative.binned(d, k))
-        return jpeg(np.rot90(rgb, -self.settings(n)["rotation"] // 90), 85)
+        s = self.settings(n)
+        key = (n, size, self.frame_key(n, self.look(s)))
+        kept = self.thumbs.get(key)
+        if kept is None:  # the same frame with the same settings is the same picture: every strip of the page asks for it
+            d = self.density[n]
+            k = max(1, round(d.shape[1] / size))
+            kept = jpeg(np.rot90(self.render(n, negative.binned(d, k)), -s["rotation"] // 90), 85)
+            if len(self.thumbs) > 200:
+                self.thumbs.clear()
+            self.thumbs[key] = kept
+        return kept
 
 
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -1310,7 +1349,10 @@ class Handler(BaseHTTPRequestHandler):
             path = (STATIC / name).resolve()
             if STATIC not in path.parents or not path.is_file():
                 return self.json({"error": "not found"}, 404)
-            return self.send(path.read_bytes(), TYPES.get(path.suffix, "application/octet-stream"))
+            body = path.read_bytes()
+            if path.suffix == ".html":  # the look the person chose is in the page from its first paint
+                body = body.replace(b'data-look="mac"', f'data-look="{look_chosen()}"'.encode(), 1)
+            return self.send(body, TYPES.get(path.suffix, "application/octet-stream"))
         if parts[1:2] == ["scanner"]:
             return self.scanner_route(method, parts[2:], query)
         if parts[1:] == ["raw", "crop.jpg"] and method == "GET":

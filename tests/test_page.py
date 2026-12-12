@@ -343,13 +343,32 @@ class EditAndExportControlsTests(unittest.TestCase):
             self.assertIn(word, js)
         self.assertIn("title=\"Border", js)
 
-    def test_cut_table_can_undo_the_automatic_turn(self):
-        """Upright all can be undone, and its note says what was turned, left and skipped."""
-        self.assertTrue(need(self, "turn-undo").attrs.get("title"))
-        self.assertTrue(need(self, "turn-undo").inside(need(self, "turns")))
-        js = SCRIPTS["tabs.js"]
-        for word in ('undo: true', "Turned by hand, skipped", "Unsure"):
-            self.assertIn(word, js)
+    def test_frames_are_turned_upright_by_a_setting_not_a_button(self):
+        """The cut table has no Auto button: the settings window switches the turn at opening on and off."""
+        self.assertIsNone(by_id("turn-auto"))
+        self.assertIsNone(by_id("turn-undo"))
+        self.assertEqual(need(self, "set-autoturn").attrs.get("type"), "checkbox")
+        self.assertIn('setPref("autoturn"', SCRIPTS["settings.js"])
+        self.assertNotIn("/api/upright", SCRIPTS["tabs.js"])
+
+
+    def test_the_page_says_when_it_is_loading(self):
+        """A line over the top bar from the first paint, and a cut change is read in place instead of a page reload."""
+        self.assertEqual(need(self, "busy").text.strip(), "Loading…")
+        self.assertIn('busy("Loading the scan…")', SCRIPTS["main.js"])
+        self.assertIn('window.optiscanStale === "scan" && tab !== now', SCRIPTS["tabs.js"])
+
+
+    def test_the_look_is_chosen_in_the_settings(self):
+        """Colours are variables of look.css; the settings window and the Mac menu choose between Mac and High Contrast."""
+        css = (STATIC / "look.css").read_text()
+        for word in ('html[data-look="contrast"]', "--accent:", "--surround:"):
+            self.assertIn(word, css)
+        self.assertNotIn("#ed6b21", (STATIC / "style.css").read_text())  # no orange left
+        self.assertIn('data-look="mac"', (STATIC / "index.html").read_text())
+        self.assertIn('data-look="mac"', (STATIC / "dust.html").read_text())
+        self.assertEqual([o.attrs.get("value") for o in need(self, "set-look").children if o.tag == "option"], ["mac", "contrast"])
+        self.assertIn('setPref("look"', SCRIPTS["settings.js"])
 
 
 class GoneStaysGoneTests(unittest.TestCase):

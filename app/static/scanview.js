@@ -265,7 +265,7 @@ function paint() {
     if (y >= -t && y <= ch + t) {
       ctx.save();
       if (!sensor.dim) { ctx.shadowColor = "rgba(237, 107, 33, .9)"; ctx.shadowBlur = 8 * k; }
-      ctx.fillStyle = sensor.dim ? "rgba(170, 170, 170, .5)" : "#ffb27a";
+      ctx.fillStyle = sensor.dim ? "rgba(170, 170, 170, .5)" : "#ffe066";
       ctx.fillRect(x0, y - t / 2, x1 - x0, t);
       ctx.restore();
     }

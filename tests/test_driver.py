@@ -588,6 +588,48 @@ class WideFramesThroughTheDriver(unittest.TestCase):
             self.assertTrue((Path(directory) / "frame-2.raw").exists())
         self.assertEqual(model.regs[0x32], 0x9D)
 
+    def test_a_strip_without_idle_moves(self):
+        # the preview from the home sensor, the holder left at the far end, the frames from there (framescan.from_far_end)
+        from unittest import mock
+        from optiscan import framescan
+        model = WideFramesModel()
+        d = driver.Driver.over(model, sleep=model.sleep, clock=model.clock)
+        short = dict(framescan.strip_preview(), lines=40)
+        frames_ = [{"first_line": 1800, "lines": 40, "sweep": [2.9, 4.9], "number": 1}]
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(framescan, "strip_preview", lambda: short):
+            out = Path(directory)
+            with self.assertRaises(driver.Refused):
+                d.strip_frames(out / "frames", framescan.from_far_end(frames_, 2000))  # no preview yet
+            r = d.strip_preview(out / "preview")
+            self.assertTrue(d.strip_open)
+            self.assertEqual((out / "preview" / "pass.raw").stat().st_size, 40 * 5184 * 6)  # as a prescan gives it
+            self.assertEqual(json.loads((out / "preview" / "pass.json").read_text())["dpi"], 300)
+            self.assertFalse((out / "preview" / "sensor.raw").exists())
+            self.assertEqual((out / "preview" / "white-line.bin").stat().st_size, 5184 * 6)
+            with self.assertRaises(driver.Refused):
+                d.quit()  # nothing else starts while the holder is away
+            passes = framescan.from_far_end(frames_, 2000)
+            s = d.strip_frames(out / "frames", passes)
+            self.assertFalse(d.strip_open)
+            for n, p in enumerate(passes, 1):  # exposures 2.9 and 4.9 have no dark lines of their own
+                self.assertEqual((out / "frames" / f"frame-{n}.raw").stat().st_size, p["lines"] * 5184 * 6)
+            self.assertTrue(json.loads((out / "frames" / "passes.json").read_text())["from_far_end"])
+            self.assertTrue(json.loads((out / "frames" / "frame-1.json").read_text())["reverse"])
+        self.assertEqual(model.regs[0x32], 0x9D)
+        self.assertEqual(model.moves, [])
+
+    def test_a_strip_can_be_given_up_and_the_holder_comes_home(self):
+        from unittest import mock
+        from optiscan import framescan
+        model = WideFramesModel()
+        d = driver.Driver.over(model, sleep=model.sleep, clock=model.clock)
+        short = dict(framescan.strip_preview(), lines=40)
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(framescan, "strip_preview", lambda: short):
+            d.strip_preview(Path(directory))
+            d.strip_home()
+        self.assertFalse(d.strip_open)
+        self.assertEqual((model.place, model.regs[0x32]), (0, 0x9D))
+
     def test_speed_1_at_300_dpi_is_refused_before_anything_is_sent(self):
         model = WideFramesModel()
         d = driver.Driver.over(model, sleep=model.sleep, clock=model.clock)

@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "app"))
 import server  # noqa: E402
 server.AUTO_TURN = False  # the tests open scans without asking the turn model about every frame
+server.BACKGROUND = False  # and without work done ahead in a thread
 
 
 class FakeScan:

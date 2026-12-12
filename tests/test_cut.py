@@ -20,6 +20,7 @@ import dust  # noqa: E402
 import scanner  # noqa: E402
 import server  # noqa: E402
 server.AUTO_TURN = False  # the tests open scans without asking the turn model about every frame
+server.BACKGROUND = False  # and without work done ahead in a thread
 from optiscan import frames, session  # noqa: E402
 
 W = frames.WIDTH

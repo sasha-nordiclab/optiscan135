@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from . import calibrate, framescan, load as load_seq, models, quit as quit_seq, scan as scan_seq, session, start as start_seq, widescan
-from .sequence import BEFORE_ANY_WRITE, Aborted, Cancelled
+from .sequence import BEFORE_ANY_WRITE, LOADER, MOTORENB, Aborted, Cancelled
 from .usbio import UsbIo
 
 # Registers the vendor driver itself reads while idle (config keys in
@@ -147,6 +147,7 @@ class Driver:
         self._wide_class = widescan.WideScan
         self._frames_class = framescan.ChannelPasses  # FramePasses that also takes the long exposures of a colour of its own
         self._wide_frames_class = widescan.WideFramePasses  # the same at sensor speed 1
+        self._strip = None  # (run, directory) of a strip whose holder stands at the far end (strip_preview)
 
     @classmethod
     def over(cls, io, **kwargs) -> "Driver":
@@ -534,6 +535,139 @@ class Driver:
                 self._develop_frames(out, run, passes, captured, paths, average)
             self._emit("scan", "done")
             return {**r, "frames": paths, "line_bytes": line_bytes, "lines": lines, "of_lines": of_lines, "after": after}
+        finally:
+            self._lock.release()
+
+    # A strip without idle moves (optiscan/framescan.py `strip_preview`, `from_far_end`): written 2026-12-12, not
+    # run on the scanner.
+
+    @property
+    def strip_open(self) -> bool:
+        """The holder stands at the far end after strip_preview: strip_frames or strip_home follows."""
+        return self._strip is not None and self._strip[0].open
+
+    def _strip_part(self, out: Path, run, do, captured: list, lines: int, first: int = 0):
+        """One part of a strip's run (`do`), its data into the files `captured` (of the passes numbered from `first`);
+        the still lines of the calibration into `out`. Returns (result, lines got); raises Stopped as scan_frames does, and the run is then given up."""
+        files = [open(path, "wb") for path in captured]
+        total, got, r, stopped = lines * widescan.LINE_BYTES, 0, None, None
+
+        def sink(number: int, data: bytes) -> None:
+            nonlocal got
+            files[number - first].write(data)
+            got += len(data)
+            self._emit("scan", "data", got=got, total=total)
+            if self._cancel.is_set():
+                raise Cancelled("cancelled")
+            if self._eject_pressed():
+                raise Cancelled(EJECT_PRESSED)
+
+        run.frame_sink = sink
+        self._emit("scan", "begin", total=total)
+        try:
+            r = do()
+        except Aborted as e:
+            stopped = e
+        finally:
+            for f in files:
+                f.close()
+        for name, data in {**run.lines, **run.blocks}.items():
+            (out / (name.replace(",", "").replace(" ", "-") + ".bin")).write_bytes(data)
+        if stopped is not None:
+            self._strip = None
+            after = self._regs((*calibrate.AFTER_LOAD_REGS, 0x03, 0x101))
+            self._emit("scan", "stopped")
+            raise Stopped(str(stopped), run.status, after, isinstance(stopped, Cancelled), captured[0], got // widescan.LINE_BYTES,
+                          lines, home=isinstance(stopped, Cancelled) and getattr(run, "home", False)) from stopped
+        return r, got // widescan.LINE_BYTES
+
+    def strip_preview(self, out: Path, after_pass: bool = False) -> dict:
+        """The preview of a strip that is then scanned from the far end: the calibration of a scan with both rows of
+        the sensor (dark lines at the vendor's and at the longest exposure, open light), then the whole pass at 300
+        dpi from the home sensor, after which the holder stays where the pass ended. pass.raw in `out` is the
+        preview as `prescan` gives it (lines of 5184 pixels, the two rows averaged), made by
+        optiscan/picture/wide.py. strip_frames goes on from there with the same calibration; strip_home brings the
+        holder home without a scan. Until one of them the scanner is in no state anything else starts from."""
+        self._enter(True)
+        try:
+            io, rq = self.io, start_seq.BREQUEST
+            state = tuple(io.read_reg(reg, rq) for reg in calibrate.AFTER_LOAD_REGS)
+            reg03, status = io.read_reg(0x03, rq), io.read_reg(0x101, rq)
+            reason = (calibrate.after_pass_problem if after_pass else calibrate.after_load_problem)(state, reg03, status)
+            if reason:
+                raise Refused(reason)
+            preview = framescan.strip_preview()
+            run = self._wide_frames_class(io, None, [preview], sleep=self._sleep, clock=self._clock, lamp_on=reg03 == 0x30,
+                                          after_pass=after_pass, dpi=3600, open_end=True)
+            io.join()
+            out.mkdir(parents=True, exist_ok=True)
+            self._strip = None
+            r, lines = self._strip_part(out, run, run.run, [out / "sensor.raw"], preview["lines"])
+            self._strip = (run, out)
+            from .picture import wide
+            (out / "sensor.json").write_text(json.dumps(widescan.info(run), indent=1) + "\n")
+            self._emit("scan", "develop")
+            raw = wide.develop(out, report=lambda text: None, exposure=preview["exposure"], average=True, dpi=preview["dpi"])
+            (out / "sensor.raw").unlink()
+            # the white line of the front end as a pass of 5184 pixels has it, for optiscan/meter.py
+            line = out / "white-line.bin"
+            if line.exists() and line.stat().st_size == widescan.LINE_BYTES:
+                import numpy as np
+                pairs = np.frombuffer(line.read_bytes(), dtype="<u2").reshape(-1, 2, 3).astype(np.float32)
+                line.write_bytes(np.rint(pairs.mean(axis=1)).astype("<u2").tobytes())
+            self._emit("scan", "done")
+            return {**r, "raw": raw, "lines": lines, "of_lines": preview["lines"], "position": framescan.far_end(),
+                    "after": self._regs((*calibrate.AFTER_LOAD_REGS, 0x03, 0x101))}
+        finally:
+            self._lock.release()
+
+    def strip_frames(self, out: Path, passes: list, average: bool = True) -> dict:
+        """The passes of framescan.from_far_end (or any that begin with a "here" pass) after strip_preview, with its
+        calibration: frame-N.raw in `out` as scan_frames writes them at sensor speed 1, passes.json, the still lines.
+        The holder is home afterwards unless the last pass stays."""
+        self._enter(True)
+        try:
+            if not self.strip_open:
+                raise Refused("no strip is open: strip_preview comes first")
+            run, before = self._strip
+            status = self.io.read_reg(0x101, start_seq.BREQUEST)
+            if status & (LOADER | MOTORENB):
+                raise Refused("reg 0x101 reads %02x: the holder is not where the preview left it" % status)
+            try:
+                run._checked(list(passes), run.passes[-1])
+            except ValueError as e:
+                raise Refused(str(e)) from e
+            out.mkdir(parents=True, exist_ok=True)
+            paths = [out / f"frame-{n}.raw" for n in range(1, len(passes) + 1)]
+            captured = [out / f"frame-{n}-sensor.raw" for n in range(1, len(passes) + 1)]
+            of_lines = sum(p["lines"] for p in passes)
+            r, lines = self._strip_part(out, run, lambda: run.more(passes), captured, of_lines, len(run.passes))
+            if not run.open:
+                self._strip = None
+            (out / "passes.json").write_text(json.dumps({"dpi": 3600, "passes": passes, "done": r["passes"], "gains": list(r["gains"]),
+                                                         "table_level": list(scan_seq.FLAT[1]), "sensor_speed": 1, "averaged": average,
+                                                         "from_far_end": True}, indent=1) + "\n")
+            self._develop_frames(out, run, passes, captured, paths, average)
+            self._emit("scan", "done")
+            return {**r, "frames": paths, "line_bytes": widescan.LINE_BYTES, "lines": lines, "of_lines": of_lines,
+                    "after": self._regs((*calibrate.AFTER_LOAD_REGS, 0x03, 0x101))}
+        finally:
+            self._lock.release()
+
+    def strip_home(self) -> dict:
+        """The holder home from the far end without a scan (framescan.FramePasses.home_now)."""
+        self._enter(True)
+        try:
+            if not self.strip_open:
+                raise Refused("no strip is open: the holder is not at the far end")
+            run, _ = self._strip
+            self._strip = None
+            try:
+                r = run.home_now()
+            except Aborted as e:
+                after = self._regs((*calibrate.AFTER_LOAD_REGS, 0x03, 0x101))
+                raise Stopped(str(e), run.status, after, isinstance(e, Cancelled)) from e
+            return {"passes": r["passes"], "after": self._regs((*calibrate.AFTER_LOAD_REGS, 0x03, 0x101))}
         finally:
             self._lock.release()
 

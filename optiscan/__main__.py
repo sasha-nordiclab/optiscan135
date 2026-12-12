@@ -1,5 +1,6 @@
 """Command line: python -m optiscan status | init | start | eject | load | calibrate | prescan | scan | quit | session |
-frames | meter, and the trials sweep | frametest | backtest | speedtest | steptest | movetest
+frames | meter, the trials sweep | frametest | backtest | speedtest | steptest | movetest, and oneway (a strip with
+no idle move of the holder: run_oneway; not run on the scanner)
 
 `status` only reads. `init` writes the vendor's start-up register block and the
 idle values of reg 0x02/0x03; it starts neither the motor nor a scan. `start` is
@@ -635,6 +636,79 @@ def run_prescan(io: UsbIo, out: Path, after_pass: bool = False) -> int:
     return code
 
 
+def run_oneway(io: UsbIo, out: Path, only=None, single: bool = False, after_pass: bool = False, keep: bool = False,
+               preview_only: bool = False) -> int:
+    """`oneway`: a strip with no idle move of the holder (optiscan/framescan.py strip_preview, from_far_end; written
+    2026-12-12, not run on the scanner). One calibration with both rows of the sensor; the preview at 300 dpi
+    forward, the holder left at the far end; the frames measured (as `prescan` does); their passes from there, the
+    first exposures backward, the further ones (`single`: none) forward and backward in turn; the chip brings the
+    holder home after the last. `only`: the frames to scan, numbered as the preview finds them. `preview_only`: the
+    preview, then the holder home. Whatever goes wrong after the preview, the holder is brought home."""
+    driver = Driver.over(io)
+    try:
+        r = driver.strip_preview(out, after_pass)
+    except Refused as e:
+        return _refused(e)
+    except Stopped as e:
+        print(f"stopped in the preview: {e}", file=sys.stderr)
+        print(_status_trail(e.status), file=sys.stderr)
+        return 5
+    print("preview: %d lines in %.1f s, the motor stopped %.2f s after the last data, reg 0x101 = %02x; the holder stays at the far end"
+          % (r["lines"], r["passes"][0]["pass_seconds"], r["passes"][0]["stop_seconds"], r["passes"][0]["status_after"]))
+    code, passes = 0, []
+    try:
+        code = run_meter(out / "pass.raw", out)
+        if code == 0 and not preview_only:
+            found = []
+            for n, f in enumerate(json.loads((out / "prescan.json").read_text())["frames"], 1):
+                p = f["pass"]
+                if only is None or n in only:
+                    found.append({"first_line": p["first_line"], "lines": p["lines"], "number": n,
+                                  "sweep": p["sweep"][:1] if single else p["sweep"],
+                                  **({"pixels": p["pixels"]} if "pixels" in p else {})})
+            if not found:
+                print("none of the frames asked for is in the preview", file=sys.stderr)
+                code = 6
+            else:
+                passes = framescan.from_far_end(found, r["position"])
+    except Exception as e:  # the holder must not be left at the far end
+        print(f"after the preview: {e}", file=sys.stderr)
+        code = code or 6
+    if not passes:
+        try:
+            h = driver.strip_home()
+            print("the holder is home (a short pass backward, %.1f s back)" % h["passes"][0]["return_seconds"])
+        except (Refused, Stopped) as e:
+            print(f"the holder is NOT home: {e}; switch the scanner off and on, then eject", file=sys.stderr)
+            return 5
+        return code
+    print("%d passes, %.1f minutes of passes; no move before them" % (len(passes), framescan.sweep_seconds(passes) / 60))
+    for n, p in enumerate(passes, 1):
+        print("  pass %d: frame %d, exposure %g, lines %d to %d, %s%s" % (
+            n, p["frame"], p["exposure"], p["at_line"], p["at_line"] + p["lines"], "backward" if p.get("reverse") else "forward",
+            "" if p.get("here") else ", after the way home and a move"))
+    try:
+        s = driver.strip_frames(out, passes, average=True)
+    except Refused as e:
+        print(f"nothing sent: {e}", file=sys.stderr)
+        try:
+            driver.strip_home()
+        except (Refused, Stopped) as e2:
+            print(f"the holder is NOT home: {e2}; switch the scanner off and on, then eject", file=sys.stderr)
+        return 7
+    except Stopped as e:
+        print(f"stopped: {e}", file=sys.stderr)
+        print(_status_trail(e.status), file=sys.stderr)
+        print("after:  " + _hx(e.after), file=sys.stderr)
+        return 5
+    for n, (p, d) in enumerate(zip(passes, s["passes"]), 1):
+        print("  pass %d: %.1f s, %s" % (n, d["pass_seconds"], "stopped in %.2f s, reg 0x101 = %02x" % (d["stop_seconds"], d["status_after"])
+                                        if "stop_seconds" in d else "home in %.1f s" % d["return_seconds"]))
+    print("after:  " + _hx(s["after"]))
+    print(f"{out}: frame-N.raw per pass and passes.json; next: python3 tools/merge.py {out}")
+    return 0 if keep else run_quit(io)
+
+
 def run_scan(io: UsbIo, out: Path, step_select: int = scan.DEFAULT_STEPS, levels=scan.FLAT, exposure: int = scan.EXPOSURE,
              dpi: int = 3600, after_pass: bool = False, mirror: bool = False, strip: bool = False,
              sensor_speed: int = 2, motor_current: int | None = None, average: bool = False) -> int:
@@ -943,6 +1017,13 @@ def _main(argv: list[str] | None = None) -> int:
     pre = sub.add_parser("prescan", help="a quick pass at 300 dpi (17 s and the way back), holder left inside, then the longest exposure the film can take")
     pre.add_argument("--out", type=Path, help="directory for pass.raw, the pictures and prescan.json (default local/scans/<time>-prescan)")
     pre.add_argument("--after-pass", action="store_true", help="start from the state a pass leaves instead of after load (not yet run on the scanner)")
+    ow = sub.add_parser("oneway", help="a strip with no idle move: preview forward, the holder stays at the far end, the frames from there backward, further exposures forward and backward, home once (not run on the scanner)")
+    ow.add_argument("--out", type=Path, help="directory for the preview, the frames and passes.json (default local/scans/<time>-oneway)")
+    ow.add_argument("--after-pass", action="store_true", help="start from the state a pass leaves with the holder inside")
+    ow.add_argument("--frames", type=_numbers, metavar="N,N,...", help="scan only these frames, numbered from 1 as the preview finds them")
+    ow.add_argument("--single", action="store_true", help="one pass per frame: no further exposures")
+    ow.add_argument("--preview-only", action="store_true", help="the preview, then the holder home from the far end: the first trial")
+    ow.add_argument("--keep", action="store_true", help="leave the holder inside after the scan")
     mt = sub.add_parser("meter", help="measure the frames of a stored pass as prescan does (no scanner needed)")
     mt.add_argument("raw", type=Path, help="pass.raw of a scan made with the default levels")
     mt.add_argument("--out", type=Path, help="directory for prescan.json and, for a pass of 600 dpi or less, preview.png")
@@ -1136,6 +1217,9 @@ def _main(argv: list[str] | None = None) -> int:
                                *(() if args.sweeps is None else (args.sweeps,)),
                                **({"pause": args.pause} if args.pause else {}))
             return code if code or args.keep else run_quit(io)
+        if args.cmd == "oneway":
+            out = args.out or Path("local/scans") / (time.strftime("%Y%m%d-%H%M%S") + "-oneway")
+            return run_oneway(io, out, args.frames, args.single, args.after_pass, args.keep, args.preview_only)
         if args.cmd == "prescan":
             out = args.out or Path("local/scans") / (time.strftime("%Y%m%d-%H%M%S") + "-prescan")
             return run_prescan(io, out, args.after_pass)

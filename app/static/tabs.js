@@ -25,7 +25,11 @@ strip.addEventListener("load", () => {
 
 function show(tab) {
   sessionStorage.setItem(KEPT, tab);
-  if (window.optiscanStale && tab !== now && (tab !== "cut" || window.optiscanStale === "scan")) { location.reload(); return; }  // the frames were cut again (cut.js): the other windows are loaded anew
+  if (window.optiscanStale === true && tab !== now && tab !== "cut") {  // the frames were cut again (cut.js): the other windows read them again, in place
+    window.optiscanStale = null;
+    window.dispatchEvent(new Event("optiscan:opened"));
+  }
+  if (window.optiscanStale === "scan" && tab !== now) { location.reload(); return; }  // a scan made in the Scan window: the cut table has to be loaded anew
   now = tab;
   for (const b of tabs.querySelectorAll("button")) b.classList.toggle("on", b.dataset.tab === tab);
   app.style.display = tab === "dust" ? "none" : "";
@@ -51,38 +55,8 @@ for (const b of tabs.querySelectorAll("button")) b.onclick = () => show(b.datase
 // A double click on a frame of the cut table opens it in the Edit window.
 $("strip-box").addEventListener("dblclick", (e) => { if (now === "cut" && e.target.closest(".win")) show("edit"); });
 
-// Turning on the cut table: the buttons of the Edit window do the work, for the frame chosen there.
+// Turning on the cut table: the buttons of the Edit window do the work, for the frame chosen there. Frames are put
+// upright by the server when a scan opens (Settings, Turn frames upright).
 $("turn-left").onclick = () => $("rot-left").click();
 $("turn-right").onclick = () => $("rot-right").click();
-$("turn-auto").onclick = async () => {
-  $("turn-auto").disabled = true;
-  $("turn-note").textContent = "Looking at the frames…";
-  let a;
-  try { a = await (await fetch("/api/upright", { method: "POST" })).json(); } catch { a = { error: "The editor did not answer" }; }
-  if (a.error) { $("turn-note").textContent = a.error; $("turn-auto").disabled = false; return; }
-  const label = (n) => window.optiscanLabel?.(n) ?? n, list = (ns) => ns.map(label).join(", ");
-  const by = (test) => Object.keys(a.turns).filter((n) => test(n, a.frames?.[n]));
-  const hand = by((n, f) => f?.by === "hand"), unsure = by((n, f) => f?.by !== "hand" && a.turns[n] === null);
-  const turned = by((n, f) => f?.by !== "hand" && a.turns[n] !== null && (f ? f.turned : a.turns[n] !== 0));
-  sessionStorage.setItem("optiscan-turn-note", [turned.length ? `Turned: ${list(turned)}.` : "Nothing needed turning.", unsure.length ? `Unsure, left as they were: ${list(unsure)}.` : "",
-    hand.length ? `Turned by hand, skipped: ${list(hand)}.` : ""].filter(Boolean).join(" "));
-  if (turned.length) sessionStorage.setItem("optiscan-turn-undo", "1"); else sessionStorage.removeItem("optiscan-turn-undo");
-  location.reload();  // the frames are read again with their new turns
-};
-// Undo stays until the next change of a turn: the buttons of the cut table and of the Edit window, or another run.
-const forgetUndo = () => { sessionStorage.removeItem("optiscan-turn-undo"); $("turn-undo").hidden = true; };
-$("turn-undo").hidden = !sessionStorage.getItem("optiscan-turn-undo");
-for (const id of ["turn-left", "turn-right", "rot-left", "rot-right"]) $(id).addEventListener("click", forgetUndo);
-$("turn-undo").onclick = async () => {
-  $("turn-undo").disabled = true;
-  let a;
-  try { a = await (await fetch("/api/upright", { method: "POST", body: JSON.stringify({ undo: true }) })).json(); } catch { a = { error: "The editor did not answer" }; }
-  if (a.error) { $("turn-note").textContent = a.error; $("turn-undo").disabled = false; return; }
-  sessionStorage.removeItem("optiscan-turn-undo");
-  sessionStorage.setItem("optiscan-turn-note", a.undone?.length ? `Turns put back in frame${a.undone.length > 1 ? "s" : ""} ${a.undone.map((n) => window.optiscanLabel?.(n) ?? n).join(", ")}.` : "No turns to put back.");
-  location.reload();
-};
-$("turn-note").textContent = sessionStorage.getItem("optiscan-turn-note") || "";
-sessionStorage.removeItem("optiscan-turn-note");
-
 show(["scan", "cut", "edit", "export"].includes(sessionStorage.getItem(KEPT)) ? sessionStorage.getItem(KEPT) : "scan");

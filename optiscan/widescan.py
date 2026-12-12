@@ -149,15 +149,20 @@ class WideFramePasses(Wide, FramePasses):
     exposures = ChannelPasses.exposures  # the extra passes of a frame (OptiScan) go up to 12
 
     def __init__(self, io, sink, passes, sleep=time.sleep, clock=time.monotonic, lamp_on: bool = False,
-                 after_pass: bool = False, dpi: int = 3600):
+                 after_pass: bool = False, dpi: int = 3600, open_end: bool = False):
         """As framescan.FramePasses at 3600 or 7200 dpi; `sink(number, data)` gets lines of 62208 bytes. Passes with
         the chip's return or chained ("stay", then "here"). 7200 frame by frame: not run on the scanner. A backward
         pass ("reverse", at 3600 only as in FramePasses) gives the two rows of the sensor in the other order, which
         optiscan/picture/wide.py's develop is told; backwards at sensor speed 1 has not run on the scanner."""
         if dpi not in DPIS:
             raise ValueError(f"a pass at sensor speed 1 is made at {DPIS} lines per inch")
-        super().__init__(io, sink, passes, sleep, clock, lamp_on, after_pass, dpi)
+        super().__init__(io, sink, passes, sleep, clock, lamp_on, after_pass, dpi, open_end)
         self.sensor_speed = 1
+        if open_end:
+            # The exposures of the passes to come are not known yet, and dark lines cannot be taken once the holder is
+            # away (they are taken with motor power off): those of the longest exposure, and
+            # optiscan/picture/wide.py works out the ones in between (wide.between).
+            self.dark_exposures = self.dark_exposures | {max(self.exposures)}
 
     def _prepare(self, result: dict) -> dict:
         return self._references(pass_offsets(result))
@@ -180,7 +185,8 @@ def info(run) -> dict:
         str(n): {"dark": dark_name(n), "targets": list(divided(base, n)) if base else list(run.pixel_gain)}
         for n in sorted({1} | run.dark_exposures) if base or n == run.exposure
     }
+    own = by.get(str(run.exposure), by["1"]) if base else by[str(run.exposure)]  # a run left open: its passes come later
     return {
-        "line_pixels": LINE_PIXELS, "dpi": run.dpi, "exposure": run.exposure, "still_lines": STILL_LINES,
-        **by[str(run.exposure)], "dark_white": DARK, "white": WHITE, "by_exposure": by,
+        "line_pixels": LINE_PIXELS, "dpi": getattr(run, "run_dpi", run.dpi), "exposure": run.exposure, "still_lines": STILL_LINES,
+        **own, "dark_white": DARK, "white": WHITE, "by_exposure": by,
     }
