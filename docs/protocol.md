@@ -3188,6 +3188,37 @@ be tried on it by reading alone, a single white line with motor power off, as
 `calibrate --channel-exposure` is; it is not written. Reg 0x90 with `TGMODE`
 0 is not worth a trial if it is the infrared lamp's.
 
+### The 8300i in the vendor driver of 2025 (read 2026-12-16)
+
+The installer of the 135i (2.8.8.2) also has the settings of the OpticFilm 8300i (07b3:181f,
+`ScanInfoVID_07B3_PID_181F.plist`). Read only, nothing run, nothing sent to a scanner. **[cfg]** **[mac]** It
+answers one question: can our sequences be used on it? No.
+
+- **Another machine.** The 8300i has a carriage with a home sensor; the holder is pushed by hand. None of the
+  `Loader*` settings of the 135 are there: no load, no eject, no start-up move.
+- **The same register family.** 87 of the 118 start-up registers are equal to the 135's, the front end is set up
+  the same way. The driver picks its chip class from the USB `bcdDevice` (`CAsic::_*`, `CIOUSB::Bcd`: 0x702
+  `CGL126`, the 135's; 0x704 and up `CGL128`). Which the 8300i has is open: its settings fit `CGL128`,
+  pyopticfilm notes 0x0702 from recordings. `optiscan detect` and the owner's test read it.
+- **Why the 135's sequences must not be sent to it** (inferred from the code, not tried). Reg 0x101 bit 3 means
+  "holder at the slot" on the 135 and "carriage home" here, so the check before `start` would pass; its inch of
+  motion would then run the carriage with no stop checked, at 2400 full steps per second against this model's
+  1500. The interrupt byte 08 that `load` waits for is a button here.
+- A pass at 3600: line period 15000 x 250 ns = 3.75 ms (the 135: 14000 x 400 ns), quarter steps, curve
+  10, 2500, 240, both sensor rows, `LINESPACE` +24 (the 135: -24, so the colours most likely lag the other way).
+- Calibration runs before every scan, 0.25 mm from home: offset, gain and dark lines with the motor off, the
+  **white lines while moving** (on the 135 all stand still).
+- The start of the page is found by a move of at most 2 inches that the interrupt byte 04 ends
+  (`CScan::StartMove`, `MoveDetectSensor`). The vendor takes the place for found whether or not the byte came.
+- Infrared is a pass of its own: the lamp off (reg 0x03 bit 4), reg 0x37 bit 2 on. The 135i uses reg 0x32 bit 5.
+- Relatives: 1824 and 1825 (the newer 8100 and 8200i) and 182F (OpticFilm 9000). Of the 135 only the 135i.
+- Besides the product id the driver goes by `bcdDevice` and by the serial string of the USB descriptor, which names
+  a settings file of its own for some firmwares (`CRegistry::OpenRegistry`).
+
+A driver of our own for it would need a recording from a real one (the cold state, when byte 04 comes, the travel,
+the levels). Until then it is scanned through pyopticfilm (docs/opticfilm-8300i.md), and the model is told from the
+product id before anything is opened (`optiscan/detect.py`).
+
 ### The infrared bit of the 135i on the 135 (trial of 2026-12-08)
 
 Asked by the author: the 135 turned out to have the second row of pixels the

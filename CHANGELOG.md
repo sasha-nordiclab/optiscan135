@@ -3,6 +3,16 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
+## Unreleased
+
+- The OpticFilm 8300i (`07b3:181f`), through pyopticfilm (`pip install -e ".[opticfilm-8300i]"`): Connect finds it
+  when no OpticFilm 135 is there, and **Scan frame** scans the frame where the holder stands and adds it to the
+  strip, with multi-exposure, repeated passes and infrared. The frames open in Cut, Edit, Dust and Export. From the
+  command line: `optiscan 8300i status` and `optiscan 8300i scan`. Tried against pyopticfilm's simulated scanner
+  only: docs/opticfilm-8300i.md. For owners of one: a test of every function with a report, docs/opticfilm-8300i-test.md.
+- Connect tells the Plustek scanners apart by their USB ids before it opens one, and names a scanner it cannot scan
+  with. `optiscan detect` lists them.
+
 ## 0.1.1 (2026-12-14)
 
 - Experimental builds for Linux (x86_64) and Windows (x64), made on GitHub. They start; nobody has run a scanner

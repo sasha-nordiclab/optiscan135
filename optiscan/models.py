@@ -44,6 +44,19 @@ OF135 = Model("OpticFilm 135", 0x1422, True, "ScanInfoVID_07B3_PID_1422.plist")
 OF135I = Model("OpticFilm 135i", 0x1436, False, "ScanInfoVID_07B3_PID_1436.plist")
 MODELS = {m.product_id: m for m in (OF135, OF135I)}
 
+# Scanners known by their USB id that this package's driver never opens: another driver scans them, and the
+# application hands their frames to the editor (optiscan/of8300i.py). The 8300i is another machine (a holder pushed by
+# hand, a carriage inside), so not even the read-only `status` of the 135 is sent to it.
+OF8300I = Model("OpticFilm 8300i", 0x181F, False, "")
+ELSEWHERE = {OF8300I.product_id: (OF8300I, "pyopticfilm: Scan frame in the application, or `optiscan 8300i scan`")}
+
+# Scanners only named when they are on USB, so that the message says what is plugged in: nothing is sent to them and
+# nothing here scans them. The ids are the ones pyopticfilm's README lists.
+NAMED = {
+    0x0C3B: "OpticFilm 7600i", 0x130C: "OpticFilm 8100", 0x130D: "OpticFilm 8200i",
+    0x1824: "OpticFilm 8100 (V2)", 0x1825: "OpticFilm 8200i SE",
+}
+
 NOT_WRITABLE = (
     "this is an %s: only `status` works with it. Nothing in this driver was ever "
     "sent to one, and its registers differ from the 135's (docs/protocol.md)"

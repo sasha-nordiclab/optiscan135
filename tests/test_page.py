@@ -519,6 +519,37 @@ class HygieneTests(unittest.TestCase):
         self.assertEqual(sorted(set(missing)), [])
 
 
+class OpticFilm8300iTests(unittest.TestCase):
+    """Scan frame for an OpticFilm 8300i (optiscan/of8300i.py, through pyopticfilm): its own block in the scanner section,
+    shown only while the scanner says an 8300i is connected, and the 135's holder controls out of the way then."""
+
+    def test_its_block_follows_preview_and_holds_its_settings_then_scan_frame(self):
+        from optiscan import of8300i
+        block = need(self, "sc8")
+        self.assertIn("hidden", block.attrs)
+        self.assertTrue(block.inside(need(self, "scanner")))
+        parts = [need(self, i) for i in ("sc8-dpi", "sc8-exposure", "sc8-passes", "sc8-ir", "sc8-go", "sc8-note")]
+        for p in parts:
+            self.assertTrue(p.inside(block), p.attrs["id"])
+        in_order(self, parts, "the 8300i's settings, Scan frame, its note")
+        in_order(self, [need(self, "sc-preview"), block, need(self, "sc-where")], "Preview, the 8300i, the folder of the pass")
+        self.assertIn("big", need(self, "sc8-go").classes)
+        self.assertEqual(need(self, "sc8-go").text, "Scan frame")
+        self.assertEqual([int(o.attrs["value"]) for o in under(need(self, "sc8-dpi"), "option")], list(of8300i.DPIS))
+        self.assertEqual([o.attrs["value"] for o in under(need(self, "sc8-exposure"), "option")], list(of8300i.EXPOSURES))
+        self.assertEqual([int(o.attrs["value"]) for o in under(need(self, "sc8-passes"), "option")], list(range(1, of8300i.MOST_PASSES + 1)))
+
+    def test_the_135s_holder_controls_step_aside(self):
+        for i in ("sc-eject", "sc-preview"):
+            node = need(self, i)
+            self.assertTrue("only135" in node.classes or "only135" in node.parent.classes, i)
+        preview = [h for h in under(need(self, "scanner"), "h3") if h.text == "Preview"][0]
+        self.assertIn("only135", preview.classes)
+        self.assertRegex(SHEETS["style.css"], r"#app\.mode-8300i :is\(\.only135, #sc-frames\) \{ display: none !important; \}")
+        self.assertIn('classList.toggle("mode-8300i"', SCRIPTS["scanner.js"])
+        self.assertIn('press("frame8300i"', SCRIPTS["scanner.js"])
+
+
 class NextStepTests(unittest.TestCase):
     def test_next_step_names_the_three_buttons_in_order(self):
         """The orange button moves Connect, Preview, Scan as the work goes."""

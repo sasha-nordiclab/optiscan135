@@ -61,6 +61,29 @@ def pass_width(raw) -> int:
         return WIDTH
 
 
+# A pass that another driver made (a strip of OpticFilm 8300i frames, optiscan/of8300i.py) says in its pass.json where
+# its frames are and at what resolution, with "source" set to this. Its frames are not looked for in the data: the
+# windows of the 135's holder (WINDOWS, ACROSS) mean nothing there.
+FOREIGN = "pyopticfilm"
+
+
+def declared(raw) -> dict | None:
+    """{"dpi", "windows", "scanner"} from the pass.json beside the pass `raw` when another driver made it (FOREIGN);
+    None for a pass of the OpticFilm 135, or when the file is missing or does not say all of it."""
+    side = Path(raw).with_suffix(".json")
+    try:
+        doc = json.loads(side.read_text())
+        if not isinstance(doc, dict) or doc.get("source") != FOREIGN:
+            return None
+        dpi = int(doc["dpi"])
+        windows = [tuple(int(v) for v in f["window"]) for f in doc["frames"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if dpi <= 0 or not windows or any(len(w) != 4 for w in windows):
+        return None
+    return {"dpi": dpi, "windows": windows, "scanner": str(doc.get("scanner") or "")}
+
+
 def _across(width: int) -> int:
     return max(1, width // WIDTH)
 

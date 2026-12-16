@@ -29,6 +29,9 @@ bundled-libusb = ["libusb-package>=1.0.26"]
 picture = ["numpy"]
 # app/ (local editor: numpy, Pillow) and tools/ (also scipy in tools/dust.py); run from a checkout.
 editor = ["numpy", "Pillow", "scipy"]
+# The OpticFilm 8300i, scanned through pyopticfilm (GPL-3.0-or-later, installed beside OptiScan, not part of it):
+# docs/opticfilm-8300i.md. libusb-package gives it a libusb it finds on every system.
+opticfilm-8300i = ["numpy", "pyopticfilm>=1.3.12", "libusb-package>=1.0.26"]
 
 # packaging/macos/build.sh (the application bundle); also needs libusb from Homebrew.
 packaging = ["numpy", "Pillow", "pyinstaller", "pywebview"]

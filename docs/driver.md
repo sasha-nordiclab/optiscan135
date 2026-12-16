@@ -39,7 +39,8 @@ This is the reference for the `optiscan` command and the driver's files, for peo
   management, and a negative stays a negative; `tools/positive.py` makes
   positives of a stored pass (a first version, tried on one strip)
 
-Not done: a SANE or ICA backend; the 135i; the slide holder (untested).
+Not done: a SANE or ICA backend; the 135i; the slide holder (untested). The OpticFilm 8300i is scanned through
+pyopticfilm instead of this driver: docs/opticfilm-8300i.md.
 
 ## Requirements
 
@@ -201,6 +202,10 @@ scanner off and on before trying again.
 - `optiscan/dng.py`: a frame as a DNG, the scanner's samples with the editor's settings inside
 - `optiscan/picture/infrared.py`, `tools/irdust.py`: a mask of dust from an infrared pass (for the 135i; made-up
   data only so far)
+- `optiscan/detect.py`: which Plustek scanner is on USB and what drives it, from the ids alone (`optiscan detect`)
+- `tools/live8300i.py`: every function of the editor tried on a live 8300i by its owner ([opticfilm-8300i-test.md](opticfilm-8300i-test.md))
+- `optiscan/of8300i.py`: the OpticFilm 8300i, scanned through pyopticfilm (none of this driver is sent to it), its
+  frames written as a strip the editor opens; `optiscan 8300i status|scan` ([opticfilm-8300i.md](opticfilm-8300i.md))
 - `optiscan/__main__.py`: the commands
 - `tests/`: every sequence compared with the vendor traces (`trace_io.py` plays a
   recording back in place of the scanner); guard tests

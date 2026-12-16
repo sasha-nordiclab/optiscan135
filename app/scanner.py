@@ -26,7 +26,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from optiscan import frames, framescan, load as load_seq, meter, scan as scan_seq, session  # noqa: E402
+from optiscan import detect, frames, framescan, load as load_seq, meter, of8300i, scan as scan_seq, session  # noqa: E402
 from optiscan.driver import EJECT_PRESSED, Busy, Driver, Refused, ScanOptions, Stopped, VendorAppRunning  # noqa: E402
 from optiscan.usbio import ScannerNotFound  # noqa: E402
 from optiscan.picture import defects, fill, wide  # noqa: E402  (numpy, like the rest of the station)
@@ -110,16 +110,26 @@ def plain_name(name) -> bool:
 
 
 class Station:
-    def __init__(self, make_driver=None, scans: Path = SCANS, load_seconds: float = LOAD_WAIT_SECONDS):
+    def __init__(self, make_driver=None, scans: Path = SCANS, load_seconds: float = LOAD_WAIT_SECONDS, make_8300i=None, look=None):
         """make_driver(report) -> a driver; called on the first Connect, never
         before. The default makes the real Driver, which opens USB only in
-        connect()."""
+        connect(). When that finds no OpticFilm 135 and an OpticFilm 8300i is on
+        USB, Connect goes on with make_8300i(report) (default: optiscan/of8300i.py's
+        Driver, through pyopticfilm); a make_driver that makes an 8300i driver
+        itself (kind "8300i") is used as it is. `look` lists the scanners on USB
+        (default: optiscan/detect.py, which opens none of them)."""
         def make(report):
             driver = Driver(report=report)
             driver.eject_button = True  # the Eject button of the scanner ends a pass, and the holder comes out
             return driver
 
         self._make = make_driver or make
+        self._make_8300i = make_8300i or (lambda report: of8300i.Driver(report=report))
+        self._look_for_8300i = make_driver is None or make_8300i is not None  # the simulations of the 135 stay with it
+        self._look = look or detect.on_usb
+        self._on_usb: list = []  # what the last look at the bus found when no OpticFilm 135 was there
+        self._strip8 = None  # the strip of OpticFilm 8300i frames that Scan frame adds to: {"folder", "dpi", "frames"}
+        self._added8 = 0  # frames of the 8300i written in this run of the program (the page opens the strip anew on each)
         self.scans, self.load_seconds = Path(scans), load_seconds
         self._driver = None
         self._lock = threading.Lock()
@@ -198,7 +208,9 @@ class Station:
             if self._activity:
                 activity = dict(self._activity)
                 activity["seconds"] = round(time.monotonic() - activity.pop("since"), 1)
-            return {"connected": self._connected, "model": model, "busy": self._busy, "status": status,
+            kind = getattr(self._driver, "kind", "135") if self._driver is not None else None
+            strip8 = dict(self._strip8, folder=str(self._strip8["folder"]), added=self._added8) if self._strip8 else None
+            return {"connected": self._connected, "model": model, "kind": kind, "strip8300i": strip8, "busy": self._busy, "status": status,
                     "message": self._message, "error": self._error, "log": list(self._log), "pass": p,
                     "activity": activity, "last_scan": self._last_scan, "holder": self._holder, "loads": self._loads, "button": dict(self._button),
                     "scanned": {str(d): list(n) for d, n in self._scanned.items()},
@@ -374,16 +386,34 @@ class Station:
         return self._submit("prepare", self._prepare)
 
     def start(self) -> bool:
+        if self._refused_on_8300i("Start"):
+            return True
         return self._submit("start", lambda: self._call("start", lambda d: d.start(), "Started."))
 
     def load(self) -> bool:
+        if self._refused_on_8300i("Load"):
+            return True
         def job() -> None:
             if self._call("load", lambda d: d.load(self.load_seconds), "Ready.") is not None:
                 self._loaded()
         return self._submit("load", job)
 
     def eject(self) -> bool:
+        if self._refused_on_8300i("Eject"):
+            return True
         return self._submit("eject", self._eject)
+
+    def _is_8300i(self) -> bool:
+        return getattr(self._driver, "kind", None) == "8300i"
+
+    def _refused_on_8300i(self, what: str) -> bool:
+        """With an OpticFilm 8300i connected, the buttons of the 135's holder and passes do nothing but say so (they would
+        call the 135's sequences). True when refused; False while a job runs, which _submit then refuses as busy."""
+        with self._lock:
+            if not self._is_8300i() or self._busy:
+                return False
+        self._fail("refused", f"{what} is for the OpticFilm 135. With the {of8300i.NAME}: push the holder to a frame and press Scan frame.")
+        return True
 
     def _drop_preview(self) -> None:
         """The holder is out: the preview and its frames are dropped (the next step is Preview again). The scanned strip
@@ -403,7 +433,9 @@ class Station:
             self._only = None
             self._revision, self._changes = 0, {"coarse": [], "fine": []}
             self._pass, self._error, self._folder, self._raw = None, None, None, None
-            self._message = "New strip: Preview finds its frames."
+            self._strip8 = None  # the next frame of the 8300i starts a strip folder of its own
+            self._message = ("New strip: the next frame starts a new folder." if self._is_8300i()
+                             else "New strip: Preview finds its frames.")
         return True
 
     def set_scans(self, folder: Path) -> bool:
@@ -412,9 +444,12 @@ class Station:
             if self._busy:
                 return False
             self.scans = folder
+            self._strip8 = None  # the strip of the 8300i is in the folder before: the next frame starts one here
         return True
 
     def scan(self, options: dict) -> bool:
+        if self._refused_on_8300i("Preview"):
+            return True
         with self._lock:
             if self._busy:
                 return False
@@ -494,6 +529,8 @@ class Station:
         true for a pass of their own for green and blue}; "exposures", a list of numbers, is the same without
         "colours") and "mirror". With "preview" true every pass is a quick one at 300 dpi (framescan.preview_weave):
         the frames as they come out at these exposures, in a fraction of the time."""
+        if self._refused_on_8300i("Scan of the preview's frames"):
+            return True
         with self._lock:
             if self._busy:
                 return False
@@ -531,7 +568,100 @@ class Station:
 
     def calibrate(self) -> bool:
         """One pass over an empty holder, then the bad columns of the sensor from its dark and white lines."""
+        if self._refused_on_8300i("Calibrate"):
+            return True
         return self._submit("calibrate", self._calibrate)
+
+    # ---- the OpticFilm 8300i (optiscan/of8300i.py, through pyopticfilm) ----
+    def scan_8300i(self, options: dict) -> bool:
+        """Scan frame: the frame the holder of the 8300i stands at, added to the strip of this film (a new strip folder
+        for the first frame, after New strip, or when the resolution changed). `options`: "dpi", "exposure", "passes",
+        "infrared" (of8300i.check) and "mirror", the side of the film a new strip starts with. False while a job runs."""
+        with self._lock:
+            if self._busy:
+                return False
+        try:
+            o = of8300i.check({k: v for k, v in (options or {}).items() if k != "mirror"})
+            mirror = (options or {}).get("mirror", True)
+            if not isinstance(mirror, bool):
+                raise ValueError("Film side must be true or false.")
+        except ValueError as e:
+            with self._lock:
+                self._error = {"kind": "refused", "text": str(e)}
+                self._message = str(e)
+            return True
+        return self._submit("scan", lambda: self._scan_8300i(o, mirror))
+
+    def _scan_8300i(self, o, mirror: bool) -> None:
+        with self._lock:
+            driver, connected = self._driver, self._connected and not self._stale
+        if not connected or getattr(driver, "kind", None) != "8300i":
+            self._fail("refused", f"Connect the {of8300i.NAME} first.")
+            return
+        try:
+            free, needed = shutil.disk_usage(self.scans).free, 2 * of8300i.room_needed(o)
+        except OSError:  # a folder not made yet, or gone: said when the frame is written
+            free, needed = 1, 0
+        if free < needed:
+            self._fail("disk", f"Not enough room on the disk for a frame: {free / 1e9:.1f} GB free, {needed / 1e9:.1f} GB needed.")
+            return
+        if self._cancelled():
+            self._say("Cancelled.")
+            return
+        strip, note = self._strip8, ""
+        if strip and (strip["dpi"] != o.dpi or of8300i.count(strip["folder"]) != strip["frames"]):
+            note = f" A new strip: the last one is at {strip['dpi']} dpi." if strip["dpi"] != o.dpi else " A new strip: the last one changed on the disk."
+            strip = None
+        folder = strip["folder"] if strip else of8300i.new_folder(self.scans)
+        number = (strip["frames"] if strip else 0) + 1
+        with self._lock:
+            self._folder = folder
+            self._pass = {"start": time.monotonic(), "dpi": o.dpi, "of_rows": 0, "total": 1000, "got": 0, "unit": "share",
+                          "exposure": None, "frame": number}
+        self._stage("pass", f"Frame {number}: {of8300i.describe(o)}", frame=number)
+        self._say(f"Scanning frame {number} ({of8300i.describe(o)}).{note}")
+
+        def progress(share) -> None:
+            with self._lock:
+                if self._pass is not None:
+                    self._pass["got"] = int(min(1.0, max(0.0, float(share))) * 1000)
+
+        try:
+            image = driver.scan(o, progress)
+        except Exception as e:
+            with self._lock:
+                if self._pass is not None:
+                    self._pass["end"] = time.monotonic()
+            if type(e).__name__ == "ScanCancelled" or self._cancelled():
+                self._say("Cancelled: nothing was added to the strip.")
+                self._reread(driver)
+                return
+            self._problem(e)
+            return
+        self._stage("joining", f"Writing frame {number} into the strip")
+        try:
+            try:
+                of8300i.add_frame(folder, image, o, scanner=driver.model, mirror=mirror)
+            except ValueError:  # the frame does not fit this strip (its width changed): a strip of its own
+                folder, number = of8300i.new_folder(self.scans), 1
+                of8300i.add_frame(folder, image, o, scanner=driver.model, mirror=mirror)
+        except (OSError, ValueError) as e:
+            with self._lock:
+                if self._pass is not None:
+                    self._pass["end"] = time.monotonic()
+            self._fail("disk", f"Frame {number} was scanned but not written into {folder}: {e}")
+            return
+        with self._lock:
+            self._strip8 = {"folder": folder, "dpi": o.dpi, "frames": number}
+            self._added8 += 1
+            self._folder, self._last_scan = folder, str(folder)
+            if self._pass is not None:
+                self._pass["got"], self._pass["end"] = 1000, time.monotonic()
+        self._say(f"Frame {number} is in the strip. Push the holder to the next frame and press Scan frame again, "
+                  "or New strip for other film.")
+        self._reread(driver)
+        if self.on_lines_in:
+            self.on_lines_in(folder)
 
     def calibration_path(self) -> Path:
         return self.scans / CALIBRATION_FILE
@@ -807,14 +937,50 @@ class Station:
             self._fail("busy", "Busy.")
         elif isinstance(e, VendorAppRunning):
             self._fail("vendor_app", "Quit QuickScan Plus.")
+        elif isinstance(e, of8300i.OtherApp):
+            self._fail("vendor_app", f"{str(e).rstrip('.')}.")
+        elif isinstance(e, of8300i.Missing):
+            self._fail("missing", str(e))
         elif isinstance(e, ScannerNotFound):
-            self._fail("not_found", "Scanner not found.")
+            others = [detect.describe(f) for f in self._on_usb]  # a scanner is there, but not one OptiScan scans with
+            self._fail("not_found", "Scanner not found." if not others else f"No scanner OptiScan can scan with. On USB: {'; '.join(others)}.")
+        elif self._is_8300i():  # pyopticfilm's errors say what went wrong in their own words; Connect starts it anew
+            way = ("Switch the scanner off, wait 30 seconds, switch it on and press Connect"
+                   if type(e).__name__ == "ScannerStuckError" else "Press Connect to start the scanner again")
+            self._fail("scanner", f"{type(e).__name__}: {str(e).rstrip('.')}. {way}.")
+            with self._lock:
+                self._stale, self._connected = True, False  # no scan goes on over the error
         else:
             self._fail("usb", f"USB error: {e}.")
             self._stale = True  # the handle may be dead (the scanner switched off and on): the next Connect opens it anew
 
-    def _connect(self) -> None:
+    def _look_again(self) -> None:
+        """Before a Connect with the 8300i's driver in hand: it stays only while that scanner answers and no OpticFilm 135
+        is on USB. Otherwise it is closed and the look at the bus starts from the 135, as at the first Connect."""
+        with self._lock:
+            driver, fine = self._driver, self._connected and not self._stale
+        if not self._look_for_8300i or getattr(driver, "kind", None) != "8300i":
+            return
+        if fine:
+            try:
+                found = detect.choose(self._look())
+            except Exception:
+                found = None
+            if found is None or found.route != detect.OWN:
+                return
+        try:
+            driver.close()
+        except Exception:  # a handle of a device that is gone
+            pass
+        with self._lock:
+            self._driver, self._connected, self._stale, self._status = None, False, False, None
+
+    def _connect(self, only_135: bool = False) -> None:
+        """Opens the scanner on USB: an OpticFilm 135 first, else an 8300i. With `only_135` (a button of the 135 pressed
+        before Connect) an 8300i is named and left alone."""
         self._stage("connecting", "Connecting to the scanner")
+        self._look_again()
+        self._on_usb = []
         driver = self._driver_for_job()
         if self._stale:  # the scanner was switched off and on since: open it again
             try:
@@ -825,6 +991,27 @@ class Station:
                 self._connected, self._stale, self._status, self._ejected = False, False, None, False
         try:
             status = driver.connect()
+        except ScannerNotFound as e:
+            other = self._other_scanner(driver)
+            if other is not None and only_135:
+                self._fail("refused", f"An {of8300i.NAME} is on USB, not an OpticFilm 135. Press Connect.")
+                return
+            if other is None:
+                with self._lock:
+                    self._connected = False
+                self._problem(e)
+                return
+            # no OpticFilm 135 on USB but an 8300i: the 135's driver opened nothing, so it is left for pyopticfilm's
+            self._say(f"An {of8300i.NAME} is on USB: connecting through pyopticfilm (the carriage goes home, the lamp comes on).")
+            with self._lock:
+                self._driver = driver = other
+            try:
+                status = driver.connect()
+            except Exception as again:
+                self._problem(again)
+                with self._lock:  # not kept: the next Connect, and the buttons of the 135, begin from the 135 again
+                    self._driver, self._connected, self._stale = None, False, False
+                return
         except Exception as e:
             with self._lock:
                 self._connected = False
@@ -832,13 +1019,32 @@ class Station:
             return
         with self._lock:
             self._connected, self._status = True, status
+        if getattr(driver, "kind", None) == "8300i":
+            self._say(f"Connected: {driver.model}. Push the holder to a frame and press Scan frame.")
+            return
         self._say("Connected.")
+
+    def _other_scanner(self, driver):
+        """The 8300i's driver when the driver at hand (the 135's) found no scanner and an OpticFilm 8300i is on USB; None
+        otherwise. Only a look at the bus: nothing is opened."""
+        if getattr(driver, "kind", None) == "8300i" or not self._look_for_8300i:
+            return None
+        try:
+            self._on_usb = self._look()
+        except Exception:  # a bus that cannot be read: no 8300i then, as no 135 was found either
+            self._on_usb = []
+        found = detect.choose(self._on_usb)
+        if found is None or found.route != detect.PYOPTICFILM:
+            return None
+        return self._make_8300i(self._report)
 
     def _prepare(self) -> None:
         self._connect()
         with self._lock:
             driver, connected = self._driver, self._connected
         if not connected:
+            return
+        if getattr(driver, "kind", None) == "8300i":  # its holder is pushed by hand: nothing to start or to load
             return
         if self._cancelled():
             self._say("Cancelled.")
@@ -954,11 +1160,32 @@ class Station:
                 time.sleep(0.1)
             return False
 
+        if self._is_8300i():  # no holder to bring out: the lamp off and the scanner let go (pyopticfilm's close)
+            self.cancel()
+            if not idle(seconds) or not self._submit("quit", self._quit_8300i):
+                try:
+                    self._driver.close()  # a call that does not end: the lamp goes off all the same
+                except Exception:
+                    pass
+                return
+            idle(seconds)
+            return
         for _ in range(OUT_MOVES):
             with self._lock:
                 go = self._connected and not self._stale and self._holder and self._busy is None
             if not go or not self.eject() or not idle(seconds):
                 return
+
+    def _quit_8300i(self) -> None:
+        with self._lock:
+            driver = self._driver
+        try:
+            driver.close()
+        except Exception as e:  # the program closes all the same
+            self._say(f"The scanner was not let go cleanly: {e}")
+        with self._lock:
+            self._connected, self._status = False, None
+        self._say("Lamp off; the scanner is free for other programs.")
 
     def _loaded(self) -> None:
         """After a holder load: its frames are found by a new preview."""
@@ -979,7 +1206,7 @@ class Station:
         after a pass that stopped with the holder inside; one that was deeper than the home sensor may need the
         scanner off and on and Eject again."""
         if self._stale or not self._connected:  # switched off and on since, or the program just opened: the handle is opened (anew)
-            self._connect()
+            self._connect(only_135=True)
         with self._lock:
             driver, connected = self._driver, self._connected
         if not connected:

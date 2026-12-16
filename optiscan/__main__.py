@@ -53,7 +53,7 @@ from . import __version__
 from . import init as init_seq
 from pathlib import Path
 
-from . import backtest, calibrate, frames, framescan, frametest, load, meter, models, moves, movetest, preview, quit, scan, session, speedtest, start, steptest, sweep, tiff, widescan
+from . import backtest, calibrate, detect, frames, framescan, frametest, load, meter, models, moves, movetest, of8300i, preview, quit, scan, session, speedtest, start, steptest, sweep, tiff, widescan
 from .driver import STATUS_REGS, Driver, Refused, ScanOptions, Stopped, collect, vendor_app_running
 from .sequence import Aborted
 from .tables import BASE_REGS, EXT_REGS
@@ -950,6 +950,85 @@ def choose_speed(args, parser) -> None:
     args.average = args.sensor_speed == 1 and not ultra_res
 
 
+def run_detect(look=detect.on_usb) -> int:
+    """`optiscan detect`: the Plustek scanners on USB, one to a line, the one Connect goes to first."""
+    try:
+        found = look()
+    except LibusbNotFound as e:
+        print(e, file=sys.stderr)
+        return 2
+    for f in found:
+        print(detect.describe(f))
+    if not found:
+        print(f"no Plustek scanner on USB ({models.VENDOR_ID:04x}): switched off, asleep or unplugged")
+    return 0 if detect.choose(found) else 3
+
+
+def run_8300i(args, make_driver=None, ask=input) -> int:
+    """`optiscan 8300i status|scan` (optiscan/of8300i.py): pyopticfilm opens the scanner and warms it up, then the status,
+    or frames scanned where the holder stands and added to a strip folder; the lamp off and the scanner let go at the
+    end, also after an error or Ctrl-C. `make_driver` and `ask` are for the tests."""
+    driver = (make_driver or (lambda: of8300i.Driver()))()
+    try:
+        status = driver.connect()
+    except (of8300i.Missing, of8300i.OtherApp, ScannerNotFound, LibusbNotFound) as e:
+        print(e, file=sys.stderr)
+        return 2
+    except Exception as e:  # pyopticfilm's own errors, in its words
+        print(f"{type(e).__name__}: {e}", file=sys.stderr)
+        driver.close()
+        return 4
+    try:
+        if args.cmd8 == "status":
+            if args.json:
+                print(json.dumps(status, indent=1))
+            else:
+                d = status["decoded"]
+                print(f"{status['usb']['model']} ({status['usb']['id']}), {status['usb']['driver']}: carriage "
+                      f"{'home' if d['at_home'] else 'away from home'}, lamp {'on' if d['lamp_on'] else 'off'}")
+            return 0
+        o = of8300i.Options(args.dpi, args.exposure, args.passes, args.infrared)
+        out = args.out or of8300i.new_folder(Path("local/scans"))
+        have = of8300i.side(out)
+        if have.get("frames") and have.get("dpi") != o.dpi:
+            print(f"{out} is a strip at {have.get('dpi')} dpi: give another --out for {o.dpi} dpi", file=sys.stderr)
+            return 6
+        for i in range(args.frames):
+            if i:
+                ask("Push the holder to the next frame, then press Enter (Ctrl-C stops). ")
+            number = of8300i.count(out) + 1
+            print(f"frame {number}: {of8300i.describe(o)}", flush=True)
+            shown = [-1]
+
+            def progress(share: float) -> None:
+                step = int(share * 20)
+                if step > shown[0]:
+                    shown[0] = step
+                    print(f"\r  {step * 5:3d} %", end="", flush=True)
+
+            image = driver.scan(o, progress)
+            print()
+            added = of8300i.add_frame(out, image, o, scanner=driver.model)
+            if args.tiff:
+                rgb = image.rgb
+                path = out / f"frame-{added['number']}.tif"
+                tiff.write(path, rgb.shape[1], rgb.shape[0], (row.astype("<u2").tobytes() for row in rgb), o.dpi)
+                print(f"  {path}: {rgb.shape[1]} x {rgb.shape[0]}, linear, as pyopticfilm gave it")
+            print(f"  {out}: frame {added['number']}, lines {added['window'][0]}-{added['window'][1]} of pass.raw", flush=True)
+        print(f"open it in the editor: python app/server.py {out}")
+        return 0
+    except KeyboardInterrupt:
+        driver.cancel()
+        print("\ninterrupted: the lamp goes off and the scanner is let go; `optiscan 8300i status` brings the carriage home",
+              file=sys.stderr)
+        return 130
+    except Exception as e:
+        print(f"{type(e).__name__}: {e}", file=sys.stderr)
+        return 4
+    finally:
+        driver.close()
+
+
 def main(argv: list[str] | None = None) -> int:
     try:
         return _main(argv)
@@ -1072,6 +1151,21 @@ def _main(argv: list[str] | None = None) -> int:
     bt.add_argument("--keep", action="store_true", help="leave the holder inside: do not send the quit move")
     bt.add_argument("--after-pass", action="store_true", help="start from the state a pass leaves instead of after load (not yet run on the scanner)")
     bt.add_argument("--out", type=Path, help="directory for the passes (default local/scans/<time>-backtest)")
+    sub.add_parser("detect", help="which Plustek scanners are on USB and what OptiScan does with each: only the ids on the bus are read, no scanner is opened")
+    e8 = sub.add_parser("8300i", help="the OpticFilm 8300i (07b3:181f), scanned through pyopticfilm (pip install pyopticfilm libusb-package); nothing of the 135's sequences is sent to it")
+    e8sub = e8.add_subparsers(dest="cmd8", required=True)
+    e8st = e8sub.add_parser("status", help="open the 8300i, warm it up (pyopticfilm: the carriage home, the lamp on), print its state, let it go")
+    e8st.add_argument("--json", action="store_true")
+    e8sc = e8sub.add_parser("scan", help="scan the frame where the holder stands into a strip folder that the editor opens (app/server.py <folder>); with --frames N, N frames one after another, the holder pushed on by hand between them")
+    e8sc.add_argument("--out", type=Path, help="the strip folder (default local/scans/<time>-8300i); a strip of the 8300i there at the same resolution is added to")
+    e8sc.add_argument("--dpi", type=int, choices=of8300i.DPIS, default=3600, help="resolution (default 3600)")
+    e8sc.add_argument("--exposure", choices=of8300i.EXPOSURES, default="single",
+                      help="single: one pass; adaptive: a short and a long pass merged, the long one metered on the frame; fixed: the long one 4x the short (as SilverFast)")
+    e8sc.add_argument("--passes", type=int, choices=range(1, of8300i.MOST_PASSES + 1), default=1,
+                      help="repeats of each pass, aligned and stacked by pyopticfilm for less noise (default 1)")
+    e8sc.add_argument("--infrared", action="store_true", help="an infrared pass too, kept in infrared.raw for the dust")
+    e8sc.add_argument("--frames", type=int, default=1, help="frames to scan; before each after the first the program waits for Enter")
+    e8sc.add_argument("--tiff", action="store_true", help="each frame also as a linear 16-bit TIFF as pyopticfilm gives it (frame-N.tif)")
     fr = sub.add_parser("frames", help="cut the pictures out of a stored pass (no scanner needed)")
     fr.add_argument("raw", type=Path, help="pass.raw of a scan")
     fr.add_argument("--out", type=Path, help="directory for the pictures (default: next to the pass)")
@@ -1146,6 +1240,12 @@ def _main(argv: list[str] | None = None) -> int:
         return run_frames(args.raw, args.out or args.raw.parent, args.offset, args.dpi, mirror, strip)
     if args.cmd == "meter":
         return run_meter(args.raw, args.out)
+    if args.cmd == "detect":
+        return run_detect()
+    if args.cmd == "8300i":  # pyopticfilm's driver alone: nothing below (the 135's) runs for it
+        if args.cmd8 == "scan" and args.frames < 1:
+            parser.error("--frames: at least 1")
+        return run_8300i(args)
 
     if _vendor_app_running():
         print("QuickScan Plus is running; quit it first.", file=sys.stderr)

@@ -176,6 +176,13 @@ class UsbIo:
             if d.idProduct in models.MODELS
         ]
         if not found:
+            other = [
+                d for d in usb.core.find(find_all=True, idVendor=VENDOR_ID, backend=backend)
+                if d.idProduct in models.ELSEWHERE
+            ]
+            if other:  # not opened: only the ids of the bus were read
+                model, how = models.ELSEWHERE[other[0].idProduct]
+                raise ScannerNotFound(f"no OpticFilm 135 on USB; the {model.name} there is scanned through {how}")
             raise ScannerNotFound(
                 "no scanner on USB (%s; powered off, asleep or unplugged)"
                 % ", ".join(f"{VENDOR_ID:04x}:{p:04x}" for p in models.MODELS)

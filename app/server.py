@@ -24,6 +24,7 @@ import os
 import sys
 import re
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -38,7 +39,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from optiscan import dng, frames, session  # noqa: E402
+from optiscan import dng, frames, of8300i, session  # noqa: E402
 from optiscan.picture import chain, colour, crop, defects, detail, develop, fill, negative, noise, sharpness, stripes  # noqa: E402
 import dust  # noqa: E402  (app/dust.py)
 import orient  # noqa: E402  (app/orient.py)
@@ -274,6 +275,18 @@ class Scan:
         self.raw_top = None  # white of the raw table picture (Scan.raw_top_value)
         self.dpi, self.exposure = 3600, 1.0
         self.width = frames.pass_width(directory / "pass.raw")  # pixels in a line: 10368 for a pass at sensor speed 1
+        # A strip another driver made (OpticFilm 8300i frames, optiscan/of8300i.py) says where its frames are and at what
+        # resolution; its scanner took the streaks of its own sensor out, and the 135's calibration is not for it.
+        self.foreign = frames.declared(directory / "pass.raw")
+        self.scanner_model = (self.foreign or {}).get("scanner") or "OpticFilm 135"
+        if self.foreign:  # such a strip grows a frame at a time in the same pass.raw: a cache of its own for every length,
+            # so that nothing made of the shorter strip (the meta, the pictures of the pass) is taken for the longer one
+            self.cache = directory / f"app-cache-{len(self.foreign['windows'])}"
+            # The cache of the strip one frame shorter stays: the Scan still open may be writing an export from it.
+            keep = {self.cache.name, f"app-cache-{len(self.foreign['windows']) - 1}"}
+            for old in directory.glob("app-cache*"):
+                if old.name not in keep and old.is_dir():
+                    shutil.rmtree(old, ignore_errors=True)
         self.fill, self.fills, self.sharp, self.sharp_lock = None, {}, {}, threading.Lock()
         self.grain, self.fit_cache, self.detail_lock = {}, {}, threading.Lock()
         self.export_note = ""
@@ -291,6 +304,13 @@ class Scan:
         edit = directory / "edit.json"
         if edit.exists():
             self.edits = json.loads(edit.read_text()).get("frames", {})
+
+    def _edits_on_disk(self) -> dict:
+        try:
+            found = json.loads((self.dir / "edit.json").read_text()).get("frames", {})
+        except (OSError, ValueError, AttributeError):
+            return self.edits
+        return found if isinstance(found, dict) else self.edits
 
     @property
     def bw(self) -> bool:
@@ -380,6 +400,8 @@ class Scan:
         """(the stored calibration of the scanner, its bad columns per colour, the cache key): the file SCANS/scanner-calibration.json
         when it is for lines of this pass's width and names at least one column; otherwise (None, [[], [], []], "")."""
         none = (None, [[], [], []], "")
+        if self.foreign:  # the calibration is of the 135's sensor
+            return none
         doc = defects.load(SCANS / scanner.CALIBRATION_FILE)
         if not doc or doc.get("width") != self.width or self.width != defects.WIDTH:
             return none
@@ -420,7 +442,9 @@ class Scan:
             origin = [i if i <= len(self.windows) else None for i in range(1, len(windows) + 1)]
         if not (isinstance(origin, list) and len(origin) == len(windows)):
             raise ValueError("origin must have one entry per window")
-        with self.lock:
+        with self.lock, of8300i.EDIT_LOCK:
+            if self.foreign and of8300i.count(self.dir) != len(self.foreign["windows"]):
+                raise ValueError("A frame was just added to this strip: try again.")
             moved = {str(i): self.edits[str(n)] for i, n in enumerate(origin, 1) if n is not None and str(n) in self.edits}
             self.edits = moved
             scanner.write_atomic(self.dir / "edit.json", json.dumps({"frames": moved}, indent=1))
@@ -435,7 +459,8 @@ class Scan:
         if not (isinstance(trim, (int, float)) and not isinstance(trim, bool) and 0 <= trim <= MOST_TRIM):
             raise ValueError(f"trim: 0 to {MOST_TRIM} per cent")
         def work(samples, data):
-            windows, lag = scanned(data, frames.find_windows(samples, self.dpi, self.width)), frames.shift(self.dpi)
+            found = self.foreign["windows"] if self.foreign else frames.find_windows(samples, self.dpi, self.width)
+            windows, lag = scanned(data, found), frames.shift(self.dpi)
             if not windows:
                 raise ValueError("no frames found in this pass")
             base = crop.base_level(data, windows, lag, self.dpi, self.width)
@@ -469,6 +494,10 @@ class Scan:
     def reset_cut(self) -> None:
         """Back to the windows that frames.find_windows finds; the settings stay with the frame numbers."""
         (self.dir / CUT_FILE).unlink(missing_ok=True)
+
+    def _no_streaks(self) -> np.ndarray:
+        """The factors of a pass with no streaks to take out (stripes.gains gives the same when it finds none)."""
+        return np.ones((self.width, 3), dtype=np.float32)
 
     def _with_defects(self, gains: np.ndarray | None) -> np.ndarray | None:
         """The streak factors with the bad columns of the sensor added as NaN: stripes.apply draws those columns from the good
@@ -542,7 +571,7 @@ class Scan:
             return None, {}
         try:
             previews = {n: np.load(self.cache / f"preview-{n}-{self.tag()}.npy") for n in range(1, len(meta["windows"]) + 1)}
-            self.gains = self._with_defects(np.load(self.cache / "gains.npy"))
+            self.gains = self._no_streaks() if self.foreign else self._with_defects(np.load(self.cache / "gains.npy"))
         except OSError:
             return None, {}
         try:
@@ -561,21 +590,25 @@ class Scan:
         """With the pass open: what the cache lacks."""
         if not meta:
             self.stage = "finding the frames"
-            dpi = frames.dpi_of(samples, self.width)
-            windows = self.cut or scanned(data, frames.find_windows(samples, dpi, self.width))
+            dpi = self.foreign["dpi"] if self.foreign else frames.dpi_of(samples, self.width)
+            found = self.foreign["windows"] if self.foreign else frames.find_windows(samples, dpi, self.width)
+            windows = self.cut or scanned(data, found)
             self.dpi, self.windows, self.total = dpi, [tuple(w) for w in windows], len(windows) + 1
             self.stage = "streaks of the sensor"
             kept = self.cache / "gains.npy"  # the streaks belong to the pass, not to the cut: another cut reads them back
             self.gains = None
-            if kept.exists() and kept.stat().st_mtime >= (self.dir / "pass.raw").stat().st_mtime:
+            if self.foreign:  # the frames of another scanner come with its own shading applied: nothing of the 135's sensor in them
+                self.gains = self._no_streaks()
+            elif kept.exists() and kept.stat().st_mtime >= (self.dir / "pass.raw").stat().st_mtime:
                 try:
                     self.gains = np.load(kept)
                 except (OSError, ValueError):
                     self.gains = None
-            if self.gains is None or self.gains.shape != (data.shape[1], 3):
+            if not self.foreign and (self.gains is None or self.gains.shape != (data.shape[1], 3)):
                 self.gains = stripes.gains(data, dpi)
                 np.save(kept, self.gains)  # the streaks alone: the bad columns are added after, whatever the calibration
-            self.gains = self._with_defects(self.gains)
+            if not self.foreign:
+                self.gains = self._with_defects(self.gains)
             previews = {}
             for n, w in enumerate(self.windows, 1):
                 self.stage = f"preview of frame {n}"
@@ -608,20 +641,21 @@ class Scan:
             if src is None or not (src / "pass.raw").exists() or src.resolve() == self.dir.resolve():
                 return None
             width = frames.pass_width(src / "pass.raw")
+            foreign = frames.declared(src / "pass.raw")
             with open(src / "pass.raw", "rb") as fh:
                 mm = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
                 samples = frames.words(memoryview(mm), width)
                 data = np.frombuffer(samples, dtype="<u2").reshape(-1, width, 3)
-                dpi = frames.dpi_of(samples, width)
-                windows = self.cut_of(src) or scanned(data, frames.find_windows(samples, dpi, width))
+                dpi = foreign["dpi"] if foreign else frames.dpi_of(samples, width)
+                windows = self.cut_of(src) or scanned(data, foreign["windows"] if foreign else frames.find_windows(samples, dpi, width))
                 gains = None
                 kept = src / "app-cache" / "gains.npy"  # the preview's streaks, when it was opened since it was made; read, not written
-                if kept.exists() and kept.stat().st_mtime >= (src / "pass.raw").stat().st_mtime:
+                if not foreign and kept.exists() and kept.stat().st_mtime >= (src / "pass.raw").stat().st_mtime:
                     try:
                         gains = np.load(kept)
                     except (OSError, ValueError):
                         gains = None
-                if gains is None or gains.shape != (width, 3):
+                if not foreign and (gains is None or gains.shape != (width, 3)):
                     gains = stripes.gains(data, dpi)
                 numbers = strip_numbers(data, windows, dpi, self.mirror, gains, positive=self.positive)
             return {k: numbers[k] for k in ("auto", "low", "high", "balance", "exposure") if k in numbers}
@@ -795,7 +829,7 @@ class Scan:
         out = {"name": self.dir.name, "path": str(self.dir), "where": folder_text(self.dir), "elsewhere": self.dir.parent != SCANS.resolve(), "custom_cut": self.cut is not None,
                "mirror": self.mirror, "bw": self.bw, "film": self.film, "ready": self.ready, "error": self.error,
                "progress": {"stage": self.stage, "done": self.done, "total": self.total},
-               "calibration": self.calibration["date"] if self.calibration else None}
+               "calibration": self.calibration["date"] if self.calibration else None, "scanner": self.scanner_model}
         if self.ready:
             out["dpi"] = self.dpi
             out["lines"], out["pixels"] = self.pass_lines(), self.width  # of the pass: what raw crops are asked in
@@ -914,7 +948,9 @@ class Scan:
 
     def put_settings(self, n: int, settings: dict) -> dict:
         s = chain.clean(settings)
-        with self.lock:
+        with self.lock, of8300i.EDIT_LOCK:
+            if self.foreign:  # a frame added since this Scan was opened has its first turn in the file: it stays
+                self.edits = self._edits_on_disk()
             self.edits[str(n)] = s
             tmp = self.dir / "edit.json.tmp"
             tmp.write_text(json.dumps({"frames": self.edits}, indent=1))
@@ -1073,7 +1109,8 @@ class Scan:
                             "dpi": develop.pitch_dpi(self.dpi, data.shape[1]), "mirror": bool(self.mirror), "settings": s, "film": self.numbers},
                            default=lambda v: v.tolist() if hasattr(v, "tolist") else str(v))
         height, width = words.shape[:2]
-        dng.write(path, width, height, (row.tobytes() for row in words), develop.pitch_dpi(self.dpi, data.shape[1]), preview, notes)
+        dng.write(path, width, height, (row.tobytes() for row in words), develop.pitch_dpi(self.dpi, data.shape[1]), preview, notes,
+                  model=self.scanner_model)
 
     def export_progress(self) -> dict:
         """export_state for the page, with the time: "started" (epoch s), "elapsed", "file" (being written) and "eta"
@@ -1675,6 +1712,8 @@ class Handler(BaseHTTPRequestHandler):
                     found = handover.side(station.scans / options["name"])  # the frames lie as on their preview
                     options["mirror"] = handover.last_side(station.scans) if found is None else found
                 accepted = station.scan_frames(options)
+            elif parts[0] == "frame8300i":  # the OpticFilm 8300i: the frame where the holder stands, added to the strip
+                accepted = station.scan_8300i(self.body())
             elif parts[0] in jobs:
                 accepted = jobs[parts[0]]()
             else:
@@ -1916,6 +1955,9 @@ class Handler(BaseHTTPRequestHandler):
         if not d.is_dir():
             return self.json({"error": "no such scan"}, 404)
         raw = d / "pass.raw"
+        if raw.is_file() and frames.declared(raw):
+            return self.json({"error": "This scan is from another scanner, which calibrated its own sensor while it scanned; "
+                                       "the calibration here is for the OpticFilm 135."}, 400)
         if raw.is_file() and frames.pass_width(raw) != defects.WIDTH:
             return self.json({"error": "This pass has lines of another width; the calibration is for 5184 pixels."}, 400)
         try:
@@ -1993,6 +2035,9 @@ class Handler(BaseHTTPRequestHandler):
         early, Handler.early = Handler.early, None
         if early is not None and early.dir == d.resolve() and early.mirror == bool(mirror) and not early.error:
             Handler.scan = early  # made while the holder was on its way back: ready, or nearly
+            if early.foreign:  # settings saved through the Scan before it since
+                with early.lock:
+                    early.edits = early._edits_on_disk()
         else:
             scan = Scan(d.resolve(), bool(mirror))
             Handler.scan = scan
@@ -2047,6 +2092,8 @@ def main(argv=None) -> int:
     parser.add_argument("--port", type=int, default=8135)
     parser.add_argument("--simulate", type=Path, metavar="PASS_RAW", help="no scanner: replay this stored pass instead")
     parser.add_argument("--simulate-preview", type=Path, metavar="PASS_RAW", help="with --simulate: the stored 300 dpi pass that a Preview replays")
+    parser.add_argument("--simulate-8300i", action="store_true",
+                        help="no scanner: pyopticfilm's simulated OpticFilm 8300i SE (needs pyopticfilm installed); its frames are made-up pictures")
     parser.add_argument("--scans", type=Path, metavar="DIR", help="keep and list the scans in this folder instead of the default scans folder (scanner.SCANS, OPTISCAN_SCANS) (for a simulation: its scans are copies)")
     args = parser.parse_args(argv)
     if args.scans:
@@ -2066,6 +2113,19 @@ def main(argv=None) -> int:
             driver.return_seconds = 8.0
             return driver
         Handler.station = scanner.Station(make, SCANS)
+    elif args.simulate_8300i:
+        try:
+            pyof = of8300i.pyopticfilm()
+        except of8300i.Missing as e:
+            print(e, file=sys.stderr)
+            return 2
+        import tempfile
+        calib = Path(tempfile.mkdtemp(prefix="optiscan-8300i-sim-")) / "calib.json"  # pyopticfilm's cache, not the real one's
+
+        def open_fake():
+            return pyof.Scanner.open_fake(pyof.MODEL_8300I_SE, calib_cache=calib)
+
+        Handler.station = scanner.Station(lambda report: of8300i.Driver(report=report, open_scanner=open_fake, app_running=lambda: None), SCANS)
     else:
         Handler.station = scanner.Station(scans=SCANS)
     Handler.station.on_lines_in = lines_in
@@ -2079,10 +2139,16 @@ def main(argv=None) -> int:
     ThreadingHTTPServer.request_queue_size = 128  # the page asks for ~30 modules at once
     server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     print(f"http://127.0.0.1:{args.port}/", flush=True)
+    def stop(signum, frame):
+        raise KeyboardInterrupt
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGTERM, stop)  # closed from outside as with Ctrl-C
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
+    if Handler.station.snapshot()["kind"] == "8300i":  # its lamp off, the scanner free for other programs; a 135 is left as it stands
+        Handler.station.release()
     return 0
 
 

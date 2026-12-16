@@ -150,6 +150,11 @@ your own risk.** The project is not affiliated with Plustek.
   your scanner.
 - macOS is where it is made and used. Linux and Windows builds are made automatically and start, but
   have not met a scanner yet ([docs/linux-windows.md](docs/linux-windows.md)).
+- The **OpticFilm 8300i** (`07b3:181f`), from a checkout: it is scanned through
+  [pyopticfilm](https://github.com/jboneng/pyopticfilm), installed beside OptiScan, and its frames go to the editor
+  like a strip of the 135. Connect, push the holder to a frame, Scan frame, and so on to the end of the strip.
+  OptiScan's own driver is never sent to it. Tried against pyopticfilm's simulated 8300i only so far:
+  [docs/opticfilm-8300i.md](docs/opticfilm-8300i.md).
 
 If the holder ever gets stuck: switch the scanner off, wait 30 seconds, switch it on and press Eject.
 

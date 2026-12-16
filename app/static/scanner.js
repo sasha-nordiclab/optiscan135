@@ -107,17 +107,53 @@ fetch("/api/scans/folder").then((x) => x.json()).then((f) => {
 const STOPPABLE = ["load", "prepare", "scan", "calibrate"];
 // The button that started the work is its Stop while a pass runs (Preview, or the scan button of the frames).
 let starter = null;
-const stopper = () => (snap?.busy === "scan" ? starter || (snap.pass?.dpi === 300 || !plan ? "sc-preview" : "sc-frames-go") : null);
+const stopper = () => (snap?.busy === "scan" ? (snap.kind === "8300i" ? "sc8-go" : starter || (snap.pass?.dpi === 300 || !plan ? "sc-preview" : "sc-frames-go")) : null);
 const stopNow = (eject = false) => press("cancel", { eject });  // the pass stops and the holder comes home and stays inside; with `eject` it then comes out
 function paintButtons() {
   const stop = stopper(), pre = $("sc-preview"), go = $("sc-frames-go");
-  for (const [b, word] of [[pre, plan ? "Preview again" : "Preview"], [go, "Scan"]]) {
+  for (const [b, word] of [[pre, plan ? "Preview again" : "Preview"], [go, "Scan"], [$("sc8-go"), "Scan frame"]]) {
     const on = stop === b.id, text = on ? "Stop" : word;
     b.dataset.title ??= b.title;
     if (b.textContent !== text) b.textContent = text;
-    b.title = on ? "Stop the pass: the holder comes home and stays inside (a pass running backward to the home sensor stops where it is; the message then says how to get the holder out). Eject stops the scan and brings the holder out" : b.dataset.title;
+    b.title = !on ? b.dataset.title : b.id === "sc8-go" ? "Stop the scan of this frame: nothing is added to the strip, and the scanner brings its carriage home"
+      : "Stop the pass: the holder comes home and stays inside (a pass running backward to the home sensor stops where it is; the message then says how to get the holder out). Eject stops the scan and brings the holder out";
   }
 }
+// ---------- the OpticFilm 8300i (optiscan/of8300i.py, through pyopticfilm) ----------
+// Its holder is pushed from frame to frame by hand: Scan frame scans the frame it stands at and adds it to the strip of
+// this film, which the server opens anew in every window; New strip starts the next film in a folder of its own.
+const options8 = () => ({ dpi: +$("sc8-dpi").value, exposure: $("sc8-exposure").value, passes: +$("sc8-passes").value,
+  infrared: $("sc8-ir").checked, mirror: mirror() });
+$("sc8-go").onclick = (e) => {
+  if (e.detail > 1) return;
+  if (stopper() === "sc8-go") { stopNow(); return; }
+  starter = "sc8-go";
+  press("frame8300i", options8());
+};
+let seen8;  // frames of the 8300i the server had written when the page last looked: one more opens the strip anew
+function show8(s, opening) {
+  const is8 = s.kind === "8300i", strip = s.strip8300i;
+  $("app").classList.toggle("mode-8300i", is8);
+  $("sc8").hidden = !is8;
+  if (!is8) return;
+  for (const id of ["sc8-dpi", "sc8-exposure", "sc8-passes"]) $(id).disabled = !!s.busy;
+  const repeats = +$("sc8-passes").value > 1;  // pyopticfilm makes the infrared pass once only: not with repeats
+  if (repeats) $("sc8-ir").checked = false;
+  $("sc8-ir").disabled = !!s.busy || repeats;
+  $("sc8-go").disabled = !s.connected || (!!s.busy && stopper() !== "sc8-go");
+  const dpi = +$("sc8-dpi").value;
+  const text = !strip ? "Push the holder to a frame, then Scan frame: the first frame starts a strip of this film."
+    : strip.dpi !== dpi ? `${strip.frames} ${strip.frames === 1 ? "frame" : "frames"} at ${strip.dpi} dpi in ${strip.folder.split("/").pop()}; the next frame, at ${dpi} dpi, starts a new strip.`
+    : `${strip.frames} ${strip.frames === 1 ? "frame" : "frames"} in ${strip.folder.split("/").pop()}. Push the holder to the next frame and Scan frame; New strip for other film.`;
+  if ($("sc8-note").textContent !== text) $("sc8-note").textContent = text;
+  const added = strip?.added ?? 0;
+  if (seen8 === undefined) seen8 = added;
+  if (!s.busy && added > seen8) {
+    seen8 = added;
+    if (!opening && !s.error) post("/api/open", { name: strip.folder.split("/").pop() }).then(openInPlace).catch(() => location.reload());
+  }
+}
+for (const id of ["sc8-dpi", "sc8-passes"]) $(id).addEventListener("change", () => snap && show8(snap, false));
 const mirror = () => $("sc-side").value === "up";
 async function press(name, body) {
   const { data } = await post(`/api/scanner/${name}`, body);
@@ -152,15 +188,18 @@ const wanted = () => frameRows().map((r) => ({
 // One orange button, the next thing to do: Connect till the scanner is ready with a holder in, then Preview till the
 // frames are found, then Scan
 function nextStep() {
-  const ready = !!snap?.connected && snap?.holder === true;
-  const next = !ready ? "sc-connect" : !plan ? "sc-preview" : "sc-frames-go";
-  for (const id of ["sc-connect", "sc-preview", "sc-frames-go"]) $(id).classList.toggle("primary", id === next);
+  const is8 = snap?.kind === "8300i";  // the OpticFilm 8300i: its holder is pushed by hand, so connected is ready
+  const ready = !!snap?.connected && (is8 || snap?.holder === true);
+  const next = !ready ? "sc-connect" : is8 ? "sc8-go" : !plan ? "sc-preview" : "sc-frames-go";
+  for (const id of ["sc-connect", "sc-preview", "sc-frames-go", "sc8-go"]) $(id).classList.toggle("primary", id === next);
   const connect = $("sc-connect"), word = ready ? "Connected" : "Connect";
   connect.classList.toggle("ready", ready);
-  if (connect.textContent !== word) {
+  if (connect.textContent !== word || connect.dataset.kind !== String(snap?.kind)) {
     connect.textContent = word;
-    connect.title = ready ? "The scanner is ready with a holder in. Press to read the scanner again"
-      : "Connect: starts the scanner and waits for the holder to be pushed in";
+    connect.dataset.kind = String(snap?.kind);
+    connect.title = ready ? (is8 ? `The ${snap.model || "OpticFilm 8300i"} is ready, its lamp on. Press to read it again`
+      : "The scanner is ready with a holder in. Press to read the scanner again")
+      : "Connect: starts the scanner and waits for the holder to be pushed in (an OpticFilm 8300i: warms it up, the lamp on)";
   }
 }
 function framesNote() {
@@ -341,13 +380,15 @@ function apply(s) {
   if (before && s.loads !== before.loads) loadPlan();  // a holder loaded again: the frames of the open preview may be of other film
   const busy = s.busy;
   const status = $("sc-status");
-  const shown = JSON.stringify([s.connected, s.holder]);
+  const shown = JSON.stringify([s.connected, s.holder, s.kind]);
   const redraw = shown !== status.dataset.shown;  // every half second the same answer: leave the page alone
   status.dataset.shown = shown;
   if (redraw) status.replaceChildren();
-  // two answers, yes or no, then at most one short line: what is going on, or what went wrong
+  // two answers, yes or no, then at most one short line: what is going on, or what went wrong (the 8300i: its holder
+  // is pushed by hand and the scanner cannot tell whether it is in)
   const yn = (v) => (v === true ? ["Yes", "yes"] : v === false ? ["No", "no"] : ["?", ""]);
-  for (const [label, v] of [["Connected", !!s.connected], ["Holder in", s.connected ? s.holder : s.holder === false ? false : null]]) {
+  const answers = [["Connected", !!s.connected], ["Holder in", s.connected ? s.holder : s.holder === false ? false : null]];
+  for (const [label, v] of s.kind === "8300i" ? answers.slice(0, 1) : answers) {
     const row = document.createElement("div"), [text, cls] = yn(v);
     row.className = `yn ${cls}`;
     row.textContent = label;
@@ -404,6 +445,7 @@ function apply(s) {
     seenLast = s.last_scan;
     pullRows().then(() => post("/api/open", { name: s.last_scan.split("/").pop() })).then(openInPlace).catch(() => location.reload());
   }
+  show8(s, opening);
 }
 
 // The scan just made, into the page without loading it anew: the rows of the pass stay on the screen until the
@@ -518,7 +560,8 @@ function showActivity(s, before) {
   const bar = q(".act-bar");
   bar.classList.toggle("wait", !total);
   q(".act-bar i").style.width = total ? `${Math.min(100, (100 * got) / total)}%` : "";
-  set(q(".act-pct"), total ? `${Math.floor((100 * got) / total)} %, ${got} of ${total} lines` : "");
+  // the 8300i's scan says how far it is as a share (pyopticfilm's progress), not in lines
+  set(q(".act-pct"), total ? `${Math.floor((100 * got) / total)} %` + (p?.unit === "share" ? "" : `, ${got} of ${total} lines`) : "");
   const left = total && stage === "pass" ? estimate(p) : null;
   set(q(".act-eta"), left != null ? `about ${left >= 90 ? `${Math.round(left / 60)} min` : `${Math.max(1, Math.round(left / 5) * 5)} s`} left` : "");
   // the frame being scanned, and the cells of the job: one per frame, the running one with its passes

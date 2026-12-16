@@ -102,7 +102,9 @@ function findSource() {
   } else if (src) Object.assign(src, next);
   view.classList.toggle("none", !src);
   view.classList.toggle("live", !!src?.live);
-  empty.textContent = src ? "" : info?.name && !info.ready ? "Reading the scan…" : "No pass here yet. Connect the scanner and press Preview or Scan.";
+  empty.textContent = src ? "" : info?.name && !info.ready ? "Reading the scan…"
+    : document.getElementById("app").classList.contains("mode-8300i") ? "No frame here yet. Push the holder to a frame and press Scan frame."
+    : "No pass here yet. Connect the scanner and press Preview or Scan.";
   $("sv-follow").classList.toggle("on", follow);
   if (src) { document.documentElement.style.setProperty("--sv-pass", `${src.W} / ${src.H}`); describe(); }
   else { $("sv-name").textContent = ""; patch.hidden = true; loupe.hidden = true; }

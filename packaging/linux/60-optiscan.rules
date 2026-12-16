@@ -1,5 +1,7 @@
 # OptiScan 135: lets the person logged in at the computer use the
-# Plustek OpticFilm 135 (07b3:1422) and 135i (07b3:1436) without root.
+# Plustek OpticFilm 135 (07b3:1422) and 135i (07b3:1436) without root,
+# and the OpticFilm 8300i (07b3:181f), which is scanned through pyopticfilm.
 # Copy this file into /etc/udev/rules.d/ (install.sh does it for you).
 SUBSYSTEM=="usb", ATTRS{idVendor}=="07b3", ATTRS{idProduct}=="1422", MODE="0660", TAG+="uaccess"
 SUBSYSTEM=="usb", ATTRS{idVendor}=="07b3", ATTRS{idProduct}=="1436", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="07b3", ATTRS{idProduct}=="181f", MODE="0660", TAG+="uaccess"
