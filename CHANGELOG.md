@@ -9,7 +9,8 @@ Settings › General › About and in `optiscan --version`.
   when no OpticFilm 135 is there, and **Scan frame** scans the frame where the holder stands and adds it to the
   strip, with multi-exposure, repeated passes and infrared. The frames open in Cut, Edit, Dust and Export. From the
   command line: `optiscan 8300i status` and `optiscan 8300i scan`. Tried against pyopticfilm's simulated scanner
-  only: docs/opticfilm-8300i.md. For owners of one: a test of every function with a report, docs/opticfilm-8300i-test.md.
+  only: docs/opticfilm-8300i.md. For owners of one: a test of every function with a report, docs/opticfilm-8300i-test.md,
+  and a guided collection of data for a driver of our own, docs/opticfilm-8300i-data.md.
 - Connect tells the Plustek scanners apart by their USB ids before it opens one, and names a scanner it cannot scan
   with. `optiscan detect` lists them.
 

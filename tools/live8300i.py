@@ -200,9 +200,11 @@ class Editor:
 # ---- the run ----
 
 class Run:
+    prefix, what = "optiscan-8300i", "test"  # the report's file name and heading; tools/collect8300i.py has its own
+
     def __init__(self, args):
         self.args = args
-        self.name = time.strftime("optiscan-8300i-%Y%m%d-%H%M%S")
+        self.name = time.strftime(f"{self.prefix}-%Y%m%d-%H%M%S")
         self.out = args.out / self.name
         self.scans = self.out / "scans"
         self.scans.mkdir(parents=True)
@@ -536,7 +538,7 @@ class Run:
         doc = {"test": "OpticFilm 8300i", "simulated": self.args.simulate, "full": self.args.full, "date": time.strftime("%Y-%m-%d %H:%M"), "steps": self.steps}
         (self.out / "report.json").write_text(self.clean(json.dumps(doc, indent=1)) + "\n")
         count = {r: sum(s["result"] == r for s in self.steps) for r in (PASSED, FAILED, LOOK, SKIPPED)}
-        lines = [f"# OpticFilm 8300i: {'simulated' if self.args.simulate else 'live'} test, {doc['date']}", "",
+        lines = [f"# OpticFilm 8300i: {'simulated' if self.args.simulate else 'live'} {self.what}, {doc['date']}", "",
                  ", ".join(f"{n} {r}" for r, n in count.items() if n) + ".", "", "| Step | Result | Seconds | |", "|---|---|---|---|"]
         for s in self.steps:
             rest = "; ".join(f"{k} {json.dumps(v)}" for k, v in s.items() if k not in ("step", "result", "seconds", "note"))

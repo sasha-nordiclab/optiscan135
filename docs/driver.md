@@ -204,6 +204,7 @@ scanner off and on before trying again.
   data only so far)
 - `optiscan/detect.py`: which Plustek scanner is on USB and what drives it, from the ids alone (`optiscan detect`)
 - `tools/live8300i.py`: every function of the editor tried on a live 8300i by its owner ([opticfilm-8300i-test.md](opticfilm-8300i-test.md))
+- `tools/collect8300i.py`: every transfer of a guided run on an 8300i recorded, light and noise measured with the motor off, for a driver of our own ([opticfilm-8300i-data.md](opticfilm-8300i-data.md))
 - `optiscan/of8300i.py`: the OpticFilm 8300i, scanned through pyopticfilm (none of this driver is sent to it), its
   frames written as a strip the editor opens; `optiscan 8300i status|scan` ([opticfilm-8300i.md](opticfilm-8300i.md))
 - `optiscan/__main__.py`: the commands

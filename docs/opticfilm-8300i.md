@@ -116,6 +116,8 @@ GitHub (tried: commit bfa41a7, which still calls itself 1.3.12) work. This is ab
 - Tried against pyopticfilm's simulated 8300i SE and made-up frames. The author of the first version wrote that they ran
   it on their 8300i SE; there is no recorded run on a real one yet. The owner's test
   ([opticfilm-8300i-test.md](opticfilm-8300i-test.md)) makes one, with a report.
+- A driver of OptiScan's own for it would need recordings and measurements from a real one: an owner can collect them
+  with one command, [opticfilm-8300i-data.md](opticfilm-8300i-data.md).
 - Only the 8300i is handled. pyopticfilm also drives the 8200i SE and 8100 (V2), which work the same way and would
   need little more than their USB ids here, but nobody has tried them with OptiScan.
 - pyopticfilm is under the GPL-3.0-or-later and OptiScan under the MIT licence. pyopticfilm is installed next to
