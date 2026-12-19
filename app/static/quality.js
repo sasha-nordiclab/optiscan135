@@ -3,6 +3,7 @@
 // the frame shown. Reads /api/scan and /api/frame/<n>/sharpness|noise; hears the scanner snapshot that scanner.js passes on
 // ("optiscan:snapshot") only to know that a pass is under way. Nothing here talks to the scanner.
 const $ = (id) => document.getElementById(id);
+const COLOURS = ["red", "green", "blue"];  // the channels of a fill, in this order: a bar's colour is its place, never text of the scan
 const NAMES = { red: "Red", green: "Green", blue: "Blue" };
 const HEADROOM = 0.9;      // meter.HEADROOM: the thinnest place of the film should stay below this share
 const LOW = 0.5;           // the range to keep the fullest colour in starts at this share of the headroom
@@ -28,7 +29,7 @@ function hint(n, f) {
   const nz = frameNoise[n];
   const lines = f.channels.map((ch, i) => {
     const z = nz && nz[i];
-    return `${NAMES[ch.name]}: ${Math.round(100 * (ch.floor ?? 0))}–${Math.round(100 * ch.peak)} % of the scale, ${stops(ch.peak, ch.floor ?? 0)} stops`
+    return `${NAMES[COLOURS[i]]}: ${Math.round(100 * (ch.floor ?? 0))}–${Math.round(100 * ch.peak)} % of the scale, ${stops(ch.peak, ch.floor ?? 0)} stops`
       + (z ? `; signal to noise ${Math.round(z.snr)}, ${Math.round(z.dense_snr)} in the densest film; ${stops(ch.peak * 65535, z.dense_noise)} stops above the noise` : "");
   });
   const then = (f.passes?.length > 1 ? `\nScanned with OptiScan, passes at ${f.passes.join(", ")}: `
@@ -57,7 +58,7 @@ function show() {
     let html = `<span class="q-set-n">${window.optiscanLabel?.(n) ?? n}</span><div class="q-set-bars">`;
     f.channels.forEach((ch, i) => {
       const from = Math.min(100, 100 * (ch.floor ?? 0));
-      html += `<div class="q-bar mini ${ch.name}"><div class="q-zone" style="left:${100 * low}%;width:${100 * (top - low)}%"></div>`
+      html += `<div class="q-bar mini ${COLOURS[i]}"><div class="q-zone" style="left:${100 * low}%;width:${100 * (top - low)}%"></div>`
         + `<div class="q-fill" style="left:${from}%;width:${Math.max(0.5, Math.min(100, 100 * ch.peak) - from)}%"></div>`
         + `<div class="q-tick" style="left:${100 * top}%"></div></div>`;
     });

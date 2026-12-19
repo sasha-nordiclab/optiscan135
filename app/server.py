@@ -516,7 +516,9 @@ class Scan:
         """How full the converter was in frame n alone, at the exposure of its own first pass; with the exposures of all
         its passes (`passes`) when it was scanned by several (OptiScan), for the page to show each colour in its own."""
         exposure, sweep, own = passes.get(n, (self.used, [], None))
-        if isinstance(own, dict) and len(own.get("channels") or ()) == 3 and len(own.get("each") or ()) == 3:
+        # scan.json may be someone else's file: a stored fill is passed on only with the three channels the scanner writes
+        named = lambda chs: isinstance(chs, list) and [c.get("name") if isinstance(c, dict) else None for c in chs] == list(fill.CHANNELS)  # noqa: E731
+        if isinstance(own, dict) and named(own.get("channels")) and len(own.get("each") or ()) == 3:
             return {**own, "passes": sweep}  # each colour as measured in its own pass (scanner.own_fills)
         out = fill.measure_samples(fill.window_samples(data, self.windows[n - 1]), exposure, "film", scanner.EXPOSURES)
         if len(sweep) > 1:

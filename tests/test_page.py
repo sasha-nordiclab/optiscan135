@@ -225,6 +225,13 @@ class ScannerPanelTests(unittest.TestCase):
         self.assertEqual(siblings.index(q), siblings.index(self.scanner) + 1)
         self.assertEqual(siblings.index(need(self, "sc-frames")), siblings.index(q) + 1)
 
+    def test_the_quality_bars_take_no_markup_from_the_scan(self):
+        """The bars are written as HTML; the name of a channel comes from scan.json, which may be someone else's file.
+        The colour of a bar is its place (red, green, blue), never text of the scan."""
+        js = SCRIPTS["quality.js"]
+        self.assertFalse("${ch.name}" in js, "a channel's name from the scan is written into the HTML of the bars")
+        self.assertTrue('const COLOURS = ["red", "green", "blue"];' in js, "the colours of the bars, by place")
+
 
 class WordsTests(unittest.TestCase):
     def test_scan_tab_buttons_are_words(self):

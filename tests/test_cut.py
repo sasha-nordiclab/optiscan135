@@ -365,6 +365,25 @@ class Served(unittest.TestCase):
         code, d = self.j("/api/calibration/from-scan", {"path": str(self.folder)})
         self.assertEqual((code, d["source"]), (200, "my scan"))
 
+    def stored_fill(self, name: str, **more) -> dict:
+        """The fill of frame 1 as the page gets it, for a scan.json that stores one whose first channel is called `name`."""
+        channel = lambda n: {"name": n, "peak": 0.5, "typical": 0.3, "clipped": 0}  # noqa: E731
+        stored = {"channels": [channel(name), channel("green"), channel("blue")], "each": [1, 1, 1], **more}
+        (self.folder / "scan.json").write_text(json.dumps({"frames": [{"number": 1, "exposure": 1, "fill": stored}]}))
+        self.assertEqual(self.j("/api/open-folder", {"path": str(self.folder)})[0], 200)
+        return next(f["fill"] for f in self.ready()["frames"] if f["number"] == 1)
+
+    def test_a_stored_fill_with_other_channel_names_is_measured_again(self):
+        """scan.json may come from someone else: a fill whose channels are not red, green, blue is not passed to the page."""
+        got = self.stored_fill('red"><b>')
+        self.assertEqual([c["name"] for c in got["channels"]], ["red", "green", "blue"])
+        self.assertNotIn("each", got)  # measured from pass.raw, as for a folder that stores no fill
+
+    def test_a_stored_fill_of_the_scanner_is_kept(self):
+        """What scanner.own_fills stores (a word, a table and numbers beside the three channels) still reaches the page."""
+        got = self.stored_fill("red", basis="film", well=[[1, 1, 1], [1, 1, 1]])
+        self.assertEqual((got["each"], got["basis"], got["well"]), ([1, 1, 1], "film", [[1, 1, 1], [1, 1, 1]]))
+
 
 if __name__ == "__main__":
     unittest.main()
