@@ -2,6 +2,7 @@
 
     .venv/bin/python tools/collect8300i.py                  the scanner on USB, about half an hour
     .venv/bin/python tools/collect8300i.py --full           also 1800, 2400 and 7200 dpi, and 7200 with infrared
+    .venv/bin/python tools/collect8300i.py --only standing  part 5 alone: a few minutes, no film, the carriage stays home
     .venv/bin/python tools/collect8300i.py --capture FILE   a Wireshark recording of SilverFast, made ready to send
     .venv/bin/python tools/collect8300i.py --simulate --yes pyopticfilm's simulated scanner (pyopticfilm from GitHub)
 
@@ -12,8 +13,8 @@ What it does, each part recorded into files of its own:
     3. the buttons on the scanner: which interrupt byte each one sends
     4. scans of one frame: 1200 dpi three times (does the carriage return to the same place?), with infrared, with the long
        exposure; 3600 dpi, also with infrared and the long exposure together; 3600 dpi with no film at all
-    5. with the motor off, the carriage at home under the clear window: light and noise at five exposures and three gains,
-       the dark, the infrared
+    5. with the motor off, the carriage at home under the clear window, three steps: the lamp at five exposures and three
+       gains, the dark, the infrared; the chip set up anew before each
 
 Every command goes to the scanner through pyopticfilm, which is tried on this model. Nothing of OptiScan's own driver for the
 135 is sent, the carriage makes pyopticfilm's ordinary scans and no other move, and the exposures of part 5 lie between
@@ -414,13 +415,20 @@ class Collect(live.Run):
         Image.fromarray((np.clip(a / max(1.0, np.percentile(a, 99.5)), 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)).save(self.out / name, quality=88)
         return name
 
-    def standing(self) -> dict:
-        """The motor off, the carriage at home: pyopticfilm's calibration strip read at other exposures and gains."""
+    def standing(self, light: str) -> dict:
+        """The motor off, the carriage at home: pyopticfilm's calibration strip read at other exposures and gains, one light a
+        step ("lamp", "dark" or "infrared"), each added to standing.json.
+
+        Before each the chip is set up anew (pyopticfilm's reinit_before_stationary_strips, as SilverFast does before strips
+        that follow other work). Without it the first 8300i SE that ran this kit hung at the infrared's strips, after the lamp's
+        at up to 60000: status 0xc9 (motor enabled, its power off) until the scanner was switched off (issue 2, 2026-12-21).
+        The longest exposures come last in a step, so a hang there costs the least."""
         asic = self.scanner.asic
         model = asic.model
-        rows = []
+        table = self.out / "standing.json"
+        rows = json.loads(table.read_text()) if table.exists() else []
 
-        def strip(light: str, exposure: int, frontend) -> None:
+        def strip(exposure: int, frontend) -> None:
             if not asic.is_at_home():
                 raise ScannerError("the carriage is not at home: nothing more is read")
             asic.model = dataclasses.replace(model, exposure_lperiod=exposure)
@@ -430,30 +438,43 @@ class Collect(live.Run):
             data = asic.acquire_shading_strip(resolution=STRIP_DPI, pixels=STRIP_PIXELS, lines=STRIP_LINES, **STRIP_WINDOW)
             rows.append({"light": light, "exposure": exposure, "gains": list(frontend.gains), **strip_measures(data)})
 
-        asic.enter_scan_clock()
+        def at(frontend, share: float):
+            return dataclasses.replace(frontend, gains=tuple(int(g * share) for g in frontend.gains))
+
+        asic.image_pass_since_init = True  # whatever came before: the set-up anew is never skipped here
+        asic.reinit_before_stationary_strips()
         try:
-            film = asic.search_afe(method="transparency", resolution=STRIP_DPI)  # the lamp on, gain and offset found
-            time.sleep(LAMP_SETTLE)
-            for exposure in LADDER:
-                strip("lamp", exposure, film)
-            for share in (0, 0.5):
-                strip("lamp", LADDER[0], dataclasses.replace(film, gains=tuple(int(g * share) for g in film.gains)))
-            strip("lamp", LADDER[0], film)  # the first one again: how far the lamp has moved meanwhile
-            asic.lamp_off()
-            time.sleep(LAMP_SETTLE)
-            for exposure in (LADDER[0], LADDER[-1]):
-                strip("dark", exposure, film)
-            asic.model = model
-            infrared = asic.search_afe(method="infrared", resolution=STRIP_DPI)
-            time.sleep(LAMP_SETTLE)
-            for exposure in LADDER[::2]:
-                strip("infrared", exposure, infrared)
+            if light == "dark":
+                asic.lamp_off()
+                asic.set_scan_method("transparency")
+                frontend = asic.search_afe(method="transparency", resolution=STRIP_DPI)
+                asic.lamp_off()
+                time.sleep(LAMP_SETTLE)
+                for exposure in (LADDER[0], LADDER[-1]):
+                    strip(exposure, frontend)
+            else:
+                frontend = asic.search_afe(method="infrared" if light == "infrared" else "transparency", resolution=STRIP_DPI)
+                time.sleep(LAMP_SETTLE)
+                strip(LADDER[0], frontend)  # at the gains found, and half of them
+                strip(LADDER[0], at(frontend, 0.5))
+                # the ladder at gain 0: at the gains found everything above the shortest exposure is clipped
+                for exposure in LADDER[::2] if light == "infrared" else LADDER:
+                    strip(exposure, at(frontend, 0))
+                if light == "lamp":
+                    strip(LADDER[0], at(frontend, 0))  # the first one again: how far the lamp has moved meanwhile
         finally:
             asic.model = model
-            (self.out / "standing.json").write_text(json.dumps(rows, indent=1) + "\n")
+            table.write_text(json.dumps(rows, indent=1) + "\n")
         asic.lamp_off()
         asic.set_scan_method("transparency")
-        return {"strips": len(rows), "table": "standing.json"}
+        return {"strips": sum(r["light"] == light for r in rows), "table": "standing.json"}
+
+    def standing_parts(self) -> None:
+        print("    The rest is done with the motor off: about three minutes, nothing to do.")
+        for light, title in (("lamp", "the lamp"), ("dark", "the dark"), ("infrared", "the infrared")):
+            self.recorded(f"Motor off: {title} at other exposures and gains", f"standing-{light}", lambda light=light: self.standing(light))
+        if any(s["result"] == FAILED and s["step"].startswith("Motor off") for s in self.steps):
+            print("    The scanner stopped answering: switch it OFF, wait 30 seconds and switch it ON again before anything else.")
 
     def run(self) -> int:
         a = self.args
@@ -482,6 +503,13 @@ class Collect(live.Run):
         return code
 
     def parts(self, a) -> None:
+        if a.only == "standing":
+            self.wait("Quit SilverFast, VueScan and QuickScan Plus. Switch the scanner OFF, wait 30 seconds, switch it ON and wait until it is quiet.\n"
+                      "Take the holder out: only the light is read, the carriage does not move.")
+            if self.step("Before the start", self.preflight) and self.step("The scanner opened", self.opened):
+                self.recorded("Warm-up", "warm-up", self.warm)
+                self.standing_parts()
+            return
         self.wait("Quit SilverFast, VueScan and QuickScan Plus. Switch the scanner OFF, wait 30 seconds, switch it ON and wait until it is quiet.\n"
                   "Put a strip of colour negative film in the holder and push the holder in so that a frame is in place. A frame with fine\n"
                   "detail is best. Do not clean the film: dust is wanted for the infrared.\n"
@@ -512,8 +540,7 @@ class Collect(live.Run):
         if not self.stopped:
             self.wait("Take the holder with the film out of the scanner: the next scan is of the light alone.")
         self.recorded("3600 dpi, no film", "3600-no-film", lambda: self.scan_frame(film=False, dpi=3600))
-        print("    The rest is done with the motor off: about two minutes, nothing to do.")
-        self.recorded("Light, noise and dark with the motor off", "standing", self.standing)
+        self.standing_parts()
 
     def clean(self, text: str) -> str:
         """Without the home folder's name and without a serial string that is not a firmware's date."""
@@ -547,6 +574,7 @@ class Collect(live.Run):
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--full", action="store_true", help="also 1800, 2400 and 7200 dpi (about half an hour more, 20 GB free)")
+    parser.add_argument("--only", choices=["standing"], help="standing: only the part with the motor off (a few minutes, no film)")
     parser.add_argument("--capture", type=Path, nargs="+", metavar="FILE", help="pcapng recordings of SilverFast: keep the scanner's packets only and pack them; no scanner is needed")
     parser.add_argument("--simulate", action="store_true", help="pyopticfilm's simulated 8300i SE instead of a scanner")
     parser.add_argument("--yes", action="store_true", help="ask nothing (only with --simulate)")

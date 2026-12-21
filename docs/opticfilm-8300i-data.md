@@ -75,7 +75,8 @@ It tells you what to do and waits for Return:
 3. After the first scan: did it sound normal?
 4. Wait through the scans (about 20 minutes, nothing to do).
 5. Take the holder out when you are asked: the last scan is of the light alone.
-6. Wait two more minutes; the motor is off.
+6. Wait three more minutes; the motor is off. If a step there fails, switch the scanner off for 30 seconds and on
+   again before anything else: the chip may have stopped answering.
 
 Ctrl-C stops it: a running scan is cancelled, the carriage goes home, and what was collected so far is packed.
 
@@ -83,6 +84,12 @@ With more time and 20 GB free, `--full` adds 1800, 2400 and 7200 dpi and an infr
 
 ```bash
 .venv/bin/python tools/collect8300i.py --full
+```
+
+The part with the motor off alone, a few minutes, no film (after it failed in a full run):
+
+```bash
+.venv/bin/python tools/collect8300i.py --only standing
 ```
 
 ## Send it
@@ -135,7 +142,7 @@ For whoever works on the driver.
 | `report.md`, `report.json` | Every step: result, levels, noise, how far the repeated frame moved, the recording it belongs to |
 | `registers-cold.json` | The chip's registers after power-on, before anything was written |
 | `NN-name.log`, `NN-name.log.bulk` | Every USB transfer of a step in the format of [tools/usbtrace](../tools/usbtrace/README.md); the sensor's data, untouched, in `.bulk` |
-| `standing.json` | Motor off: level, noise from line to line and share at full scale for each light, exposure and gain; 64 lines each, in the `standing` recording |
+| `standing.json` | Motor off: level, noise from line to line and share at full scale for each light, exposure and gain; 64 lines each, in the `standing-lamp`, `standing-dark` and `standing-infrared` recordings |
 | `pyopticfilm.log`, `calibration.json` | What pyopticfilm said and what it calibrated |
 
 ```bash

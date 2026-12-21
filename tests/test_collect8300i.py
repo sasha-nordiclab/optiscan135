@@ -150,7 +150,7 @@ class Simulated(unittest.TestCase):
         self.folder = Path(folder.name)
 
     def collector(self):
-        c = collect.Collect(argparse.Namespace(out=self.folder, simulate=True, yes=True, full=False, no_pictures=True))
+        c = collect.Collect(argparse.Namespace(out=self.folder, simulate=True, yes=True, full=False, no_pictures=True, only=None))
         self.addCleanup(c.close)
         return c
 
@@ -163,16 +163,40 @@ class Simulated(unittest.TestCase):
         c.open_scanner()
         self.assertTrue(self.quietly(c.recorded, "cold", "cold", c.cold), c.steps)
         self.assertTrue(self.quietly(c.recorded, "warm", "warm", c.warm), c.steps)
-        self.assertTrue(self.quietly(c.recorded, "standing", "standing", c.standing), c.steps)
+        self.quietly(c.standing_parts)
+        self.assertEqual([s["result"] for s in c.steps[2:]], ["passed"] * 3, c.steps)
         sent = [f for _, kind, f in tracelog.parse(c.out / "01-cold.log") if kind != "NOTE" and f["dir"] == "OUT"]
         self.assertEqual(sent, [])
-        starts = registers_at_starts(c.out / "03-standing.log")
+        starts = [s for n, light in ((3, "lamp"), (4, "dark"), (5, "infrared"))
+                  for s in registers_at_starts(c.out / f"{n:02d}-standing-{light}.log")]
         self.assertEqual({s[0x02] for s in starts}, {0})  # no motor power, no way home, no fast feed
         exposures = {s[0x7D] << 16 | s[0x7E] << 8 | s[0x7F] for s in starts}
         self.assertEqual(exposures, set(collect.LADDER))
         rows = json.loads((c.out / "standing.json").read_text())
-        self.assertEqual({r["light"] for r in rows}, {"lamp", "dark", "infrared"})
+        self.assertEqual([r["light"] for r in rows], ["lamp"] * 8 + ["dark"] * 2 + ["infrared"] * 5)
+        self.assertEqual([r["exposure"] for r in rows if r["light"] == "lamp" and not any(r["gains"])][:-1], list(collect.LADDER))
         self.assertEqual(c.scanner.asic.model.exposure_lperiod, 15000)  # put back
+
+    def test_the_chip_is_set_up_anew_before_each_light(self):
+        """The 8300i SE of issue 2 hung (status 0xc9) at strips that followed others with no set-up between."""
+        c = self.collector()
+        c.open_scanner()
+        asic, called = c.scanner.asic, []
+        real = asic.reinit_before_stationary_strips
+        asic.reinit_before_stationary_strips = lambda: (called.append(asic.image_pass_since_init), real())
+        self.quietly(c.recorded, "warm", "warm", c.warm)
+        self.quietly(c.standing_parts)
+        self.assertEqual(called.count(True), 3)  # pyopticfilm asks again inside its strips: done already then
+
+    def test_only_the_part_with_the_motor_off(self):
+        c = collect.Collect(argparse.Namespace(out=self.folder, simulate=True, yes=True, full=False, no_pictures=True, only="standing"))
+        self.addCleanup(c.close)
+        c.wait = lambda *_: None
+        self.quietly(c.parts, c.args)
+        self.assertEqual([s["step"] for s in c.steps][-3:], ["Motor off: the lamp at other exposures and gains",
+                                                            "Motor off: the dark at other exposures and gains",
+                                                            "Motor off: the infrared at other exposures and gains"])
+        self.assertFalse(any("dpi" in s["step"] for s in c.steps))
 
     def test_an_error_of_the_scanner_ends_all_motion(self):
         c = self.collector()
