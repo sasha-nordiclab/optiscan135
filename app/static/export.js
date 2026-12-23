@@ -3,6 +3,7 @@
 // in the dialog of macOS (the file names there begin with the name of the scan). Export writes every ticked target
 // in one request: the server develops a frame once for all the formats it can. The targets are kept with the other
 // choices of the page (prefs.js, key "export"); the frames ticked are kept for the scan open now. The Export button of the Edit window writes the targets for its frame.
+import { lastPart } from "./paths.js";
 import { pref, setPref } from "./prefs.js";
 
 const $ = (id) => document.getElementById(id);
@@ -41,7 +42,6 @@ const isTiff = (t) => EXT[t.format] === "tif";
 const options = (t) => ({ format: t.format, ...(t.format === "instagram" ? { border: t.colour, fit: t.fit, margin: t.margin, margin_colour: t.colour } : {}),
   ...(isTiff(t) && t.optisave ? { optisave: true } : {}) });
 const keep = (list) => setPref("export", { targets: list });
-const lastPart = (path) => path.split("/").filter(Boolean).pop() || path;
 
 // Two ticked targets that would write the same files: the same format twice into one folder, or two formats of one
 // kind (the two TIFFs, JPEG and Instagram) into one chosen folder; next to the scan every format has a folder of its own.

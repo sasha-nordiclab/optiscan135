@@ -5,6 +5,7 @@
 // what was painted and how many rows show (`shown`).
 // Which scanner answers decides what is shown: a 135's controls are the page's own; a 135i tells what it can be asked for
 // (snapshot "limits"), a scanner whose holder is pushed by hand (an 8200i, an 8300i) what a frame can have ("offers").
+import { lastPart } from "./paths.js";
 import { pref, setPref } from "./prefs.js";
 
 const $ = (id) => document.getElementById(id);
@@ -43,7 +44,7 @@ $("sc-new-strip").onclick = newStrip;
 // ---------- where the files of the pass go: the folder of the job running, or of the last one ----------
 function showWhere(s) {
   const box = $("sc-where"), writing = !!s.busy && !!s.pass;
-  const text = s.folder ? `${writing ? "Writing into" : "Last pass in"} ${s.folder.split("/").filter(Boolean).pop()}` : "";
+  const text = s.folder ? `${writing ? "Writing into" : "Last pass in"} ${lastPart(s.folder)}` : "";
   box.classList.toggle("empty", !text);  // its place stays: the frames below do not move
   if (box.firstElementChild.textContent !== text) {
     box.firstElementChild.textContent = text;
@@ -590,7 +591,7 @@ function apply(s) {
     seenLast = s.last_scan;
     seenFrames = s.last_frames;
     if (s.by_hand) inPlace = true;  // the picture of the frame stays till its scan is there, also while an infrared pass goes on
-    pullRows().then(() => openOnServer({ name: s.last_scan.split("/").pop() })).then(() => openInPlace(s.by_hand && s.last_frames || 1)).catch(() => location.reload());
+    pullRows().then(() => openOnServer({ name: lastPart(s.last_scan) })).then(() => openInPlace(s.by_hand && s.last_frames || 1)).catch(() => location.reload());
   }
 }
 

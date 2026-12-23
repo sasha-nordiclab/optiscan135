@@ -131,6 +131,21 @@ console.log(JSON.stringify(bad));"""
         self.assertEqual(json.loads(out.stdout or "null"), [], out.stderr)
 
 
+class PathTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_the_name_at_the_end_of_a_path(self):
+        """The server writes a path as its system does. On Windows the scan just made was asked for by its whole path,
+        which is no name of a scan: the page loaded itself again and stood empty."""
+        paths = {"/Users/a/Scans/20261222-044407": "20261222-044407", "~/Scans/": "Scans", "20261222-044407": "20261222-044407",
+                 "C:\\Users\\a\\Scans\\20261222-044407": "20261222-044407", "C:\\Scans\\": "Scans", "/": "/"}
+        run = SCRIPTS["paths.js"].replace("export const", "const") + "console.log(JSON.stringify(JSON.parse(process.argv[1]).map(lastPart)));"
+        out = subprocess.run(["node", "-e", run, json.dumps(list(paths))], capture_output=True, text=True, timeout=60)
+        self.assertEqual(json.loads(out.stdout or "null"), list(paths.values()), out.stderr)
+
+    def test_the_scan_just_made_is_opened_by_its_name(self):
+        self.assertIn("openOnServer({ name: lastPart(s.last_scan) })", SCRIPTS["scanner.js"])
+
+
 class TopBarTests(unittest.TestCase):
     def test_title(self):
         """The window title starts with the product's name."""
