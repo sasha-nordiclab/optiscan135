@@ -90,6 +90,14 @@ class Rounds(unittest.TestCase):
         station._submit("home", station._strip_home)
         self.said(wait(station), "Holder home.")
 
+    def stage(self, station):
+        """The driver's word on the scanner, asked in the worker thread: that one looks at the buttons between jobs, and
+        the driver refuses a call from another thread meanwhile (Busy)."""
+        told = []
+        station._submit("stage", lambda: told.append(station._driver.stage()["stage"]))
+        self.assertIsNone(wait(station)["error"])
+        return told[0]
+
     def frames(self, station, *numbers, exposure=1, name=None):
         name = name or Path(station.snapshot()["last_scan"]).name
         station.scan_frames({"name": name, "exposures": [exposure * (n in numbers) for n in range(1, 7)], "mirror": False})
@@ -124,7 +132,7 @@ class Round(Rounds):
         self.assertEqual(([f["number"] for f in done["frames"]], done["of"]), ([5, 6], first))
 
         self.frames_stopped(io, station, 1)
-        self.assertEqual(station._driver.stage()["stage"], "after_pass")
+        self.assertEqual(self.stage(station), "after_pass")
         s = self.frames(station, 1, name=first)          # from the home sensor
         self.assertIsNone(s["error"])
         self.assertEqual(io.calibrations, 3)

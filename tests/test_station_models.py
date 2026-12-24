@@ -245,7 +245,9 @@ class FramesByHand(Models):
         station.eject()
         self.assertIn("pull it out", wait(station)["error"]["text"])
         station.release(1)
-        self.assertEqual(station._driver.stage()["stage"], "ready")
+        told = []  # asked in the worker thread, which looks at the buttons between jobs: from here it could be Busy
+        station._submit("stage", lambda: told.append(station._driver.stage()["stage"]))
+        self.assertEqual((wait(station)["error"], told), (None, ["ready"]))
 
     @on_both
     def test_the_first_pass_that_fails_leaves_nothing(self, station, key):
