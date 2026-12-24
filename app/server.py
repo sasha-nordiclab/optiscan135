@@ -2,7 +2,7 @@
 
     python3 app/server.py [<scan dir>] [--mirror] [--port 8135] [--simulate PASS_RAW]
 
-Serves 127.0.0.1 only. Scans live in scanner.SCANS (~/Documents/OptiScan, or OPTISCAN_SCANS, or --scans). Needs numpy and Pillow (the system python3 has them).
+Serves 127.0.0.1 only. Scans live in scanner.SCANS (the application: ~/OptiScan, or OPTISCAN_SCANS, or --scans). Needs numpy and Pillow (the system python3 has them).
 Serves the scan open (app/openscan.py): its frames as balanced densities for the
 WebGL page in app/static, and full-size frames written on request (POST
 /api/export; GET says how far a running one is; app/exports.py), with the dust
@@ -84,6 +84,21 @@ def qfloat(query: dict, key: str, default: float | None) -> float:
 SETTINGS_FILE: Path | None = None  # where the scans folder the person chose is kept (the Mac app sets it); None: not kept
 DEFAULT_SCANS: Path | None = None  # the scans folder when none was chosen (the Mac app's), for "Default"
 PREFS_LIMIT = 65536
+
+
+def carry_choices(old: Path, new: Path) -> list:
+    """The page's choices and the scanner's calibration copied from one scans folder to another that has none of its own.
+    Returns the names that could not be copied."""
+    missed = []
+    for name in (scanner.PREFS_FILE, scanner.CALIBRATION_FILE):
+        if (old / name).is_file() and not (new / name).exists():
+            tmp = new / (name + ".tmp")
+            try:
+                shutil.copy2(old / name, tmp)
+                tmp.replace(new / name)
+            except OSError:
+                missed.append(name)
+    return missed
 
 
 LOOKS = ("mac", "contrast")  # app/static/look.css
@@ -226,7 +241,10 @@ class Handler(BaseHTTPRequestHandler):
         return self.json(infrared_offer(station.snapshot().get("model") if station else None, self.scan))
 
     def where_scans(self, query: dict):
-        return self.json({"path": folder_text(scanner.SCANS), "full": str(scanner.SCANS), "reveal": True, "manager": desktop.FILE_MANAGER,
+        before = jsonfile.read(SETTINGS_FILE).get("scans_before") if SETTINGS_FILE and DEFAULT_SCANS else None
+        moved = isinstance(before, str) and before and scanner.SCANS.resolve() == DEFAULT_SCANS.resolve()
+        return self.json({"path": folder_text(scanner.SCANS), "full": str(scanner.SCANS), "reveal": True,
+                          "before": folder_text(Path(before)) if moved else None, "manager": desktop.FILE_MANAGER,
                           "problem": scan_list(scanner.SCANS)[1], "cloud": desktop.cloud_of(scanner.SCANS),
                           "default": folder_text(DEFAULT_SCANS) if DEFAULT_SCANS else None, "kept": SETTINGS_FILE is not None})
 
@@ -638,15 +656,7 @@ class Handler(BaseHTTPRequestHandler):
         folder = folder.resolve()
         if station is not None and not station.set_scans(folder):  # a job began while the dialog was open
             return self.json(busy, 409)
-        missed = []
-        for name in (scanner.PREFS_FILE, scanner.CALIBRATION_FILE):  # the page's choices and the calibration go along
-            if (scanner.SCANS / name).is_file() and not (folder / name).exists():
-                tmp = folder / (name + ".tmp")
-                try:
-                    shutil.copy2(scanner.SCANS / name, tmp)
-                    tmp.replace(folder / name)
-                except OSError:
-                    missed.append(name)
+        missed = carry_choices(scanner.SCANS, folder)
         scanner.SCANS = folder
         kept = False
         if SETTINGS_FILE is not None:

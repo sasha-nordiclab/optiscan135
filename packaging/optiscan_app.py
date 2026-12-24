@@ -3,7 +3,7 @@ own (pywebview) that shows it. On macOS (built by packaging/macos/build.sh), Lin
 the builds of .github/workflows/release.yml), all with PyInstaller. Nothing is sent to the scanner until Connect is
 pressed in the window.
 
-Scans are kept in ~/Documents/OptiScan, or in the folder chosen in the settings (kept in settings.json of
+Scans are kept in ~/OptiScan, or in the folder chosen in the settings (kept in settings.json of
 desktop.settings_dir()); OPTISCAN_SCANS names another folder over both. The Settings menu opens the editor's settings
 (the look and the scans folder are chosen there, in General); the Edit menu shows the scans folder in the Finder; the
 Help menu looks for updates, reports a problem and shows the licences.
@@ -35,6 +35,7 @@ from webview.menu import Menu, MenuAction, MenuSeparator  # noqa: E402
 
 import scanner  # noqa: E402  (app/scanner.py)
 import desktop  # noqa: E402  (app/desktop.py)
+import jsonfile  # noqa: E402  (app/jsonfile.py)
 import server  # noqa: E402  (app/server.py)
 import support  # noqa: E402  (app/support.py)
 from optiscan import usbio  # noqa: E402
@@ -42,17 +43,35 @@ from optiscan import usbio  # noqa: E402
 NAME = "OptiScan 135"
 
 
-DEFAULT_SCANS = Path.home() / "Documents" / "OptiScan"
+DEFAULT_SCANS = Path.home() / "OptiScan"  # in the home folder itself: iCloud Drive and OneDrive keep Documents, Desktop, Pictures
+FORMER_SCANS = Path.home() / "Documents" / "OptiScan"  # the default up to 0.2.1
 SETTINGS = desktop.settings_dir() / "settings.json"
 
 
-def scans_folder() -> Path:
-    """OPTISCAN_SCANS, else the folder chosen in the settings (if it can be made), else ~/Documents/OptiScan."""
-    chosen = None
+def leave_documents() -> None:
+    """Once, at the first start with the new default: whoever kept the scans in the former default folder gets the new one,
+    with the page's choices and the scanner's calibration. The scans stay where they are; the page says where that is
+    ("scans_before" of the settings). A folder of the person's own stays chosen, and so does the former one when it is
+    chosen again later."""
+    doc = jsonfile.read(SETTINGS)
+    if "scans_before" in doc or doc.get("scans") not in (None, str(FORMER_SCANS), str(FORMER_SCANS.resolve())):
+        return
     try:
-        chosen = json.loads(SETTINGS.read_text()).get("scans")
-    except (OSError, ValueError, AttributeError):
-        pass
+        before = FORMER_SCANS.is_dir()
+        if before:
+            DEFAULT_SCANS.mkdir(parents=True, exist_ok=True)
+            server.carry_choices(FORMER_SCANS, DEFAULT_SCANS)
+        SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+        jsonfile.change(SETTINGS, "scans", scans_before=str(FORMER_SCANS) if before else "")
+    except OSError as e:  # the folder in use stays in use; the next start tries again
+        print(f"the scans folder stays {FORMER_SCANS}: {e}", file=sys.stderr, flush=True)
+
+
+def scans_folder() -> Path:
+    """OPTISCAN_SCANS, else the folder chosen in the settings (if it can be made), else ~/OptiScan."""
+    if not os.environ.get("OPTISCAN_SCANS"):
+        leave_documents()
+    chosen = jsonfile.read(SETTINGS).get("scans")
     for folder in (os.environ.get("OPTISCAN_SCANS"), chosen, DEFAULT_SCANS):
         if not folder or not isinstance(folder, (str, Path)) or not Path(folder).expanduser().is_absolute():
             continue

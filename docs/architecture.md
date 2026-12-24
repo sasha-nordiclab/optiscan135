@@ -186,7 +186,7 @@ Every step to these models goes through `models.step_allowed`: `models.PROVEN` o
 
 ## What lies in the scans folder
 
-The scans folder is `~/Documents/OptiScan`, or the one chosen in the settings, or `OPTISCAN_SCANS`, or `--scans`.
+The scans folder is `~/OptiScan` (up to 0.2.1 `~/Documents/OptiScan`; `leave_documents` of `packaging/optiscan_app.py`), or the one chosen in the settings, or `OPTISCAN_SCANS`, or `--scans`.
 
 | File | Written by | What it is |
 |---|---|---|

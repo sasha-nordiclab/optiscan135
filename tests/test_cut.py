@@ -443,6 +443,9 @@ class Served(unittest.TestCase):
         self.j("/api/scans/folder", {"path": str(self.scans)})  # back: its own choices stay as they were
         self.assertEqual(json.loads((self.scans / scanner.PREFS_FILE).read_text()), {"step": 5})
         self.assertEqual(self.j("/api/scans/folder", {"default": True})[1]["full"], str(default.resolve()))
+        self.assertIsNone(self.j("/api/scans/folder")[1]["before"])
+        settings.write_text(json.dumps({"scans_before": str(self.scans)}))  # moved by the application out of the former default
+        self.assertEqual(self.j("/api/scans/folder")[1]["before"], str(self.scans))
         self.assertEqual(self.j("/api/scans/folder", {"path": "relative"})[0], 400)
         with mock.patch.object(server.desktop, "choose_folder", return_value=None):
             self.assertEqual(self.j("/api/scans/folder", {}), (200, {"cancelled": True}))

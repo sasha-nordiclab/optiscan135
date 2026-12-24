@@ -314,7 +314,7 @@ class WordsTests(unittest.TestCase):
 
     def test_settings_general_has_the_scans_folder(self):
         """General shows the scans folder with Choose, Default and Show, as the Mac app's menu item did before it was removed."""
-        for i in ("set-folder", "set-folder-choose", "set-folder-default", "set-folder-show"):
+        for i in ("set-folder", "set-folder-before", "set-folder-choose", "set-folder-default", "set-folder-show"):
             self.assertTrue(need(self, i).inside(need(self, "set-general")), i)
         js = (STATIC / "settings.js").read_text()
         self.assertIn("chooseScans({})", js)
@@ -517,7 +517,8 @@ class EditAndExportControlsTests(unittest.TestCase):
         stops = re.findall(r"await [^;]+;\s*(if \(turn != opening\) return;)?", body)
         self.assertEqual(len(stops), 2)
         self.assertTrue(all(stops), body)
-        self.assertLess(body.index("if (turn != opening) return;\n  finding = false; marks = kept.marks"), body.index("picture = img"))
+        self.assertLess(body.index("if (turn != opening) return;\n  if (kept.error)"), body.index("finding = false; marks = kept.marks"))
+        self.assertLess(body.index("finding = false; marks = kept.marks"), body.index("picture = img"))
         self.assertIn(".then(i => { if (turn == opening)", body)
         self.assertIn("finding ? 'Finding dust in infrared…'", page)
         self.assertIn("finding = !!info.infrared", body)
@@ -527,9 +528,12 @@ class EditAndExportControlsTests(unittest.TestCase):
             self.assertTrue(tail.startswith(" if (frame != n) return;"))
             waits = re.findall(r"await [^;]+;\s*(if \(turn != opening\) return;)?", tail)
             self.assertTrue(waits and all(waits), tail)
-        save = re.search(r"async function save\(\) \{(.*?)\}\n", page, re.S).group(1)
-        self.assertIn("m = marks.length, k = checked.length", save.split("await")[0])
-        self.assertIn("info.marked[n] = m; info.checked[n] = k", save.split("await")[1])
+        # a saving counts the marks of the frame it was made in, at that moment; the answer may come when another is open
+        save = re.search(r"function save\(more\) \{(.*?)\}\n", page, re.S).group(1)
+        self.assertIn("waiting.set(frame, {", save)
+        self.assertIn("m: marks.length, k: checked.length", save)
+        send = re.search(r"async function send\(\) \{(.*?)\n  sending = null;", page, re.S).group(1)
+        self.assertIn("info.marked[n] = w.m; info.checked[n] = w.k", send.split("await")[1])
         self.assertIn("kept.infrared_bw", page)
 
     def test_the_cut_panel_says_what_is_there_and_what_the_mouse_does(self):

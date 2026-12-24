@@ -89,6 +89,64 @@ class OpenedAgain(bed.Bed):
         self.assertIn("repaired", self.kept_file()["frames"]["1"])
 
 
+class WhatWasRepaired(bed.Bed):
+    """The page counted the marks of a repair and took the first so many for the repaired ones: a mark rubbed out and another
+    made left the count as it was, and the new mark was called repaired (review of 2026-12-24)."""
+
+    def test_the_record_of_a_repair_names_its_marks_and_the_page_is_told_when_they_are_others(self):
+        marks = self.marks
+        marks.put(1, {"marks": [bed.MARK]})
+        marks.repair(1)
+        s = marks.settings(1)
+        self.assertEqual(self.kept_file()["frames"]["1"]["repaired"]["of"], marks.patch_key(1, s)[1])
+        self.assertIs(marks.kept(1)["repaired"]["current"], True)
+        marks.put(1, {"marks": [{**bed.MARK, "points": [[p[0] + 40, p[1]] for p in bed.MARK["points"]]}]})  # one rubbed out, one made: as many as before
+        self.assertIs(marks.kept(1)["repaired"]["current"], False)
+        marks.put(1, {"marks": [bed.MARK]})
+        self.assertIs(marks.kept(1)["repaired"]["current"], True)
+
+    def test_an_infrared_mark_is_another_mark_to_the_repair(self):
+        marks = self.marks
+        marks.put(1, {"marks": [bed.MARK]})
+        s = marks.settings(1)
+        plain = marks.patch_key(1, s)[1]
+        marks.put(1, {"marks": [{**bed.MARK, "ir": True}]})
+        self.assertNotEqual(marks.patch_key(1, s)[1], plain)
+        self.assertEqual(marks.patch_key(1, s)[0][0].get("ir"), True)
+
+    def test_a_kept_patch_does_not_wait_for_the_repair_of_another_frame(self):
+        marks = self.marks
+        marks.put(1, {"marks": [bed.MARK]})
+        marks.repair(1)
+        s = marks.settings(1)
+        self.assertTrue(marks.mending.acquire(timeout=1))  # as while another frame is repaired
+        try:
+            waited = []
+            p = marks.patch(1, s, lambda: self.fail("developed again"), waiting=lambda: waited.append(1))
+        finally:
+            marks.mending.release()
+        self.assertFalse(p["made"])
+        self.assertEqual(waited, [])
+
+    def test_a_mark_that_is_no_place_in_a_frame_is_refused(self):
+        marks = self.marks
+        for bad in ({**bed.MARK, "r": float("nan")}, {**bed.MARK, "points": [[float("inf"), 3]]}):
+            with self.assertRaises(ValueError):
+                marks.put(1, {"marks": [bad]})
+        marks.put(1, {"marks": [{**bed.MARK, "r": -3}, {**bed.MARK, "r": 5000}]})
+        self.assertEqual([m["r"] for m in self.kept_file()["frames"]["1"]["marks"]], [0.5, 200.0])
+
+    def test_marks_kept_from_redo_count_as_the_search_of_this_cut(self):
+        """Redo while Infrared capture was off (or on black and white film) left no note of the search: with the capture on
+        again the next opening put every infrared mark back, the ones a person had rubbed out too."""
+        marks = self.marks
+        marks.put(1, {"marks": [{**bed.MARK, "ir": True}], "redone": True})
+        self.assertTrue(marks.infrared_done(1))
+        self.assertEqual(self.kept_file()["frames"]["1"]["infrared"]["places"], 1)
+        marks.put(2, {"marks": [{**bed.MARK, "ir": True}]})
+        self.assertFalse(marks.infrared_done(2))
+
+
 class CutMeanwhile(bed.Bed):
     def cut(self):
         a = self.scan.windows[0]
@@ -157,16 +215,27 @@ class Page(unittest.TestCase):
 
     def test_the_dust_page_looks_at_the_answer_of_a_save(self):
         page = (STATIC / "dust.html").read_text()
-        save = page[page.index("async function save()"):page.index("function undo()")]
+        save = page[page.index("function save(more)"):page.index("function undo()")]
         self.assertIn(".catch(() => null)", save)  # no answer at all
         self.assertIn("ok = !!r && r.ok", save)
-        self.assertIn("if (ok) { info.marked[n] = m; info.checked[n] = k; cards(); }", save)  # the card does not count marks that were not kept
+        self.assertIn("if (ok) { info.marked[n] = w.m; info.checked[n] = w.k; cards(); }", save)  # the card does not count marks that were not kept
         self.assertIn("NOT saved", save)
         self.assertIn("note = unsaved", save)  # said where the page says the rest
         self.assertIn("(note ? note + '   ' : '')", page)
         self.assertIn("function change(m, k, v)", page)
-        change = page[page.index("function change(m, k, v)"):page.index("async function save()")]
+        change = page[page.index("function change(m, k, v)"):page.index("function save(more)")]
         self.assertIn("save();", change)  # the next change sends all the marks of the frame again
+
+    def test_the_dust_page_sends_one_save_at_a_time_and_repair_waits_for_it(self):
+        """Two savings on their way together could reach the editor in the other order and leave it with the older marks
+        (review of 2026-12-24): one PUT at a time, of a frame only its last change, and Repair asks after the last one."""
+        page = (STATIC / "dust.html").read_text()
+        save = page[page.index("function save(more)"):page.index("function undo()")]
+        self.assertIn("waiting.set(frame,", save)
+        self.assertIn("return sending ??= send();", save)
+        self.assertIn("while (waiting.size)", save)
+        repair = page[page.index("async function repair()"):page.index("async function follow(")]
+        self.assertLess(repair.index("await sending;"), repair.index("fetch(API + 'repair/' + n"))
 
     def test_dust_opens_on_the_frame_of_the_scan_not_on_its_number_on_the_film(self):
         tabs = (STATIC / "tabs.js").read_text()

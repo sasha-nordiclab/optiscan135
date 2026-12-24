@@ -36,11 +36,32 @@ From what owners of an OpticFilm 8200i and a 135i sent. Nothing of this has run 
   the disk that the program was reading. While the scanner works such files are read in another way now, and one that is gone
   costs a piece of the live picture and not the scan. Settings › General and the top bar say when the scans folder is kept by
   iCloud Drive or another cloud service. Reported by sipkewoudstra.
+- **New scans are kept in `OptiScan` in your home folder**, no longer in `Documents/OptiScan`: iCloud Drive and OneDrive may
+  keep Documents. The scans made so far stay where they are; open them with Folder… in Scan › Scans, or choose the former
+  folder again in Settings › General. Your settings and the calibration go along. A folder you chose yourself stays.
 - Frames added to a scan or a preview: a full disk or a crash in the middle left a scan that looked whole and was not.
 - A program killed in a run of frames leaves beside the passes already read what they are developed with. The app does
   not put them together by itself yet.
 - JPEG files name their resolution, the scanner and this program.
 - The Instagram export of a very grainy frame failed, and the rest of the export with it.
+- **Dust: an infrared mark beside a dark part of the picture repainted that part and left the speck.** A mark from the
+  infrared picture now takes only what is lighter than the film around it (darker on a slide), and where nothing stands
+  out under it the picture stays as it is: before, the whole brush was replaced. In an owner's 1800 dpi frame 40 % fewer
+  pixels are replaced. Marks made by hand are repaired as before. Every kept repair is made again once.
+- **Dust: a speck on even film is filled without the model**: a smooth surface through the film around it, with grain made
+  up as this film's. Only the places with picture under them go to the model. A 3600 dpi test frame with 754 marks is
+  repaired in 4.5 minutes where it took 8.5; an owner's 1800 dpi frame gains less (63 pieces for the model in place of 85),
+  its dust lies on picture more often. On 1519 test places with the truth known such a fill lay as near to the truth as the
+  model's, or nearer.
+- **Dust: a second Repair after a few marks were changed asks the model only for the pieces around them**, not for most
+  of the frame again, and what the model gave is kept every ten pieces, so a repair cut short goes on from there.
+- **Dust: the page knows which marks a repair was made of.** It counted them, so a mark rubbed out and another made
+  were taken for repaired. Changes are saved one after another, and Repair waits for the last one.
+- **Dust: the keys work with any keyboard layout** (with a Russian one none of the letters did), Cmd+Z takes a change back
+  and Shift+Z brings it again, one drag of Erase is one step of Undo, and a running repair says about how long it still takes.
+- **Dust: marks from Redo from infrared that were rubbed out no longer come back** when Infrared capture is switched on later.
+- Dust: the dust of a frame is found in its infrared picture about twice as quickly (the same marks), and an export of
+  repaired frames no longer waits while another frame is repaired.
 
 ## 0.2.1 (2026-12-23)
 

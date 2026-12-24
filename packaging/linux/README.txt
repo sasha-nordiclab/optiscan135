@@ -39,7 +39,7 @@ scanner and plug it in again.
 
 Where things are
 ----------------
-Scans:     ~/Documents/OptiScan
+Scans:     ~/OptiScan
 Settings:  ~/.config/optiscan-135
 Log:       ~/.local/state/optiscan-135/logs
 

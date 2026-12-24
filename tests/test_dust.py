@@ -56,6 +56,63 @@ class Defects(unittest.TestCase):
         mask = dust.defects(positive, [{"kind": "dust", "r": 5, "points": [[60, 60]]}])
         self.assertTrue(mask[60, 60])
 
+    BAR = {"r": 12, "points": [[60, 60]]}
+
+    def speck_beside_a_bar(self):
+        """Even film with a light speck, and a dark bar of the picture under the same brush that differs more than the speck."""
+        picture = np.full((120, 120, 3), 0.5, dtype=np.float32)
+        picture[58:62, 56:60] = 0.8   # the speck: light in the picture of a negative
+        picture[40:80, 64:70] = 0.05  # the bar
+        return picture
+
+    def test_an_infrared_mark_takes_the_side_dust_lies_on_not_the_bar_beside_it(self):
+        """The side was taken from whatever differed most under the brush: a dark bar of the picture was repainted and the
+        speck stayed (review of 2026-12-24: 35 of 754 infrared marks of a 3600 dpi frame, 216 of 1259 at 1800)."""
+        picture = self.speck_beside_a_bar()
+        mask = dust.defects(picture, [{"kind": "dust", "ir": True, **self.BAR}])
+        self.assertTrue(mask[59, 57])
+        self.assertFalse(mask[50:70, 65:69].any())  # the bar is the picture
+        by_hand = dust.defects(picture, [{"kind": "dust", **self.BAR}])  # a mark made by hand: what differs most, as before
+        self.assertTrue(by_hand[60, 66])
+        slide = dust.defects(1 - picture, [{"kind": "dust", "ir": True, **self.BAR}], positive=True)  # on a slide dust is dark
+        self.assertTrue(np.array_equal(slide, mask))
+
+    def test_an_infrared_mark_with_nothing_under_it_changes_nothing(self):
+        """The infrared saw something the picture does not show: the whole brush of good picture was replaced (a quarter of
+        all that was replaced in an owner's 1800 dpi frame). A person who marks even film still gets the whole brush."""
+        picture = np.full((120, 120, 3), 0.3, dtype=np.float32)
+        self.assertFalse(dust.defects(picture, [{"kind": "dust", "ir": True, "r": 5, "points": [[60, 60]]}]).any())
+        picture[56:64, 62:66] = 0.05  # only something dark under it, on a negative: not what the infrared saw
+        self.assertFalse(dust.defects(picture, [{"kind": "dust", "ir": True, "r": 12, "points": [[60, 60]]}]).any())
+        self.assertTrue(dust.defects(picture, [{"kind": "dust", "r": 12, "points": [[60, 60]]}])[60, 64])  # by hand it is replaced
+        self.assertTrue(dust.defects(picture, [{"kind": "dust", "r": 5, "points": [[30, 30]]}])[30, 30])
+
+    def test_the_pieces_are_those_of_the_plain_walk(self):
+        """pieces() no longer looks through the whole frame for every piece: the same pieces in the same order."""
+        rng = np.random.default_rng(3)
+        mask = rng.random((300, 420)) > 0.995
+        mask[120:140, 200:330] = True
+        side, room = dust.SIDE, dust.INNER
+        with mock.patch.object(dust, "SIDE", 128), mock.patch.object(dust, "INNER", 16):
+            side, room = 128, 16
+            got = list(dust.pieces(mask))
+        h, w = mask.shape
+        left, plain = mask.copy(), []
+        while left.any():
+            y = int(np.flatnonzero(left.any(axis=1))[0])
+            x = int(np.flatnonzero(left[y])[0])
+            y0, x0 = min(max(y - 96, 0), max(h - side, 0)), min(max(x - side // 2, 0), max(w - side, 0))
+            inner = np.zeros((side, side), dtype=bool)
+            inner[(room if y0 else 0):(side - room if y0 + side < h else side), (room if x0 else 0):(side - room if x0 + side < w else side)] = True
+            now = left[y0:y0 + side, x0:x0 + side] & inner
+            now[y - y0, x - x0] = True
+            left[y0:y0 + side, x0:x0 + side] &= ~now
+            plain.append((y0, x0, now, int(left.sum())))
+        self.assertEqual(len(got), len(plain))
+        for a, b in zip(got, plain):
+            self.assertEqual((a[0], a[1], a[3]), (b[0], b[1], b[3]))
+            self.assertTrue(np.array_equal(a[2], b[2]))
+
 
 class MarksFile(unittest.TestCase):
     class Scan:
@@ -94,7 +151,8 @@ class RepairPicture(unittest.TestCase):
              {"kind": "scratch", "r": 5, "points": [[4, 6], [9, 7]]}]
 
     def setUp(self):
-        for name, value in (("SIDE", 128), ("INNER", 16)):  # small pieces, so that a small frame takes several
+        # small pieces, so that a small frame takes several; EVEN 0: every place goes to the fill (class EvenFilm has the others)
+        for name, value in (("SIDE", 128), ("INNER", 16), ("EVEN", 0)):
             p = mock.patch.object(dust, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -158,6 +216,106 @@ class RepairPicture(unittest.TestCase):
             (Path(t) / "lama.onnx").write_bytes(b"")
             with self.assertRaisesRegex(dust.NotRepaired, "onnxruntime"):
                 dust.lama()
+
+
+class EvenFilm(unittest.TestCase):
+    """A place on even film is filled without the model: a membrane through the film at its rim, with grain made up as the
+    film's (2026-12-24; on 1519 hidden places of two real frames it lay as near to the truth as the model, or nearer)."""
+
+    SPECK = {"kind": "dust", "r": 8, "points": [[402, 302]]}
+
+    def film(self):
+        return (0.4 + 0.02 * np.random.default_rng(3).normal(size=(600, 700, 3))).astype(np.float32)
+
+    def never(self, tile, hidden):
+        self.fail("the model was asked for")
+
+    def test_a_speck_on_even_film_is_filled_without_the_model(self):
+        frame = self.film()
+        frame[300:304, 400:404] = 0.95
+        before, seen = frame.copy(), []
+        mask = dust.repair_picture(frame, [self.SPECK], self.never, 1, lambda done, total: seen.append((done, total)))
+        self.assertTrue(mask[301, 401])
+        self.assertLess(float(frame[300:304, 400:404].max()), 0.5)
+        self.assertTrue(np.array_equal(frame[~mask], before[~mask]))
+        self.assertEqual(seen, [(int(mask.sum()), int(mask.sum()))])
+        self.assertLess(abs(float(frame[mask].mean()) - 0.4), 0.01)   # the level of the film around,
+        self.assertGreater(float(frame[mask].std()), 0.012)             # and its grain, not a smooth spot
+        self.assertLess(float(frame[mask].std()), 0.03)
+        again = before.copy()
+        dust.repair_picture(again, [self.SPECK], self.never, 1)
+        self.assertTrue(np.array_equal(again, frame))  # the same seed, the same picture
+
+    def test_a_speck_on_an_edge_of_the_picture_goes_to_the_model(self):
+        frame, calls = self.film(), []
+        frame[:, 400:] += 0.3
+        frame[300:304, 398:402] = 0.99
+
+        def flat(tile, hidden):
+            calls.append(int(hidden.sum()))
+            return np.where(hidden[..., None], np.float32(0.5), tile)
+
+        dust.repair_picture(frame, [{"kind": "dust", "r": 8, "points": [[400, 302]]}], flat)
+        self.assertEqual(len(calls), 1)
+
+    def test_a_place_wider_than_was_measured_goes_to_the_model(self):
+        frame, calls = self.film(), []
+        frame[280:330, 380:430] = 0.95  # 50 pixels across
+
+        def flat(tile, hidden):
+            calls.append(int(hidden.sum()))
+            return np.where(hidden[..., None], np.float32(0.4), tile)
+
+        dust.repair_picture(frame, [{"kind": "dust", "r": 40, "points": [[405, 305]]}], flat)
+        self.assertGreater(len(calls), 0)
+
+    def test_the_model_sees_the_film_as_it_was_also_where_a_place_was_filled_without_it(self):
+        """All that is marked in a piece is hidden from the model, the places on even film too: what it is asked does not
+        hang on the grain drawn for them, so its answers are found again (Marks.remembered)."""
+        frame, hid = self.film(), []
+        frame[:, 400:] += 0.3
+        frame[300:304, 398:402] = 0.99   # on the edge: for the model
+        frame[250:254, 300:304] = 0.95   # on even film, in the same piece
+
+        def flat(tile, hidden):
+            hid.append(int(hidden.sum()))
+            return np.where(hidden[..., None], np.float32(0.5), tile)
+
+        marks = [{"kind": "dust", "r": 8, "points": [[400, 302]]}, {"kind": "dust", "r": 8, "points": [[302, 252]]}]
+        mask = dust.repair_picture(frame, marks, flat)
+        self.assertEqual(hid, [int(mask.sum())])
+        self.assertLess(float(frame[250:254, 300:304].max()), 0.5)
+
+    def test_a_membrane_follows_a_slope_of_the_film(self):
+        y, x = np.mgrid[0:40, 0:60]
+        tile = np.repeat((0.2 + 0.01 * x + 0.005 * y)[..., None], 3, axis=2).astype(np.float32)
+        m = np.zeros((40, 60), dtype=bool)
+        m[10:30, 20:45] = True
+        for dense in (2500, 10):  # solved outright, and by conjugate gradients
+            with mock.patch.object(dust, "DENSE", dense):
+                got = dust.membrane(tile, m)
+            self.assertLess(float(np.abs(got - tile[m]).max()), 1e-3, dense)
+            with mock.patch.object(dust, "DENSE", dense):
+                self.assertIsNone(dust.membrane(tile, np.ones((40, 60), dtype=bool)))  # no film touches the place
+
+    def test_places_are_what_touches_also_by_a_corner(self):
+        m = np.zeros((6, 8), dtype=bool)
+        m[1, 1] = m[2, 2] = m[4, 6] = True
+        self.assertEqual(sorted(len(ys) for ys, _ in dust.places(m)), [1, 2])
+        self.assertEqual(dust.places(np.zeros((6, 8), dtype=bool)), [])
+
+    def test_the_noise_is_made_up_as_the_film_and_grey_on_grey_film(self):
+        rng = np.random.default_rng(5)
+        grey = np.repeat((0.4 + 0.02 * rng.normal(size=(600, 700, 1))).astype(np.float32), 3, axis=2)  # black and white film
+        grain = dust.film_grain(grey, np.zeros(grey.shape[:2], dtype=bool))
+        noise = dust.film_noise((200, 200), np.random.default_rng(1), grain)
+        self.assertEqual(noise.shape, (200, 200, 3))
+        self.assertLess(float(np.abs(noise[..., 0] - noise[..., 1]).max()), 1e-3)  # no colour in the grain of grey film
+        fine = np.sqrt((dust.layers(noise)[0] ** 2).mean(axis=(0, 1)))
+        self.assertTrue(np.all(np.abs(fine - 1) < 0.1), fine)
+        self.assertIsNone(dust.film_grain(grey[:120, :120], np.zeros((120, 120), dtype=bool)))  # too small to measure
+        plain = dust.film_noise((50, 60), np.random.default_rng(1), None)  # then the noise of before
+        self.assertEqual(plain.shape, (50, 60, 3))
 
 
 class Records(unittest.TestCase):

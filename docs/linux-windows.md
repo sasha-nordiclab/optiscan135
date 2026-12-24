@@ -32,7 +32,7 @@ and replug the scanner afterwards.
 
 **Where things are**
 
-- Scans: `~/Documents/OptiScan`
+- Scans: `~/OptiScan` (up to 0.2.1 `~/Documents/OptiScan`)
 - Settings: `~/.config/optiscan-135`
 - Log: `~/.local/state/optiscan-135/logs`
 
@@ -68,7 +68,7 @@ the program is not signed: choose More info, then Run anyway.
 
 **Where things are**
 
-- Scans: `Documents\OptiScan`
+- Scans: `%USERPROFILE%\OptiScan` (up to 0.2.1 `Documents\OptiScan`)
 - Settings: `%APPDATA%\OptiScan 135`
 - Log: `%LOCALAPPDATA%\OptiScan 135\Logs`
 

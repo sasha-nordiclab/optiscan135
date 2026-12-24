@@ -1,6 +1,9 @@
 """The application's shell (packaging/optiscan_app.py) without its window: the server set up as the checkout's, and the
 window that is closed while the scanner works. pywebview is not needed: a stand-in takes its place."""
 import importlib.util
+import json
+import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -35,6 +38,69 @@ def shell():
     finally:
         sys.path[:] = path
     return app
+
+
+class ScansFolder(unittest.TestCase):
+    """Where the application keeps the scans: outside Documents, which iCloud Drive and OneDrive may keep (issue 31)."""
+
+    def setUp(self):
+        self.app = shell()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name).resolve()
+        self.new, self.former, self.settings = self.home / "OptiScan", self.home / "Documents" / "OptiScan", self.home / "support" / "settings.json"
+        for patcher in (mock.patch.multiple(self.app, DEFAULT_SCANS=self.new, FORMER_SCANS=self.former, SETTINGS=self.settings),
+                        mock.patch.dict(os.environ)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        os.environ.pop("OPTISCAN_SCANS", None)
+
+    def used_before(self, **settings):
+        (self.former / "20261201-100000").mkdir(parents=True)
+        (self.former / scanner.PREFS_FILE).write_text('{"step": 5}')
+        (self.former / scanner.CALIBRATION_FILE).write_text("{}")
+        if settings:
+            self.settings.parent.mkdir()
+            self.settings.write_text(json.dumps(settings))
+
+    def test_the_default_lies_in_no_folder_a_cloud_keeps(self):
+        app = shell()
+        self.assertEqual(app.DEFAULT_SCANS.parent, Path.home())
+
+    def test_a_first_start(self):
+        self.assertEqual(self.app.scans_folder(), self.new)
+        self.assertTrue(self.new.is_dir())
+        self.assertFalse(self.former.exists())
+        self.assertEqual(json.loads(self.settings.read_text()), {"scans_before": ""})
+
+    def test_scans_in_the_former_default_stay_and_new_ones_go_to_the_new(self):
+        for settings in ({}, {"scans": str(self.former)}):  # never chosen, or by the button Default
+            with self.subTest(settings=settings):
+                self.used_before(**settings)
+                self.assertEqual(self.app.scans_folder(), self.new)
+                self.assertTrue((self.former / "20261201-100000").is_dir())
+                self.assertEqual(json.loads((self.new / scanner.PREFS_FILE).read_text()), {"step": 5})
+                self.assertTrue((self.new / scanner.CALIBRATION_FILE).is_file())
+                self.assertEqual(json.loads(self.settings.read_text()), {"scans_before": str(self.former)})
+                for folder in (self.former, self.new, self.settings.parent):
+                    shutil.rmtree(folder)
+
+    def test_the_former_folder_chosen_again_stays_chosen(self):
+        self.used_before(scans=str(self.former), scans_before=str(self.former))
+        self.assertEqual(self.app.scans_folder(), self.former)
+
+    def test_a_folder_of_the_persons_own_stays_chosen(self):
+        own = self.home / "disk" / "scans"
+        self.used_before(scans=str(own))
+        self.assertEqual(self.app.scans_folder(), own)
+        self.assertFalse(self.new.exists())
+
+    def test_the_new_folder_cannot_be_made(self):
+        self.used_before(scans=str(self.former))
+        self.new.write_text("a file of that name")
+        with mock.patch("sys.stderr"):
+            self.assertEqual(self.app.scans_folder(), self.former)
+        self.assertEqual(json.loads(self.settings.read_text()), {"scans": str(self.former)})
 
 
 class Now:

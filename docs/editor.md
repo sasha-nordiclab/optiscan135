@@ -54,8 +54,12 @@ Written 2026-12-22, tried on the model of the scanner and in the simulation only
   crops of the live picture read what they show (`stored.Lines`). The joins after the passes still map their files
   (`stored.mapped`), each brought back to the disk first: a file taken away during a join could still end the program, with
   the passes on the disk or in iCloud. `desktop.cloud_of` tells such a folder; the note under Scans folder in Settings and
-  the one in the top bar (until it is clicked) say so. The default folder is still `~/Documents/OptiScan`. Tried with files
+  the one in the top bar (until it is clicked) say so. Tried with files
   cut short under the program, not in iCloud.
+- The default scans folder is `~/OptiScan`, in the home folder itself, which neither iCloud Drive nor OneDrive keeps (since
+  2026-12-24; before `~/Documents/OptiScan`). At its first start with the new default the application takes the page's choices
+  and the calibration along, leaves the scans where they are and says where that is, in Settings and once in the top bar
+  (`leave_documents`, `scans_before` of `settings.json`). A folder the person chose stays.
 - Closing the window while the scanner works asks first: Stop and close, or Keep open. The window then stays until the
   scanner is at rest: the pass is stopped, the frames read whole are put together (for as long as it takes), the holder
   comes out (`Station.release`). With nothing at work but a holder inside the window stays too, until the holder is out.
@@ -281,6 +285,28 @@ and their mean probability is at least `SURE`.
   outside every frame wait in marks.json and come back when a frame reaches them; the infrared picture is looked through only
   where it was not before. Frames added to the scan take them along, and nothing of the old pass comes into a frame scanned again
   (`joins.carry_settings`).
+- What is replaced under a mark (`dust.defects`): for a mark made by hand, whatever differs most from the film around, lighter
+  or darker, and the whole brush where nothing stands out. For a mark from the infrared picture (`"ir"`), only the side dust
+  lies on (lighter in the picture of a negative, darker in a slide), and nothing where nothing stands out there. Measured
+  2026-12-24 on a 3600 dpi frame (754 marks: 145,013 -> 136,154 pixels replaced, no speck left beside a repainted bar) and on an
+  owner's 1800 dpi frame (1259 marks: 359,558 -> 217,106, pieces for the model 85 -> 69).
+- A place on even film is filled without the model (`dust.fill_even`, since 2026-12-24). Every connected place of what is
+  to be replaced is judged by a ring around it (`on_even_film`): the level there, smoothed over 5 pixels, uneven by at most
+  `EVEN` = 2 times the fine grain, and the place no wider than `WIDE` = 32 pixels. Such a place gets a membrane, the smoothest
+  surface through the film at its rim (`membrane`), and grain made up as the film's is: its clumps of 3 to 7 and 7 to 15 pixels
+  and the way its colours go together are measured once a frame on its evenest patches (`film_grain`, `film_noise`). The rest
+  goes to the model as before, which is still shown the film as it was: all that is marked in a piece is hidden from it.
+  Measured on 1519 places hidden on clean film of two real frames (error against the truth, 5x5 mean, of 255): 3600 dpi 5.10
+  against 5.62 with the model everywhere, 1800 dpi 6.22 against 6.28; at `EVEN` 3 single places lose up to 15. Pieces for the
+  model on the 3600 dpi frame 117 -> 59; on an owner's 1800 dpi frame 69 -> 63 (its places on picture are spread over the
+  frame). `EVEN = 0` sends every place to the model.
+- The record of a repair names its marks (`repaired.of`, the key of the patch), and the page is told whether they are the marks
+  of now (`current`); it keeps the very marks a repair was made of, not their count. The page sends one saving at a time, of a
+  frame only its last change, and Repair waits for it.
+- What the model gave is remembered by what the model sees (`Marks.remembered`: the hidden pixels are no part of the key, the
+  model gives the same answer whatever lies there), and written every `KEEP_EVERY` pieces. A kept patch is given without
+  waiting for the repair of another frame (`Marks.patch`).
+- Keys go by the letter where the layout has Latin letters and by the place of the key otherwise (`keyOf` in `dust.html`).
 - `infrared.raw` of a scan stays when frames are added to it without infrared. The lines of those frames are 65535, clear
   film: no marks come from them.
 

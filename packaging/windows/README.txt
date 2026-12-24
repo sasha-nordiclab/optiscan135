@@ -42,7 +42,7 @@ Unzip the archive anywhere and double-click "OptiScan 135.exe".
 
 Where things are
 ----------------
-Scans:     Documents\OptiScan
+Scans:     %USERPROFILE%\OptiScan
 Settings:  %APPDATA%\OptiScan 135
 Log:       %LOCALAPPDATA%\OptiScan 135\Logs
 

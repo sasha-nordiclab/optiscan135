@@ -718,7 +718,8 @@ def carry_repair(src: Path, dst: Path, i: int, m: int) -> None:
     one disk (a developed frame is about 100 MB), copies otherwise. Only when the frame, its key and the patch are
     all there; dust.Marks.adopt decides whether they are still true and removes them."""
     names = {f"frame-{i}.npy": f"carried-{m}.npy", f"frame-{i}.json": f"carried-{m}.json", f"patch-{i}.npz": f"carried-patch-{m}.npz",
-             f"repaired-{i}.jpg": f"carried-repaired-{m}.jpg", f"repaired-{i}.tif": f"carried-repaired-{m}.tif"}
+             f"repaired-{i}.jpg": f"carried-repaired-{m}.jpg", f"repaired-{i}.tif": f"carried-repaired-{m}.tif",
+             f"fills-{i}.npz": f"fills-{m}.npz"}  # what the model gave, by the piece: of use when the marks are others by then
     if not all((src / name).exists() for name in list(names)[:3]):
         return
     for name, to in names.items():

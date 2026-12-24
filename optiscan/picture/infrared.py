@@ -22,7 +22,8 @@ cuts the same piece of film out of both files, and nothing in the colour path ch
 and colour lines in turn); `stored` opens infrared.raw; `window_mask` and `shapes` are what the
 editor's Dust window asks for a frame (app/dust.py). `window_mask` works the frame in bands of
 lines from the mapped files (`mask_in_bands`): the same mask as film_area, transmission and
-dust_mask give for the whole picture at once, in a few hundred megabytes whatever the frame.
+dust_mask give for the whole picture at once, in under a gigabyte (about 800 MB for a frame at 3600 on four
+threads).
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from pathlib import Path
 import numpy as np
 
 from ..stored import here
+from . import threads
 
 FILE = "infrared.raw"
 SHIFT = (24, 12, 0)  # frames.SHIFT (not imported: this module needs numpy only; tests/test_infrared.py holds them equal)
@@ -139,17 +141,38 @@ def _clear_columns(sample, inside, q, columns):
                                for a in range(0, width, columns)]).astype(np.float32)
     if not inside.any():
         return np.full(width, np.float32(np.percentile(sample.astype(np.float32), q)))
-    # the level of the film as a whole, for the columns without film: the percentile of the film pixels, taken in
-    # pieces so that no second copy of the sample is made (boolean indexing keeps the order of the whole)
-    film = np.concatenate([sample[a:a + 256][inside[a:a + 256]].astype(np.float32) for a in range(0, len(sample), 256)])
-    level = np.full(width, np.float32(np.percentile(film, q)))
-    del film
-    for a in range(0, width, columns):
+
+    def whole_film():
+        """The level of the film as a whole, for the columns without film: the percentile of the film pixels, taken in
+        pieces so that no second copy of the sample is made (boolean indexing keeps the order of the whole)."""
+        film = np.concatenate([sample[a:a + 256][inside[a:a + 256]].astype(np.float32) for a in range(0, len(sample), 256)])
+        return np.float32(np.percentile(film, q))
+
+    def piece(a):
+        """(the levels of the columns from `a` on, which of them have no film). np.percentile takes many columns at once
+        only when all have as many values (np.nanpercentile calls Python for every column), so the columns are taken
+        in groups of one count of film pixels."""
         part, on = sample[:, a:a + columns].astype(np.float32), inside[:, a:a + columns]
-        cols = on.any(axis=0)
-        if cols.any():
-            level[a:a + columns][cols] = np.nanpercentile(np.where(on, part, np.nan)[:, cols], q, axis=0)
-    return level
+        count = on.sum(axis=0)
+        level = np.empty(len(count), np.float32)
+        whole = count == len(sample)
+        if whole.any():  # every line of the column is film: nothing to leave out
+            level[whole] = np.percentile(part[:, whole], q, axis=0)
+        some = (count > 0) & ~whole
+        if some.any():
+            part = np.where(on[:, some], part[:, some], np.float32(np.nan))
+            part.sort(axis=0)  # the film pixels of every column first (nan sorts last)
+            counts, mine = count[some], np.empty(int(some.sum()), np.float32)
+            for n in np.unique(counts):
+                same = counts == n
+                mine[same] = np.percentile(part[:n, same], q, axis=0)
+            level[some] = mine
+        return level, count == 0
+
+    film_level, *pieces = _on_threads(lambda a: whole_film() if a is None else piece(a), [None, *range(0, width, columns)])
+    for level, none in pieces:
+        level[none] = film_level
+    return np.concatenate([level for level, _ in pieces])
 
 
 def transmission(ir, rgb=None, clear=None, iterations=5, sigmas=3.0, area=None, local=31, wide=127):
@@ -290,7 +313,9 @@ def mask_in_bands(ir, channels=None, sure=0.93, maybe=0.97, grow=1, local=31, wi
     picture, found first from a few lines (the film's level, the clear level of each column, the fit of the
     colours), or reaches a known number of lines (AREA_REACH, LEVEL_REACH), which are read with the band. The
     defects, and the holes of the film area, are joined across the bands: they are worked as runs of the whole picture. The mask
-    is that of the whole picture worked at once, to the last bit of a mean (tests/test_infrared.py)."""
+    is that of the whole picture worked at once, to the last bit of a mean (tests/test_infrared.py). The bands are
+    worked on the shared threads (threads.py): each writes only its own lines, and as many are in memory at a time as
+    there are threads."""
     h, w = ir.shape
     if band is None:
         band = 6_000_000 // max(w, 1) - 2 * LEVEL_REACH
@@ -299,14 +324,20 @@ def mask_in_bands(ir, channels=None, sure=0.93, maybe=0.97, grow=1, local=31, wi
     cut, edge = _film_cut(ir), 15
     film = np.zeros((h, w), bool)
     lines = band + 2 * (LEVEL_REACH - AREA_REACH)  # as many lines read at a time as for the transmission
-    for a in range(0, h, lines):
+
+    def area_of(a):
         r0, r1 = max(0, a - AREA_REACH), min(h, a + lines + AREA_REACH)
         film[a:a + lines] = _film(np.asarray(ir[r0:r1], np.float32) > cut)[a - r0:a - r0 + lines]
+
+    _on_threads(area_of, range(0, h, lines))
     _fill_holes(film)
     area = np.zeros((h, (w + 7) // 8), np.uint8)
-    for a in range(0, h, lines):
+
+    def edge_of(a):
         r0, r1 = max(0, a - edge), min(h, a + lines + edge)
         area[a:a + lines] = np.packbits(_film_edge(film[r0:r1], edge)[a - r0:a - r0 + lines], axis=1)
+
+    _on_threads(edge_of, range(0, h, lines))
     del film
 
     def inside(rows):
@@ -324,11 +355,14 @@ def mask_in_bands(ir, channels=None, sure=0.93, maybe=0.97, grow=1, local=31, wi
         del rgb, on
     # the transmission, band by band, kept only as 0 clean, 1 maybe, 2 sure
     level = np.zeros((h, w), np.uint8)
-    for a in range(0, h, band):
+
+    def level_of(a):
         r0, r1 = max(0, a - LEVEL_REACH), min(h, a + band + LEVEL_REACH)
         t = _transmission(ir[r0:r1], clear, inside(slice(r0, r1)),
                           None if channels is None else [c[r0:r1] for c in channels], coef, local, wide)[a - r0:a - r0 + band]
         level[a:a + band] = (t < maybe).view(np.uint8) + (t < sure).view(np.uint8)
+
+    _on_threads(level_of, range(0, h, band))
     del area
     return _dilate_rows(_hysteresis(level), grow)
 
@@ -403,9 +437,10 @@ def _hysteresis(level, block=256):
         return level
     width = level.shape[1] + 1
     good = np.zeros(lab.max() + 1, bool)
+    key = ys * width + x0
     for a in range(0, level.shape[0], block):
-        sy, sx = np.nonzero(level[a:a + block] == 2)
-        run = np.searchsorted(ys * width + x0, (sy + a) * width + sx, side="right") - 1
+        sy, sx = np.divmod(np.flatnonzero(level[a:a + block] == 2), level.shape[1])  # a flat search: np.nonzero of two dimensions is several times slower
+        run = np.searchsorted(key, (sy + a) * width + sx, side="right") - 1
         good[lab[run]] = True
     use = good[lab]
     first = np.searchsorted(ys, np.arange(0, level.shape[0] + block, block))
@@ -903,7 +938,11 @@ def _box(a, n, axis):
     cs[at(1, 1 + n // 2)] = a[at(0, 1)]
     cs[at(1 + n // 2, 1 + n // 2 + size)] = a
     cs[at(1 + n // 2 + size, None)] = a[at(size - 1, None)]
-    np.cumsum(cs, axis=axis, out=cs)
+    if axis == 0 and a.ndim > 1:  # the same sums, added a line at a time over contiguous memory; np.cumsum walks every column
+        for y in range(1, size + n):
+            np.add(cs[y - 1], cs[y], out=cs[y])
+    else:
+        np.cumsum(cs, axis=axis, out=cs)
     out = np.empty(a.shape, np.float32)
     upper, lower = cs[at(n, None)], cs[at(None, -n)]
     for y in range(0, a.shape[0], 64):  # in pieces: no second picture in float64
@@ -943,34 +982,48 @@ def _dilate_rows(a, n, block=512):
 def _runs(m, block=256):
     """Horizontal runs of True (or of anything but 0) in `m` with component numbers (8 neighbours): rows, first x,
     x after the last, label. Runs are listed row by row, so there are few of them for a sparse mask. The picture
-    is read `block` lines at a time."""
+    is read `block` lines at a time. A component's number is the rank of its last run among the last runs of all."""
+    h, w = m.shape
+    wide = w + 2  # a clean pixel at either end of every line, so that no run goes over into the next
     ys, x0, x1 = [], [], []
-    for a in range(0, m.shape[0], block):
-        d = np.diff(np.pad(np.asarray(m[a:a + block]) != 0, ((0, 0), (1, 1))).view(np.int8), axis=1)
-        y, x = np.nonzero(d == 1)
-        ys.append(y + a)
-        x0.append(x)
-        x1.append(np.nonzero(d == -1)[1])
+    for a in range(0, h, block):
+        part = np.asarray(m[a:a + block]) != 0
+        flat = np.zeros((len(part), wide), bool)
+        flat[:, 1:-1] = part
+        flat = flat.ravel()  # searched as one line: np.nonzero of two dimensions is several times slower
+        first = np.flatnonzero(flat[1:] & ~flat[:-1])  # the clean pixel before a run: in the padded line, the run's column
+        last = np.flatnonzero(flat[:-1] & ~flat[1:])   # the last pixel of a run: in the padded line, the column after it
+        ys.append(first // wide + a)
+        x0.append(first % wide)
+        x1.append(last % wide)
     ys, x0, x1 = (np.concatenate(v) if v else np.zeros(0, np.intp) for v in (ys, x0, x1))
-    parent = np.arange(len(ys))
+    count = len(ys)
+    # The runs of the line above that touch run i: from the first that ends at or after x0[i] up to the last that
+    # starts at or before x1[i]. With the line in the key, one search does it for all the runs at once.
+    lo = np.searchsorted(ys * wide + x1, (ys - 1) * wide + x0, side="left")
+    hi = np.searchsorted(ys * wide + x0, (ys - 1) * wide + x1, side="right")
+    touching = np.maximum(hi - lo, 0)
+    u = np.repeat(np.arange(count), touching)  # every pair of runs that touch: u below, v above
+    v = np.arange(len(u)) - np.repeat(np.cumsum(touching) - touching, touching) + np.repeat(lo, touching)
+    parent = np.arange(count)
+    while len(u):  # every tree hangs itself on the largest root it touches, then all point at their roots
+        pu, pv = parent[u], parent[v]
+        apart = pu != pv
+        if not apart.any():
+            break
+        u, v, pu, pv = u[apart], v[apart], pu[apart], pv[apart]
+        np.maximum.at(parent, np.minimum(pu, pv), np.maximum(pu, pv))
+        while True:
+            up = parent[parent]
+            if np.array_equal(up, parent):
+                break
+            parent = up
+    return ys, x0, x1, np.unique(parent, return_inverse=True)[1].ravel()
 
-    def find(i):
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]
-            i = parent[i]
-        return i
 
-    first = np.searchsorted(ys, np.arange(m.shape[0] + 1))
-    for i in range(len(ys)):
-        a, b = first[ys[i] - 1] if ys[i] else 0, first[ys[i]]
-        if not ys[i]:
-            continue
-        j = a + int(np.searchsorted(x1[a:b], x0[i], side="left"))  # first run above ending at or after x0
-        while j < b and x0[j] <= x1[i]:
-            parent[find(j)] = find(i)
-            j += 1
-    roots = np.array([find(i) for i in range(len(ys))], int)
-    return ys, x0, x1, np.unique(roots, return_inverse=True)[1].ravel()
+def _on_threads(work, items):
+    """[work(item) for item in items], made on the shared threads (threads.in_order)."""
+    return list(threads.in_order(work, items))
 
 
 def _paint(shape, ys, x0, x1, use):

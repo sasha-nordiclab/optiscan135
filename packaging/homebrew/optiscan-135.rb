@@ -35,6 +35,6 @@ cask "optiscan-135" do
 
   caveats <<~EOS
     Quit Plustek QuickScan Plus before you connect: only one program can talk to the scanner.
-    Your scans are kept in ~/Documents/OptiScan and are not removed with the application.
+    Your scans are kept in ~/OptiScan (up to 0.2.1 in ~/Documents/OptiScan) and are not removed with the application.
   EOS
 end
