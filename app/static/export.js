@@ -409,6 +409,7 @@ async function askProject(forClosing) {
   }
   $("project-ask-error").hidden = true;
   const del = $("project-delete");
+  if (closing && info.earlier) { quit(); return false; }  // a scan opened from the list is kept, without a question
   if (info.exports_inside) {
     if (closing) { quit(); return false; }  // nothing can be deleted: the app just closes
     $("project-ask-text").textContent = `Exported files lie inside ${info.folder}. Deleting it would delete them too, so it stays. Export into another folder first (Export, Into a folder), or keep the project.`;

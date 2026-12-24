@@ -128,6 +128,7 @@ class BuildTests(unittest.TestCase):
 
     def test_the_application_reads_the_same_file(self):
         src = (ROOT / "packaging" / "optiscan_app.py").read_text(encoding="utf-8")
+        self.assertIn("asleep = desktop.on_sleep(server.Handler.station.falls_asleep)", src)  # a Mac put to sleep in the middle of a pass
         self.assertIn('BUNDLE / "trial.txt"', src)
 
 

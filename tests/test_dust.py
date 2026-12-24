@@ -11,6 +11,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
 import dust  # noqa: E402
+import joins  # noqa: E402
 
 
 def film(h=200, w=260, seed=1):
@@ -38,6 +39,17 @@ class Defects(unittest.TestCase):
         mask = dust.defects(positive, [{"kind": "scratch", "r": 10, "points": [[60, 0], [60, 1199]]}])
         self.assertGreater(mask[700:1150, 58:62].mean(), 0.95)
         self.assertLess(mask[700:1150, 50:54].mean(), 0.1)  # and not the film beside it
+
+    def test_a_wide_brush_leaves_no_holes_in_a_long_scratch(self):
+        rng = np.random.default_rng(1)
+        y, x = np.mgrid[0:200, 0:900]
+        film = 0.4 + 0.1 * np.sin(x / 9) * np.sin(y / 7) + rng.normal(0, 0.01, x.shape)
+        hair = np.abs(y - (60 + x * 0.08)) <= 2
+        picture = np.repeat(np.where(hair, film + 0.3, film)[..., None], 3, axis=2).astype(np.float32)
+        for r in (12, 15, 20):
+            with np.errstate(invalid="raise"):
+                mask = dust.defects(picture, [{"kind": "scratch", "r": r, "points": [[0, 60], [899, 60 + 899 * 0.08]]}])
+            self.assertGreater(mask[hair].mean(), 0.995, r)
 
     def test_a_mark_on_even_film_takes_the_whole_brush(self):
         positive = np.full((120, 120, 3), 0.3, dtype=np.float32)
@@ -317,6 +329,165 @@ class InfraredMarks(unittest.TestCase):
             with mock.patch.object(dust.Marks, "infrared_found", return_value=found):
                 larger = dust.Marks(scan).kept(1)
             self.assertEqual(sorted(m["points"][0][0] for m in larger["marks"]), [8.0, speck["points"][0][0] + 20])
+
+    def test_a_long_scratch_is_marked_on_into_the_part_a_new_cut_adds(self):
+        with tempfile.TemporaryDirectory() as t:
+            scan = self.Scan(self.folder(t))
+            line = lambda a, b: [{"kind": "scratch", "r": 3.0, "points": [[float(a), 50.0], [float(b), 50.0]], "ir": True}]  # noqa: E731
+            with mock.patch.object(dust.Marks, "infrared_found", return_value=line(0, 299)):
+                self.assertEqual(len(dust.Marks(scan).kept(1)["marks"]), 1)
+            scan.windows = [(20, 400, 100, 300)]
+            with mock.patch.object(dust.Marks, "infrared_found", return_value=line(0, 379)):
+                marks = dust.Marks(scan)
+                got = marks.kept(1)["marks"]
+            along = sorted((m["points"][0][0], m["points"][-1][0]) for m in got)
+            self.assertEqual((along[0][0], along[-1][1], len(along)), (0.0, 379.0, 3))
+            self.assertTrue(all(b[0] - a[1] <= 8 for a, b in zip(along, along[1:])), along)  # nothing left out, nothing twice
+            self.assertTrue(all(b[0] > a[1] for a, b in zip(along, along[1:])), along)
+            marks.put(1, {"marks": []})  # rubbed out: only what is new comes
+            scan.windows = [(0, 400, 100, 300)]
+            with mock.patch.object(dust.Marks, "infrared_found", return_value=line(0, 399)):
+                got = dust.Marks(scan).kept(1)["marks"]
+            self.assertEqual(len(got), 1)
+            self.assertLess(got[0]["points"][-1][0], 20.1)
+
+    def test_what_was_rubbed_out_stays_out_when_another_frame_takes_the_part_cut_off(self):
+        for some in (True, False):
+            with tempfile.TemporaryDirectory() as t:
+                scan = self.Scan(self.folder(t))
+                marks = dust.Marks(scan)
+                hair = next(m for m in marks.kept(1)["marks"] if m["kind"] == "scratch")  # lines 220 to 280 of the pass
+                marks.put(1, {"marks": [hair] if some else []})  # the speck at line 150 rubbed out, or both
+                scan.windows = [(40, 120, 100, 300)]
+                for end in (120, 110, 100):  # cut smaller and smaller: the record of the places searched does not grow
+                    scan.windows = [(40, end, 100, 300)]
+                    marks = dust.Marks(scan)
+                    marks.kept(1)
+                self.assertLessEqual(len(marks.data.get("aside", [])), 2)
+                scan.windows = [(40, 100, 100, 300), (120, 340, 100, 300)]
+                with mock.patch.object(dust.Marks, "infrared_found", side_effect=AssertionError("looked again")):
+                    got = dust.Marks(scan).kept(2)["marks"]
+                self.assertEqual([m["kind"] for m in got], ["scratch"] if some else [])
+
+    def test_a_frame_scanned_again_takes_no_marks_of_the_pass_before(self):
+        """Two frames made one on the Cut table, then one of them scanned again (joins.carry_settings)."""
+        with tempfile.TemporaryDirectory() as t:
+            scan = self.Scan(self.folder(t))
+            old = dust.Marks(scan)
+            self.assertEqual(len(old.kept(1)["marks"]), 2)
+            one, two = [40, 200, 100, 300], [200, 340, 100, 300]  # the speck in one, the hair in two
+            new = Path(t) / "new"
+            new.mkdir()
+            for name in ("pass.raw", "infrared.raw"):
+                (new / name).write_bytes((scan.dir / name).read_bytes())
+            (new / "cut.json").write_text(json.dumps({"windows": [one, two]}))
+            joins.carry_settings(scan.dir, new, [1, 2], [1, 2], {2})
+            after = self.Scan(new)
+            after.windows = [tuple(one), tuple(two)]
+            marks = dust.Marks(after)
+            self.assertEqual([m["kind"] for m in marks.entry(1)["marks"]], ["dust"])
+            self.assertFalse(marks.entry(2).get("marks"))
+            found = [{"kind": "dust", "r": 3.0, "points": [[30.0, 50.0]], "ir": True}]
+            with mock.patch.object(dust.Marks, "infrared_found", return_value=found):
+                self.assertEqual(marks.kept(2)["marks"], found)  # its own infrared was looked through
+                self.assertNotIn("infrared", marks.kept(1))
+
+    def test_marks_that_wait_go_along_when_a_frame_is_added(self):
+        with tempfile.TemporaryDirectory() as t:
+            scan = self.Scan(self.folder(t))
+            marks = dust.Marks(scan)
+            marks.kept(1)
+            scan.windows = [(40, 200, 100, 300)]
+            self.assertEqual(len(dust.Marks(scan).kept(1)["marks"]), 1)
+            new = Path(t) / "new"
+            new.mkdir()
+            (new / "cut.json").write_text(json.dumps({"windows": [[40, 200, 100, 300], [350, 390, 100, 300]]}))
+            joins.carry_settings(scan.dir, new, [1], [1, 2], {2})
+            after = self.Scan(new)
+            after.windows = [self.WINDOW]
+            self.assertEqual(sorted(m["kind"] for m in dust.Marks(after).entry(1)["marks"]), ["dust", "scratch"])
+
+    def scanned_again(self, marks, t, windows, was, now, again):
+        """The Marks of the scan made of that of `marks` with the films `again` scanned (once more)."""
+        new = Path(t) / f"scan-{len(list(Path(t).iterdir()))}"
+        new.mkdir()
+        for name in ("pass.raw", "infrared.raw"):
+            (new / name).write_bytes((marks.scan.dir / name).read_bytes())
+        (new / "cut.json").write_text(json.dumps({"windows": [list(w) for w in windows]}))
+        joins.carry_settings(marks.scan.dir, new, was, now, again)
+        after = self.Scan(new)
+        after.windows = [tuple(w) for w in windows]
+        return dust.Marks(after)
+
+    SPECKS = ((60, 150), (150, 150), (260, 155))  # (line, pixel) of the pass
+
+    def looked(self, marks, n):
+        """infrared_found of a film with SPECKS on it."""
+        w = marks.geometry(n)["window"]
+        return [{"kind": "dust", "r": 3.0, "points": [[line - w[0], p - w[2]]], "ir": True} for line, p in self.SPECKS if w[0] <= line < w[1]]
+
+    def lines(self, marks, n):
+        return sorted(round(m["points"][0][0]) + marks.scan.windows[n - 1][0] for m in marks.kept(n)["marks"])
+
+    def test_every_speck_is_marked_once_whatever_was_cut_and_scanned_again(self):
+        whole, part, rest = (40, 340, 100, 300), (40, 100, 100, 300), (100, 340, 100, 300)
+        with mock.patch.object(dust.Marks, "infrared_found", lambda marks, n, s=None: self.looked(marks, n)):
+            with self.subTest("cut smaller, scanned again, cut larger"), tempfile.TemporaryDirectory() as t:
+                marks = dust.Marks(self.Scan(self.folder(t)))
+                self.assertEqual(self.lines(marks, 1), [60, 150, 260])
+                marks.scan.windows = [part]
+                self.assertEqual(self.lines(dust.Marks(marks.scan), 1), [60])
+                marks = self.scanned_again(marks, t, [part], [1], [1], {1})
+                marks.scan.windows = [whole]
+                self.assertEqual(self.lines(dust.Marks(marks.scan), 1), [60, 150, 260])
+            with self.subTest("cut in two, one scanned again, made one"), tempfile.TemporaryDirectory() as t:
+                marks = dust.Marks(self.Scan(self.folder(t)))
+                marks.kept(1)
+                marks.scan.windows = [part, rest]
+                marks = dust.Marks(marks.scan)
+                marks.kept(1)
+                marks = self.scanned_again(marks, t, [part, rest], [1, 2], [1, 2], {2})
+                marks.scan.windows = [whole]
+                self.assertEqual(self.lines(dust.Marks(marks.scan), 1), [60, 150, 260])
+
+    def test_marks_go_along_from_a_cut_with_more_frames_than_the_scan(self):
+        a, b, c = (40, 100, 100, 300), (100, 200, 100, 300), (200, 340, 100, 300)
+        spot = {"kind": "dust", "r": 4.0, "points": [[20.0, 50.0]]}
+        with tempfile.TemporaryDirectory() as t:
+            scan = self.Scan(self.folder(t, prefs={"infrared": False}))
+            scan.windows = [a, b, c]                 # film 1 cut in two, film 2 is the third
+            marks = dust.Marks(scan)
+            for n in (1, 2, 3):
+                marks.put(n, {"marks": [spot]})
+            after = self.scanned_again(marks, t, [(40, 200, 100, 300), c, (350, 390, 100, 300)], [1, 2], [1, 2, 3], {3})
+            self.assertEqual([self.lines(after, n) for n in (1, 2, 3)], [[60, 120], [220], []])
+
+    def test_what_is_marked_on_the_new_pass_is_not_taken_for_the_old_ones(self):
+        one, two = (40, 220, 100, 300), (200, 340, 100, 300)     # they overlap
+        with tempfile.TemporaryDirectory() as t:
+            scan = self.Scan(self.folder(t, prefs={"infrared": False}))
+            scan.windows = [one, two]
+            marks = dust.Marks(scan)
+            marks.put(1, {"marks": [{"kind": "dust", "r": 4.0, "points": [[20.0, 50.0]]}, {"kind": "dust", "r": 4.0, "points": [[170.0, 50.0]]}]})
+            marks = self.scanned_again(marks, t, [one, two], [1, 2], [1, 2], {2})
+            self.assertEqual(self.lines(marks, 1), [60])         # the one at 210 was of the pass before
+            marks.put(1, {"marks": marks.kept(1)["marks"] + [{"kind": "dust", "r": 4.0, "points": [[170.0, 50.0]]}]})
+            marks.scan.windows = [(40, 219, 100, 300), two]
+            self.assertEqual(self.lines(dust.Marks(marks.scan), 1), [60, 210])
+
+    def test_what_was_rubbed_out_stays_out_of_a_frame_taken_out_and_put_back(self):
+        one, two = (40, 200, 100, 300), (200, 340, 100, 300)
+        with mock.patch.object(dust.Marks, "infrared_found", lambda marks, n, s=None: self.looked(marks, n)), tempfile.TemporaryDirectory() as t:
+            scan = self.Scan(self.folder(t))
+            scan.windows = [one, two]
+            marks = dust.Marks(scan)
+            marks.kept(1), marks.kept(2)
+            marks.put(1, {"marks": []})
+            for windows in ([two], [one, two]):
+                scan.windows = windows
+                marks = dust.Marks(scan)
+                got = [self.lines(marks, n) for n in range(1, len(windows) + 1)]
+            self.assertEqual(got, [[], [260]])
 
     def test_a_frame_cut_anew_without_infrared_starts_over_as_before(self):
         with tempfile.TemporaryDirectory() as t:

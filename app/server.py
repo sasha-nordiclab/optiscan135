@@ -138,6 +138,7 @@ class Handler(BaseHTTPRequestHandler):
     scan: Scan | None = None
     station: scanner.Station
     mirror = False  # the default for an opened scan that has no scan.json
+    earlier = None  # the folder of the scan open when it was chosen among those made before (Path, resolved)
     early = None    # the scan of a pass whose lines are all in, made while the holder is on its way back (lines_in)
     handed = None   # (key, Scan) opened for GET /api/scanner/negative (app/handover.py), not shown by the page
     handed_lock = threading.Lock()
@@ -207,14 +208,16 @@ class Handler(BaseHTTPRequestHandler):
     def project(self, query: dict):
         if self.scan is None:
             return self.json({"error": "No scan is open."}, 404)
-        return self.json(project_info(self.scan.dir, scanner.SCANS))
+        return self.json(project_info(self.scan.dir, scanner.SCANS, Handler.earlier == self.scan.dir))
 
     def project_deleted(self, query: dict):
+        ours = self.scan is not None and Handler.station.works_with(self.scan.dir.name)  # asked while its scan.json is there
         status, doc = delete_project(self.scan.dir if self.scan is not None else None, self.body().get("confirm"), scanner.SCANS,
                                      Handler.station.snapshot().get("busy"))
         if status == 200:
             Handler.scan = Handler.early = None
-            Handler.station.new_strip()
+            if ours:  # a scan made before is none of the strip in the scanner
+                Handler.station.new_strip()
         return self.json(doc, status)
 
     def infrared(self, query: dict):
@@ -224,7 +227,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def where_scans(self, query: dict):
         return self.json({"path": folder_text(scanner.SCANS), "full": str(scanner.SCANS), "reveal": True, "manager": desktop.FILE_MANAGER,
-                          "problem": scan_list(scanner.SCANS)[1],
+                          "problem": scan_list(scanner.SCANS)[1], "cloud": desktop.cloud_of(scanner.SCANS),
                           "default": folder_text(DEFAULT_SCANS) if DEFAULT_SCANS else None, "kept": SETTINGS_FILE is not None})
 
     def link(self, query: dict):
@@ -834,6 +837,10 @@ class Handler(BaseHTTPRequestHandler):
         else:  # the person turned the film over in the page: the scan keeps it
             if jsonfile.read(d / "scan.json").get("mirror") != bool(mirror):
                 jsonfile.change(d / "scan.json", mirror=bool(mirror))
+        if body.get("earlier"):  # chosen among the scans made before; it stays one when it is only turned over
+            Handler.earlier = d.resolve()
+        elif Handler.earlier != d.resolve():
+            Handler.earlier = None
         early, Handler.early = Handler.early, None
         if early is not None and early.dir == d.resolve() and early.mirror == bool(mirror) and not early.error:
             Handler.scan = early  # made while the holder was on its way back: ready, or nearly

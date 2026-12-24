@@ -24,8 +24,8 @@ def scan_label(name: str, lines: int, width: int) -> str:
     """What the list shows for a scan folder: the date and time of YYYYMMDD-HHMMSS[-suffix], the resolution along the holder
     (from the line count), a wide pass and the suffix; a name that does not parse is shown as it is."""
     dpi = next((d for d in session.PASS_DPIS if session.pass_lines(d) == lines), None)
-    what = [f"{dpi} dpi" + (" preview" if dpi == 300 else "") if dpi else f"{lines} lines"]
-    if width > defects.WIDTH:
+    what = ["preview" if dpi == 300 else f"{dpi} dpi" if dpi else f"{lines} lines"]  # short: the list is as wide as the panel
+    if width > defects.WIDTH and dpi != 7200:  # a scan at 7200 is always that wide
         what.append("10368 px")
     m = STAMP.fullmatch(name)
     if not m or not 1 <= int(m[2]) <= 12 or not 1 <= int(m[3]) <= 31 or int(m[4]) > 23 or int(m[5]) > 59:
@@ -85,9 +85,11 @@ def exports_inside(folder: Path, scans: Path) -> bool:
     return False
 
 
-def project_info(folder: Path, scans: Path) -> dict:
-    """What the page asks before it offers to delete the scan open in `folder`."""
-    return {"folder": str(folder), "name": folder.name, "bytes": folder_bytes(folder), "exports_inside": exports_inside(folder, scans)}
+def project_info(folder: Path, scans: Path, earlier: bool = False) -> dict:
+    """What the page asks before it offers to delete the scan open in `folder`. `earlier`: it was opened from the list of
+    scans, so closing the app does not ask whether to delete it."""
+    return {"folder": str(folder), "name": folder.name, "bytes": folder_bytes(folder), "exports_inside": exports_inside(folder, scans),
+            "earlier": earlier}
 
 
 def delete_project(folder: Path | None, confirm, scans: Path, busy) -> tuple[int, dict]:

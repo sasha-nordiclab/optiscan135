@@ -22,8 +22,8 @@ agreement at the scanner, as every scanner command does.
   sizes it picks looked at by eye against the full-size TIFF), DNG opened in the raw converters the author uses.
 - **Frames found by the picture, per holder** (`optiscan/framefind.py`; the author's decisions of 2026-12-18: the
   holder is chosen beside Frames in the Scan panel, Auto by default; a change finds the preview's frames anew and cuts
-  the open scan anew at once, unless its frames were set in Cut; dust marks of a frame cut anew go "aside", as on the
-  135). Waits for the scanner to be unpacked. First trial: a preview in the panorama holder, then one long frame (up
+  the open scan anew at once, unless its frames were set in Cut; dust marks go with the film (`dust.Marks.follow`), as on
+  the 135). Waits for the scanner to be unpacked. First trial: a preview in the panorama holder, then one long frame (up
   to 226 mm of the 255 mm pass); a slide holder, if one is in the box, to see whether its tab has one hole. Done when:
   the preview names the holder right, the long frame passes and joins, and the strip holder cuts as before.
 - Left from before (CLAUDE.md, the list of what has not run on the scanner): `scan --dpi` 600 to 1800, `scan --strip`, Eject in the

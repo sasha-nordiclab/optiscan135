@@ -495,9 +495,18 @@ def save_jpeg(rgb8: np.ndarray, path, quality: int, dpi: int | None = None, scan
     if dpi:
         exif[0x011A] = exif[0x011B] = float(dpi)  # XResolution, YResolution, which some programs read and not the JFIF ones
         exif[0x0128] = 2  # in inches
-    with atomic.writing(path) as f:
-        Image.fromarray(rgb8).save(f, "JPEG", quality=quality, subsampling=0, optimize=True, icc_profile=srgb_profile(), exif=exif,
+    def encoded(optimize: bool):
+        out = io.BytesIO()
+        Image.fromarray(rgb8).save(out, "JPEG", quality=quality, subsampling=0, optimize=optimize, icc_profile=srgb_profile(), exif=exif,
                                    **({"dpi": (dpi, dpi)} if dpi else {}))
+        return out.getbuffer()
+
+    try:
+        data = encoded(True)
+    except OSError:  # Pillow gives an optimized picture a byte a pixel (below quality 95), and a very grainy one needs more
+        data = encoded(False)
+    with atomic.writing(path) as f:
+        f.write(data)
     return Path(path).stat().st_size
 
 

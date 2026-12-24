@@ -66,9 +66,10 @@ def load(path: Path) -> tuple[np.ndarray, int]:
     return np.memmap(path, "<u2", "r", tags[273], (tags[257], tags[256], 3)), dpi
 
 
-def find_windows(strip: np.ndarray, dpi: int) -> list[tuple[int, int, int, int]]:
+def find_windows(strip: np.ndarray, dpi: int, off: int = 0) -> list[tuple[int, int, int, int]]:
     """As frames.find_windows, on the picture of the pass: (first line, line
-    after the last, first pixel, pixel after the last) of each window."""
+    after the last, first pixel, pixel after the last) of each window. `off`:
+    lines the holder lies after its usual place."""
     lines = strip.shape[1]
     k = max(1, strip.shape[0] // frames.WIDTH)
     a, b = frames.ACROSS[0] * k, frames.ACROSS[1] * k
@@ -79,7 +80,7 @@ def find_windows(strip: np.ndarray, dpi: int) -> list[tuple[int, int, int, int]]
         return float(strip[a + 300 * k : b - 300 * k : 32 * k, min(max(i, 0), lines - 1), frames.GREEN].mean())
 
     found = []
-    for first, last in frames._windows(dpi):
+    for first, last in ((max(0, v + off), w + off) for v, w in frames._windows(dpi)):
         if last + reach >= lines:
             break
         x0, x1 = frames._edges(along, first, last, reach)
@@ -107,7 +108,7 @@ def found_windows(strip: np.ndarray, dpi: int, holder: str = "auto") -> tuple[li
     samples.release()
     del lines
     if about.get("grid"):  # the strip holder, or nothing found: the windows as before
-        return find_windows(strip, dpi), about
+        return find_windows(strip, dpi, about.get("along", 0)), about
     return [tuple(w) for w in windows], about
 
 

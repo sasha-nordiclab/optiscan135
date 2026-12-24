@@ -335,6 +335,13 @@ class Station(LivePicture):
             self._film, self._advice, self._seen, self._picture, self._notes = {}, None, None, None, []
         return True
 
+    def works_with(self, name: str) -> bool:
+        """Whether the scan folder `name` belongs to the strip under way: its preview, or a scan made of it."""
+        with self._lock:
+            known = {self._plan[1].get("name") if self._plan else None, self._strip_root,
+                     *(Path(p).name for p in (self._last_scan, self._folder) if p)}
+        return name in known or self._strip_of(name) in known - {None}
+
     def set_scans(self, folder: Path) -> bool:
         """Another scans folder for the jobs to come. False while a job runs: a job reads the folder as it goes."""
         with self._lock:
@@ -368,10 +375,16 @@ class Station(LivePicture):
         preview_bytes = session.pass_lines(meter.PRESCAN_DPI) * session.LINE_BYTES  # a preview made by the command line has no scan.json
         # (a preview made frame by frame has the size of a preview, but its frames are not at exposure 1: no plan comes from it)
         with self._lock:
-            loaded_at, holder_out = self._loaded_at, self._holder is False
+            loaded_at, holder_out, now = self._loaded_at, self._holder is False, self._plan
         if raw.exists() and loaded_at and raw.stat().st_mtime < loaded_at:  # made before the holder now inside was loaded (or taken out)
             if holder_out:
                 return {"error": "Frames are measured on a preview: press Preview first."}
+            # a scan made before is open: the frames are those of the strip in the scanner, once it was previewed
+            strip = self.scans / now[1]["name"] / "pass.raw" if now else None
+            if strip and strip.exists() and strip.stat().st_mtime >= loaded_at:
+                found = self.plan(strip.parent)
+                if "frames" in found:
+                    return {**found, "kept": True}
             return {"error": "The holder was loaded after this preview: press Preview to find the frames of the film inside."}
         if not raw.exists() or about.get("dpi", meter.PRESCAN_DPI) != meter.PRESCAN_DPI or raw.stat().st_size != preview_bytes or "frames" in about:
             # A whole scan is open: the frames of the last preview still stand while that film is in the holder. The
@@ -559,8 +572,10 @@ class Station(LivePicture):
         with self._lock:
             if self._busy not in STOPPABLE:
                 return
+            stopping = self._stopping  # by Stop or Eject already: an Eject keeps its way out
         self._logged("The computer goes to sleep: the scan is stopped")
-        self.cancel()
+        if not stopping:
+            self.cancel()
         end = time.monotonic() + seconds
         while time.monotonic() < end:
             with self._lock:  # what the program does with the files afterwards goes on when the computer is awake again

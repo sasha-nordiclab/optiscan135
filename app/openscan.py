@@ -23,7 +23,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from optiscan import atomic, editor8200i, framefind, frames, meter, models  # noqa: E402
+from optiscan import atomic, editor8200i, framefind, frames, meter, models, stored  # noqa: E402
 from optiscan.picture import chain, colour, crop, defects, detail, develop, fill, negative, noise, sharpness, stripes  # noqa: E402
 import joins  # noqa: E402  (app/joins.py)
 import jsonfile  # noqa: E402  (app/jsonfile.py)
@@ -971,7 +971,7 @@ class Scan(Exports):
             if src is None or not (src / "pass.raw").exists() or src.resolve() == self.dir.resolve():
                 return None
             width = frames.pass_width(src / "pass.raw")
-            with open(src / "pass.raw", "rb") as fh:
+            with open(stored.here(src / "pass.raw"), "rb") as fh:
                 mm = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
                 samples = frames.words(memoryview(mm), width)
                 data = np.frombuffer(samples, dtype="<u2").reshape(-1, width, 3)
@@ -995,7 +995,7 @@ class Scan(Exports):
 
     def with_pass(self, work):
         """work(samples, data) with pass.raw mapped; the mapping is closed after."""
-        with open(self.dir / "pass.raw", "rb") as fh:
+        with open(stored.here(self.dir / "pass.raw"), "rb") as fh:
             mm = mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ)
             view = memoryview(mm)
             samples = frames.words(view, self.width)

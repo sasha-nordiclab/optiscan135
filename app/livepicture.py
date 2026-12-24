@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from optiscan import frames, models, session  # noqa: E402
+from optiscan import frames, models, session, stored  # noqa: E402
 from optiscan.picture import fill, wide  # noqa: E402
 
 STRIP_PIXELS = 43  # every 43rd pixel of the sensor, as app/openscan.py's strip
@@ -159,8 +159,7 @@ class LivePicture:
                 n = len(range(first, min(first + count, have), step))
                 if n <= 0:
                     return np.zeros((0, width, 3), dtype="<u2"), have
-                data = np.memmap(path, dtype="<u2", mode="r", shape=(have, width, 3))
-                return np.array(data[first : first + (n - 1) * step + 1 : step]), have
+                return stored.Lines(path, width, have)[first : first + (n - 1) * step + 1 : step], have
             firsts = [(number, p) for number, p in enumerate(raw["passes"]) if p["pass_of_frame"] == 0]
             ready = {}  # pass number -> (path, first line, end line) of what is in its file
             for number, p in firsts:
@@ -181,8 +180,7 @@ class LivePicture:
             for path, lo, end in ready.values():
                 mine = (index >= lo) & (index < end)
                 if mine.any():
-                    data = np.memmap(path, dtype="<u2", mode="r", shape=(end - lo, width, 3))
-                    result[mine] = data[index[mine] - lo]
+                    result[mine] = stored.Lines(path, width, end - lo)[index[mine] - lo]
             return result, have
         except (OSError, ValueError):
             return None, 0  # the files are gone (the passes were joined while this looked) or not there yet
@@ -230,7 +228,7 @@ class LivePicture:
                 if not mine.any():
                     continue
                 dark, gain = self._levels(raw, p["exposure"])
-                sensor = np.memmap(raw["out"] / f"frame-{number + 1}-sensor.raw", dtype="<u2", mode="r", shape=(n, pixels, 3))
+                sensor = stored.Lines(raw["out"] / f"frame-{number + 1}-sensor.raw", pixels, n)
                 lines = index[a:b][mine]
                 at = p["at_line"] + p["lines"] - 1 - lines if p.get("reverse") else lines - p["at_line"]
                 distance = rows_apart(raw.get("model", models.OF135), p.get("dpi", raw["dpi"])) * (-1 if p.get("reverse") else 1)
@@ -292,7 +290,7 @@ class LivePicture:
     def _strip_from(self, path: Path, whole: int, width: int, k: int, kf: int, passes: list) -> None:
         """The live strip (coarse and fine rows, and the fill) from the pass.raw of a scan frames made at sensor speed 1,
         which gave no picture while it ran."""
-        data = np.memmap(path, dtype="<u2", mode="r").reshape(whole, width, 3)
+        data = stored.mapped(path).reshape(whole, width, 3)
         rows = [thin(data[i], STRIP_PIXELS) for i in range(0, whole, k)]
         fine = [thin(data[i], FINE_PIXELS) for i in range(0, whole, kf)]
         with self._lock:

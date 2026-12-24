@@ -20,12 +20,27 @@ preview's calibration: a quick pass at 300 dpi crosses what is not scanned, then
 without a scan bring it home first. See "Every scan from where the holder stands" in `docs/protocol.md`. Tried in
 the simulation only.
 
+## Scan: the scans made before
+
+The side tab Scans (put away 2026-12-11, back 2026-12-24 at the author's word) lists the scans folder, newest first; Folder… opens
+one from anywhere. Tried in the simulation only.
+
+- The corrections of the scan on screen are saved before another is opened (`openOnServer` in `scanner.js`). One that cannot be
+  opened is said under the list, and the scan on screen stays.
+- Such a scan is one of "before" (`Handler.earlier`) until the page opens another by itself: closing the app does not offer to
+  delete it, and Delete project… in Export does not forget the strip in the scanner unless it was a scan of it
+  (`Station.works_with`).
+- The Frames table stays that of the strip in the scanner (`Station.plan`), so the next frames are scanned as if nothing else were
+  open. A scan that ends is opened in the place of the one on screen, whose corrections are saved.
+
 ## Scan: when something fails, and when the app is closed
 
 Written 2026-12-22, tried on the model of the scanner and in the simulation only.
 
 - The computer does not go to sleep by itself while a job of the scanner runs or while the holder waits in the strip
-  (`desktop.Awake`; the display may go dark, and closing the lid still sends a laptop to sleep).
+  (`desktop.Awake`; the display may go dark, and closing the lid still sends a laptop to sleep). A Mac that is sent to sleep
+  stops the scan first, as Stop does (`desktop.on_sleep`, `Station.falls_asleep`); an Eject pressed before keeps its way
+  out, and a pass of a 135i goes on.
 - A failure is told as what it is (`scanner.fault`): the USB, the disk, the memory or the program itself. When it came
   in the middle of a pass the motor has stopped with the holder inside: the message says the way out, and after the
   next Connect only Eject is offered (`Station._broken`).
@@ -33,9 +48,17 @@ Written 2026-12-22, tried on the model of the scanner and in the simulation only
   more, the holder keeps its known place, and `passes.json` names the passes read whole until every one is joined.
 - A fault in the live picture stays there (`Station._live`): the pass goes on, the log of the Scan panel says it once.
 - A disk that fills up ends the pass as Stop does, also when it is found full only at the flush or the close of a file.
+- A scans folder kept by iCloud Drive (Documents is, on many Macs) may lose the contents of its files while a scan runs. A
+  mapped file then ends Python with a bus error (issue 31, 2026-12-24), so nothing is mapped while the scanner works
+  (`optiscan/stored.py`): the scan the frames are laid over gives its rows before the first pass (`FramesJob.lay_over`), the
+  crops of the live picture read what they show (`stored.Lines`). The joins after the passes still map their files
+  (`stored.mapped`), each brought back to the disk first: a file taken away during a join could still end the program, with
+  the passes on the disk or in iCloud. `desktop.cloud_of` tells such a folder; the note under Scans folder in Settings and
+  the one in the top bar (until it is clicked) say so. The default folder is still `~/Documents/OptiScan`. Tried with files
+  cut short under the program, not in iCloud.
 - Closing the window while the scanner works asks first: Stop and close, or Keep open. The window then stays until the
   scanner is at rest: the pass is stopped, the frames read whole are put together (for as long as it takes), the holder
-  comes out (`Station.release`).
+  comes out (`Station.release`). With nothing at work but a holder inside the window stays too, until the holder is out.
 
 ## Scan: a frame joined while the next one is scanned (off)
 
@@ -256,7 +279,8 @@ and their mean probability is at least `SURE`.
   it after the piece in work: the frame stays as it was, and the pieces already made are kept for the next Repair.
 - The marks go with the film when a frame is cut anew, also into two frames or one (`Marks.follow` in `app/dust.py`). Those
   outside every frame wait in marks.json and come back when a frame reaches them; the infrared picture is looked through only
-  where it was not before.
+  where it was not before. Frames added to the scan take them along, and nothing of the old pass comes into a frame scanned again
+  (`joins.carry_settings`).
 - `infrared.raw` of a scan stays when frames are added to it without infrared. The lines of those frames are 65535, clear
   film: no marks come from them.
 

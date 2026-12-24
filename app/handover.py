@@ -18,7 +18,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from optiscan import frames, meter, models, tiff  # noqa: E402
+from optiscan import frames, meter, models, stored, tiff  # noqa: E402
 from optiscan.picture import negative  # noqa: E402
 import jsonfile  # noqa: E402  (app/jsonfile.py)
 
@@ -82,7 +82,7 @@ def frame_of_preview(folder: Path, plan: dict, number: int) -> tuple[np.ndarray,
     raw = folder / "pass.raw"
     width = frames.pass_width(raw)
     dpi = meter.PRESCAN_DPI
-    data = np.memmap(raw, dtype="<u2", mode="r")
+    data = stored.mapped(raw)
     data = data[: len(data) // (width * 3) * (width * 3)].reshape(-1, width, 3)
     x0, x1 = int(w0) // PLAN_SCALE, -(-int(w1) // PLAN_SCALE)
     words = to_words(negative.window(data, x0, min(x1, len(data) - max(frames.shift(dpi))), int(y0), int(y1), dpi, False))

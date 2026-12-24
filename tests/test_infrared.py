@@ -1,9 +1,11 @@
 """Dust from an infrared pass (optiscan/picture/infrared.py), on synthetic film."""
+import itertools
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -297,8 +299,9 @@ class ByTheDust(unittest.TestCase):
     """The infrared laid on the colour by the dust in both, with no bar of a holder in sight (a panorama holder)."""
 
     @staticmethod
-    def film(late=120, drift=0.0, dust=60, seed=5, lines=2400, width=512):
-        """(infrared, colour as the scanner sends it with red 24 lines late) of one stretch of film."""
+    def film(late=120, drift=0.0, dust=60, seed=5, lines=2400, width=512, way=None, own=()):
+        """(infrared, colour as the scanner sends it with red 24 lines late) of one stretch of film. `way(y, x)`: the (lines, pixels)
+        a speck of the infrared lies off besides; `own`: specks (line, pixel) only the infrared has."""
         rng = np.random.default_rng(seed)
         ys, xs = rng.integers(40, lines - 40, dust), rng.integers(20, width - 20, dust)
         yy, xx = np.mgrid[0:lines, 0:width]
@@ -307,7 +310,11 @@ class ByTheDust(unittest.TestCase):
         for y, x in zip(ys, xs):
             picture[y:y + 5, x:x + 5] *= 0.5
             at = int(round(y + late + drift * y))
-            ir[max(0, at):max(0, at + 5), x:x + 5] *= 0.7
+            more, aside = way(y, x) if way else (0, 0)
+            at, xi = int(round(at + more)), int(round(x + aside))
+            ir[max(0, at):max(0, at + 5), max(0, xi):max(0, xi + 5)] *= 0.7
+        for y, x in own:
+            ir[y:y + 5, x:x + 5] *= 0.4
         ir[:, 200:206] *= 0.9                          # a scratch along the film tells nothing of the lines
         picture[:, 200:206] *= 0.6
         colour = np.zeros((lines, width, 3))
@@ -327,6 +334,145 @@ class ByTheDust(unittest.TestCase):
         self.assertIsNone(infrared.dust_place(self.film(seed=6)[0], colour, red=24))
         self.assertIsNone(infrared.dust_place(self.film(dust=0)[0], colour, red=24))
         self.assertIsNone(infrared.dust_place(ir[:900], colour[:900], red=24))  # too short to look 400 lines either way
+
+    def test_a_few_specks_that_happen_to_fit_are_not_believed(self):
+        _, colour = self.film()
+        rng = np.random.default_rng(5)
+        ys, xs = rng.integers(40, 2360, 60), rng.integers(20, 492, 60)       # the dust of that picture
+        for own in ([(ys[7] - 250, xs[7])], [(ys[7] - 250, xs[7]), (ys[9] - 250, xs[9])], [(700, 90)], [(700, 90), (1500, 300), (2100, 400)]):
+            own = [(int(y), int(x)) for y, x in own if y > 0]
+            self.assertIsNone(infrared.dust_place(self.film(dust=0, own=own)[0], colour, red=24), own)
+
+    def off_by(self, way, seed, **more):
+        """How far each speck of a film lies off the picture once laid: (lines, pixels), at most and in the middle of them."""
+        ir, colour = self.film(seed=seed, way=way, **more)
+        place = infrared.dust_place(ir, colour, red=24)
+        mark = np.zeros(ir.shape, np.uint16)
+        rng, dust = np.random.default_rng(seed), more.get("dust", 60)
+        lines, width = ir.shape
+        ys, xs = rng.integers(40, lines - 40, dust), rng.integers(20, width - 20, dust)
+        for i, (y, x) in enumerate(zip(ys, xs), 1):
+            down, aside = way(y, x)
+            at, xi = int(round(y + 120 + down)), int(round(x + aside))
+            if 0 <= at < lines - 5 and 0 <= xi < width - 5:
+                mark[at:at + 5, xi:xi + 5] = i
+        laid = infrared.moved_along(mark, place["late"], place["path"])
+        on = np.nonzero(laid)
+        which = laid[on]
+        many = np.maximum(np.bincount(which, minlength=dust + 1), 1)
+        middle = [np.bincount(which, weights=v, minlength=dust + 1) / many for v in on]
+        there = np.unique(which)
+        self.assertGreater(len(there), 0.7 * dust)
+        return place, np.stack([np.abs(m[there] - (v[there - 1] + 2)) for m, v in zip(middle, (ys, xs))], axis=1)
+
+    def test_the_dust_is_followed_where_the_holder_moves_unevenly(self):
+        place, off = self.off_by(lambda y, x: (6 * np.sin(y / 500), 0), 5, dust=90, lines=3600)
+        self.assertLess(np.percentile(off[:, 0], 90), 2.5)
+        self.assertFalse(place["path"]["aside"].any())
+        self.assertGreater(max(np.abs(v).max() for v in place["path"]["late"]), 3)
+
+    def test_a_picture_that_swung_aside_after_a_turn_is_followed(self):
+        """The first frame after a turn on an owner's 135i: 46 pixels aside and half a degree round, then back (issue 26)."""
+        def way(y, x):
+            much = float(np.interp(y, [0, 1500, 2100], [1, 1, 0]))
+            return much * (x - 256) * 0.008, 46 * much
+
+        place, off = self.off_by(way, 8, dust=220, lines=5000)
+        self.assertGreater(np.abs(place["path"]["aside"]).max(), 40)
+        self.assertLess(max(np.median(off, axis=0)), 2)
+        self.assertLess(np.percentile(off[:, 0], 90), 4)
+        self.assertLess(np.percentile(off[:, 1], 90), 8)      # where it swings back the pieces are longer than the swing is even
+
+    def test_a_piece_without_common_dust_does_not_turn_the_frame(self):
+        for seed in range(6):
+            rng = np.random.default_rng(100 + seed)
+            _, colour = self.film(seed=seed, dust=90, lines=3600)
+            ir, _ = self.film(seed=seed, dust=90, lines=3600)
+            ir[2400 + 120:] = rng.normal(45000, 900, ir[2400 + 120:].shape).astype(np.uint16)
+            for y, x in zip(rng.integers(2540, 3590, 40), rng.integers(20, 490, 40)):
+                ir[y:y + 5, x:x + 5] = 30000                              # dust of its own
+            place = infrared.dust_place(ir, colour, red=24)
+            for y in (300, 1800, 3300):
+                more = np.interp(y, place["path"]["lines"], place["path"]["late"][0]) if place["path"] else 0
+                self.assertAlmostEqual(place["late"][0] + place["late"][1] * y + more, 120, delta=4, msg=f"seed {seed}, line {y}")
+
+    def test_a_frame_with_little_dust_is_found_near_the_others(self):
+        import joins
+
+        with tempfile.TemporaryDirectory() as t:
+            out = Path(t)
+            for n in (1, 2):
+                ir, colour = self.film(late=118 + 4 * n, seed=n)
+                ir.tofile(out / (joins.INFRARED_PART % n))
+                colour.tofile(out / f"part-{n}.raw")
+            real, asked = infrared.dust_place, []
+
+            def place(infra, colour, red=0, reach=400):  # not sure of frame 2 over the whole reach
+                asked.append(reach)
+                return None if len(asked) == 2 else real(infra, colour, red, reach)
+
+            with mock.patch.object(infrared, "dust_place", place):
+                late = joins.infrared_place(out, 2, 512)
+            self.assertEqual((asked, late), ([400, 400, joins.NEIGHBOUR], {1: 0, 2: 0}))
+            said = json.loads((out / "infrared.json").read_text())["frames"]["2"]
+            self.assertEqual(said["by"], "dust")
+            self.assertAlmostEqual(said["late"], 126, delta=2)
+            again = real(np.fromfile(out / (joins.INFRARED_PART % 2), "<u2").reshape(-1, 512), self.film(late=126, seed=2)[1], red=24)
+            self.assertLess(abs(again["late"][0]), 2)
+
+    def test_a_frame_with_little_dust_can_be_written_down(self):
+        import joins
+
+        with tempfile.TemporaryDirectory() as t:
+            out = Path(t)
+            ir, colour = self.film(dust=12, lines=3600)     # the whole frame is sure, its pieces across are not
+            ir.tofile(out / (joins.INFRARED_PART % 1))
+            colour.tofile(out / "part-1.raw")
+            joins.infrared_place(out, 1, 512)
+            self.assertEqual(json.loads((out / "infrared.json").read_text())["frames"]["1"]["by"], "dust")
+
+    def test_after_the_swing_a_frame_is_neither_turned_nor_aside(self):
+        def way(y, x):
+            much = float(np.interp(y, [0, 1500, 2100], [1, 1, 0]))
+            return much * (x - 256) * 0.03, 46 * much
+
+        # dust after the swing in one half only; and hardly any there at all
+        count = itertools.count()
+        for name, clean in (("one half", lambda y, x: y > 2100 and x > 240), ("little", lambda y, x: y > 2100 and next(count) >= 16)):
+            with self.subTest(name):
+                ir, colour = self.film(seed=8, way=way, dust=220, lines=6000)
+                rng = np.random.default_rng(8)
+                for y, x in zip(rng.integers(40, 5960, 220), rng.integers(20, 492, 220)):
+                    if clean(y, x):
+                        ir[y + 118:y + 128, max(0, x - 2):x + 8] = 45000
+                place = infrared.dust_place(ir, colour, red=24)
+                path = place["path"]
+                self.assertGreater(np.abs(path["aside"]).max(), 40)
+                y = 5400
+                for late in path["late"]:
+                    self.assertAlmostEqual(place["late"][0] + place["late"][1] * y + np.interp(y, path["lines"], late), 120, delta=4)
+                self.assertLess(abs(np.interp(y, path["lines"], path["aside"])), 4)
+
+    def test_a_frame_scanned_the_other_way_is_not_laid_as_its_neighbours(self):
+        import joins
+
+        one = lambda n, way, light: [{"frame": n, "pass_of_frame": -1, "crossing": True, "dpi": 300},  # noqa: E731
+                                     {"frame": n, "pass_of_frame": 0, "reverse": way}, {"frame": n, "pass_of_frame": 1, "reverse": not way},
+                                     {"frame": n, "pass_of_frame": -1, "infrared": True, "crossing": True, "reverse": light}]
+        ways = joins.infrared_ways(one(1, True, False) + one(2, True, False) + one(3, True, True))
+        self.assertEqual(ways, {1: False, 2: False, 3: True})
+        with tempfile.TemporaryDirectory() as t:
+            out = Path(t)
+            for n in (1, 2, 3):
+                ir, colour = self.film(late=104, dust=0 if n == 3 else 60, seed=n)
+                ir.tofile(out / (joins.INFRARED_PART % n))
+                colour.tofile(out / f"part-{n}.raw")
+            with mock.patch.object(infrared, "along_shift", return_value=0):  # what the bars said of frame 3, and it is right
+                self.assertEqual(joins.infrared_place(out, 3, 512, ways=ways)[3], 0)
+            for n in (1, 2):
+                self.film(late=104, seed=n)[0].tofile(out / (joins.INFRARED_PART % n))
+            with mock.patch.object(infrared, "along_shift", return_value=0):
+                self.assertAlmostEqual(joins.infrared_place(out, 3, 512)[3], 104, delta=2)
 
     def test_the_editor_lays_every_frame_and_a_clean_one_as_its_neighbours(self):
         import joins

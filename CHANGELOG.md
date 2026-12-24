@@ -12,11 +12,16 @@ From what owners of an OpticFilm 8200i and a 135i sent. Nothing of this has run 
 - **OpticFilm 135i: the infrared lay about a millimetre beside the picture in a panorama holder**, which has no bars to
   place it by, and nearly every mark missed its dust. It is placed by the dust itself now, in every holder. Reported by
   alfonscarpio. A scan already made keeps its old infrared: scan the frames again.
+- **OpticFilm 135i: the infrared follows the dust along the frame**, because the holder does not move quite evenly, and also where
+  the first frame after a turn swings aside, as tsaijack measured on theirs. Only the infrared: the picture of such a frame is not
+  straightened.
 - **A long scratch along the film was marked and repaired in pieces only.** It is marked along its whole length now, and
   repaired where it is faint too, also when marked by hand.
 - **An export never writes over an earlier one**: a file that is there stays, the new one is called `frame-1-v2`, `-v3` and so on.
 - **Dust marks stay when a frame is cut anew**, also when two frames are made one or one is made two. What lies outside the
   new frame comes back when the frame reaches it again.
+- **Scans made before can be opened again**: Scan › Scans lists what is in the scans folder, with every scan's corrections as they
+  were left, so film can be scanned now and edited another day. Closing the app does not ask whether to delete such a scan.
 - **A dust repair can be stopped**; the next Repair goes on from the pieces already made. All three asked for by alfonscarpio.
 - Edit: hold `\` to see the frame without its corrections, or press the picture in the plain look (Space). By sipkewoudstra.
 - **Dark parts of a negative came out plain black** in frames the program makes darker (much sky over a dark street).
@@ -27,10 +32,15 @@ From what owners of an OpticFilm 8200i and a 135i sent. Nothing of this has run 
 - A picture too large for a TIFF (4 GB) is refused in words.
 - **A Mac that goes to sleep during a scan** (the lid closed, Sleep chosen) stops the scan first, as Stop does. A pass of
   a 135i cannot be ended where it is and goes on.
+- **A scans folder in iCloud Drive could end the program in the middle of a scan**, with the holder inside: macOS took a file off
+  the disk that the program was reading. While the scanner works such files are read in another way now, and one that is gone
+  costs a piece of the live picture and not the scan. Settings › General and the top bar say when the scans folder is kept by
+  iCloud Drive or another cloud service. Reported by sipkewoudstra.
 - Frames added to a scan or a preview: a full disk or a crash in the middle left a scan that looked whole and was not.
 - A program killed in a run of frames leaves beside the passes already read what they are developed with. The app does
   not put them together by itself yet.
 - JPEG files name their resolution, the scanner and this program.
+- The Instagram export of a very grainy frame failed, and the rest of the export with it.
 
 ## 0.2.1 (2026-12-23)
 

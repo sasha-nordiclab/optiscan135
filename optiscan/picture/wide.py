@@ -33,7 +33,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import atomic, shading
+from .. import atomic, shading, stored
 from .threads import in_order
 
 GAIN_MOST = 0xFFFF / shading.UNITY_GAIN  # the most an entry of the chip's table can hold
@@ -158,7 +158,7 @@ def develop(directory: Path, report=print, sensor: str = "sensor.raw", out: str 
     directory = Path(directory)
     dark, gain, info = levels(directory, exposure)
     pixels = info["line_pixels"]
-    sensor = lines_of(np.memmap(directory / sensor, dtype="<u2", mode="r"), pixels)
+    sensor = lines_of(stored.mapped(directory / sensor), pixels)
     info["dpi"] = dpi or info["dpi"]
     distance = row_distance(info["dpi"]) * (-1 if reverse else 1)
     path = directory / out
@@ -181,7 +181,7 @@ def halve(path: Path, width: int, lines: int | None = None) -> int:
     told the new dpi and lines. The "half resolution" scan: the normal scan with twice the averaging along, and the
     editor's export of a pass at 1800 dpi averages the pixel pairs across too. Returns the lines written."""
     path = Path(path)
-    src = np.memmap(path, dtype="<u2", mode="r")
+    src = stored.mapped(path)
     src = src[: len(src) // (width * 3) * width * 3].reshape(-1, width, 3)
     tmp = path.with_name(path.name + ".half")
     n = 0

@@ -216,7 +216,10 @@ class Round(Rounds):
         (self.folder / scanner.PREFS_FILE).write_text(json.dumps({"infrared_mode": "separate", "infrared_dpi": 1800}))
         io, station = self.connected()
         self.preview(station)
-        s = self.frames(station, 6)
+        import framesjob
+        with mock.patch.object(framesjob, "infrared_place", wraps=framesjob.infrared_place) as placed:
+            s = self.frames(station, 6)
+        self.assertEqual(placed.call_args.args[4], {1: False})  # one exposure on the way back, the infrared forward
         self.assertIsNone(s["error"])
         self.assertEqual([p["infrared"] for p in io.passes][-2:], [False, True])
         stored = infrared.stored(Path(s["last_scan"]), 5184, 36219)

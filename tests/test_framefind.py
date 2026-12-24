@@ -6,12 +6,13 @@ holder, and a 135i owner's VueScan preview of a strip holder with its bars cut a
 
 import json
 import mmap
+import tempfile
 import unittest
 from pathlib import Path
 
 import numpy as np
 
-from optiscan import framefind, frames, session
+from optiscan import framefind, frames, meter, models, session
 
 ROOT = Path(__file__).resolve().parent.parent
 SCANS = ROOT / "local" / "scans"
@@ -192,6 +193,22 @@ class APass(unittest.TestCase):
                 self.assertEqual("along" in about, abs(mm) > 1)
                 for new, was in zip(windows, usual):
                     self.assertLessEqual(max(abs(new[0] - n - was[0]), abs(new[1] - n - was[1])), 2)
+
+    def test_the_frames_of_a_135i_and_of_the_command_go_with_the_holder_too(self):
+        samples, n = a_pass(range(6)), 15
+        moved = np.ascontiguousarray(np.roll(np.asarray(samples).reshape(-1, frames.WIDTH, 3), n, axis=0).ravel())
+        for windows, was in ((meter.frame_windows(frames.words(memoryview(moved)), 300, model=models.OF135I)[0],
+                              meter.frame_windows(samples, 300, model=models.OF135I)[0]),):
+            self.assertEqual(len(windows), 6)
+            for new, old in zip(windows, was):
+                self.assertLessEqual(max(abs(new[0] - n - old[0]), abs(new[1] - n - old[1])), 2)
+        said = []
+        with tempfile.TemporaryDirectory() as t:
+            frames.save(frames.words(memoryview(moved)), Path(t), report=said.append, dpi=300)
+        for text, old in zip(said, frames.find_windows(samples, 300)):
+            first = int(text.split("lines ")[1].split("-")[0])
+            self.assertLessEqual(abs(first - n - old[0]), 2)
+        self.assertEqual(len(said), 6)
 
     def test_a_window_too_dark_to_see_is_put_at_its_known_place(self):
         found = framefind.find_frames(a_pass([0, 1, 3, 4, 5]), 300)

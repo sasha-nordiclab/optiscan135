@@ -436,6 +436,26 @@ class AutoGrey(unittest.TestCase):
         n = develop.measure_auto([light, dark])
         self.assertLess(n["frames"][0]["shift"], n["frames"][1]["shift"])
 
+    def test_the_black_and_the_white_of_a_frame_are_measured_on_the_curve_it_is_drawn_with(self):
+        light, dark = self.picture([0.12, 0.8, 0.9, 1.0, 1.1]), self.picture([0.0, 0.1, 0.2, 0.3, 1.1])
+        n = develop.measure_auto([light, dark])
+        f = n["frames"][0]
+        self.assertLess(f["shift"], -0.02)
+        d = develop.auto_density(develop.negative.film_only(light), n, f["shift"])
+        x = develop.negative.linear(develop.as_picture(d), develop._LOW, develop._HIGH, chain.RANGE, develop._ONE, n["exposure"], 0.0)
+        np.testing.assert_allclose((f["black"], f["white"]), develop.negative.ends(x), rtol=1e-6)
+        flat = develop.auto_density(develop.negative.film_only(light), n)
+        plain = develop.as_picture(np.clip(flat + f["shift"], 0, 1))
+        self.assertNotAlmostEqual(f["black"], develop.negative.ends(develop.negative.linear(plain, develop._LOW, develop._HIGH, chain.RANGE, develop._ONE, n["exposure"], 0.0))[0], places=6)
+
+    def test_a_very_grainy_post_is_written_too(self):
+        noise = np.random.default_rng(1).integers(0, 256, (1350, 1080, 3), dtype=np.uint8)
+        with tempfile.TemporaryDirectory() as t:
+            self.assertGreater(develop.save_jpeg(noise, Path(t) / "a.jpg", 92), 1080 * 1350)
+            with Image.open(Path(t) / "a.jpg") as p:
+                self.assertEqual(p.size, (1080, 1350))
+                p.load()
+
     def test_the_shadows_of_a_frame_made_darker_are_kept(self):
         d = np.linspace(0.0, 1.0, 2001)
         for shift in (-0.05, -0.24, -0.4):

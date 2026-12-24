@@ -12,12 +12,12 @@
 <script type="application/json" id="prefs">{}</script>
 </head>
 <body>
-<nav id="tabs"><div id="logo" title="NordicLab OptiScan 135: an open driver and film editor for the Plustek OpticFilm 135"><span class="lab">NordicLab</span><b>OptiScan</b><i>135</i></div><button data-tab="scan" class="on" title="The scanner: resolution, exposure, preview and scan, the quality of the scan, calibration. The pass is shown as the sensor read it, a negative">Scan</button><button data-tab="cut" title="The whole pass as a positive: set where the frames are cut and which way up they are">Cut</button><button data-tab="edit" title="Colour, tone and detail of the frames">Edit</button><!-- The Dust window is shown for the time being, for trying its repair (2026-12-12); it was put away 2026-12-10 until the repair works. --><button data-tab="dust" title="Mark dust and scratches on the frames of the open scan, repair them and check the result">Dust</button><button data-tab="export" title="Which frames go out, in which formats and into which folders">Export</button><a id="update-note" hidden title="A newer version of OptiScan is out: open its page"></a></nav>
+<nav id="tabs"><div id="logo" title="NordicLab OptiScan 135: an open driver and film editor for the Plustek OpticFilm 135"><span class="lab">NordicLab</span><b>OptiScan</b><i>135</i></div><button data-tab="scan" class="on" title="The scanner: resolution, exposure, preview and scan, the quality of the scan, calibration. The pass is shown as the sensor read it, a negative">Scan</button><button data-tab="cut" title="The whole pass as a positive: set where the frames are cut and which way up they are">Cut</button><button data-tab="edit" title="Colour, tone and detail of the frames">Edit</button><!-- The Dust window is shown for the time being, for trying its repair (2026-12-12); it was put away 2026-12-10 until the repair works. --><button data-tab="dust" title="Mark dust and scratches on the frames of the open scan, repair them and check the result">Dust</button><button data-tab="export" title="Which frames go out, in which formats and into which folders">Export</button><a id="update-note" hidden title="A newer version of OptiScan is out: open its page"></a><a id="cloud-note" hidden title="The scans folder is kept by a cloud service, which may take scans off this disk: open the settings"></a></nav>
 <iframe id="dust-tab" title="Dust and scratches" hidden></iframe>
 <div id="busy">Loading…</div>
 <div id="app" class="tab-scan">
   <aside id="controls" data-fit="scroll-y">
-    <div id="side-tabs" class="seg" title="The scanner step by step with the quality of the scan, or the calibration"><button data-v="scanner" title="The scanner, from top to bottom in the order of the work, and how full the sensor is in every frame">Scanner</button><!-- 2026-12-11: opening other scans is put away; the program works with what was scanned in this session. <button data-v="scans" title="Open a scan made before">Scans</button> --><button data-v="calibration" title="The calibration of the sensor: the pixels that read wrong, the noise">Calibration</button></div>
+    <div id="side-tabs" class="seg" title="The scanner step by step with the quality of the scan, or the calibration"><button data-v="scanner" title="The scanner, from top to bottom in the order of the work, and how full the sensor is in every frame">Scanner</button><button data-v="scans" title="The scans made before: open one to go on with its frames; its corrections are as they were left">Scans</button><button data-v="calibration" title="The calibration of the sensor: the pixels that read wrong, the noise">Calibration</button></div>
     <section id="scanner">
       <h2>Scanner</h2>
       <div class="step-head"><h3 class="step" title="The scanner on, the holder in">Connect</h3><div id="sc-status" title="What the scanner reports now"></div></div>
@@ -49,10 +49,10 @@
       <div id="sc-hand-note" class="note"></div>
       <div class="row"><button id="sc-hand-preview" title="A quick look at the frame in the window, 600 dpi, some ten seconds; it finds the exposure the film of this frame takes. Then the infrared pass for the dust, about as long again (Settings, Infrared capture): the scan uses it if the holder has not been moved. Stop during it keeps the preview">Preview</button><button id="sc-hand-scan" class="big" title="Scan the frame in the window and add it to the scan of this film (New strip starts another)">Scan frame</button></div>
     </section>
-    <!-- 2026-12-11: the section stays in the DOM, hidden, because scanner.js binds its controls (#scan-list, #open-scan, #open-folder, #scan-folder) without checking they exist. -->
-    <section id="scans" hidden>
+    <section id="scans">
       <h2>Scans</h2>
-      <div class="row tools"><select id="scan-list" title="The scans in the folder, newest first"></select><button id="open-scan" title="Open the chosen scan">Open</button><button id="open-folder" title="Open a folder with a pass.raw from anywhere">Folder…</button></div>
+      <div class="row tools"><select id="scan-list" title="The scans in the folder, newest first"></select></div>
+      <div class="row"><button id="open-scan" title="Open the chosen scan">Open</button><button id="open-folder" title="Open a folder with a pass.raw from anywhere">Folder…</button></div>
       <div id="scan-folder" class="note" title="Where the scans are kept"></div>
     </section>
     <section id="calibration">
@@ -176,6 +176,7 @@
     <label class="field" title="OpticFilm 135, scans of frames at 3600 or 1800: the passes of a frame are put together while the scanner reads the next one, so that less is left to wait for at the end. The file is the same. Not tried on a scanner yet">Join frames during the scan <input type="checkbox" id="set-joinahead"></label>
     <h3 title="Where the passes are written and the list of scans comes from">Scans folder</h3>
     <div id="set-folder" class="note folder" title="The folder of the scans"></div>
+    <div id="set-folder-cloud" class="note" hidden></div>
     <div class="row"><button id="set-folder-choose" title="Choose another folder for the scans">Choose…</button><button id="set-folder-default" title="Go back to the folder the program starts with, Documents/OptiScan">Default</button><button id="set-folder-show" title="Show the folder in the Finder">Show</button></div>
     <h3 title="They are read while a holder is loaded and nothing runs; the Eject button always ejects.">Scanner buttons</h3>
     <label class="field" title="What the Positive button of the scanner does">Positive <select id="sc-button-positive"><option value="none">Nothing</option><option value="preview">Preview</option><option value="scan">Scan</option><option value="eject">Eject</option></select></label>

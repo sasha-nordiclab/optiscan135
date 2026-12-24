@@ -16,10 +16,10 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from optiscan import frames, framescan, meter, models, session  # noqa: E402
+from optiscan import frames, framescan, meter, models, session, stored  # noqa: E402
 from optiscan.picture import fill, wide  # noqa: E402
 import jsonfile  # noqa: E402  (app/jsonfile.py)
-from joins import (INFRARED_PART, across_window, cut_windows, infrared_parts, infrared_place, join_frames, join_infrared,  # noqa: E402
+from joins import (INFRARED_PART, across_window, cut_windows, infrared_parts, infrared_place, infrared_ways, join_frames, join_infrared,  # noqa: E402
                    join_passes, join_preview, made_at, model_of, own_fills, preview_place, scale_for, station_model, table_level)
 from livepicture import (ALIGN_REACH, ALIGN_ROWS, FINE, FINE_PIXELS, FINE_WIDTH, STRIP_PIXELS, STRIP_WIDTH, film_columns,  # noqa: E402
                          fine_step, strip_step, thin)
@@ -42,7 +42,8 @@ class FramesJob:
     name: str = ""   # the preview the scans of this film go back to
     passes: list = field(default_factory=list)
     base: Path | None = None  # the scan the frames are laid over: the frames left out stay as they are there
-    kept: np.ndarray | None = None  # its lines
+    kept: stored.Lines | None = None  # its lines
+    kept_rows: dict = field(default_factory=dict)  # its rows for the live picture, {lines between rows: [rows]}
     ahead: object = None  # app/ahead.py: makes the frames while the next ones are scanned
     notes: list = field(default_factory=list)  # what the person should know of this scan, a sentence each
 
@@ -100,28 +101,31 @@ class FramesJob:
 
     def lay_over(self, base: Path | None) -> None:
         """The frames scanned now are laid over the pass of `base`, where it has one of this size."""
-        self.base = self.kept = None
+        self.base, self.kept, self.kept_rows = None, None, {}
         if base is None:
             return
         try:
             if (base / "pass.raw").stat().st_size == self.out_whole * self.width * 6:
-                self.kept = np.memmap(base / "pass.raw", dtype="<u2", mode="r").reshape(self.out_whole, self.width, 3)
-                self.base = base
+                kept = stored.Lines(base / "pass.raw", self.width)
+                # read now, before the scanner moves: while a pass comes nothing waits for this file (`between`)
+                # the rows count lines of the pass made here; the scan before is in its own (half resolution: 1800 dpi)
+                self.kept_rows = {step: [thin(kept[at * self.out_whole // self.whole], pixels) for at in range(0, self.whole, step)]
+                                  for step, pixels in ((self.k, STRIP_PIXELS), (self.kf, FINE_PIXELS))}
+                self.base, self.kept = base, kept
         except OSError:
             pass
 
-    def between(self, rows: list, upto: int, step: int, pixels: int, width: int) -> list:
+    def between(self, rows: list, upto: int, step: int, width: int) -> list:
         """The rows of the strip from the end of `rows` up to row `upto`: of the pass before, else empty."""
         if self.kept is None:
             return list(np.zeros((max(0, upto - len(rows)), width, 3), dtype="<u2"))
-        # the rows count lines of the pass made here; the scan before is in its own (half resolution: 1800 dpi)
-        return [thin(self.kept[i * step * self.out_whole // self.whole], pixels) for i in range(len(rows), min(upto, -(-self.whole // step)))]
+        return self.kept_rows[step][len(rows) : upto]
 
     def fill_up(self, rows: list, fine: list, line: int | None = None) -> None:
         """The live picture's coarse and fine rows filled up to `line` of the pass (its end when not said)."""
         line = self.whole if line is None else line
-        rows.extend(self.between(rows, -(-line // self.k), self.k, STRIP_PIXELS, STRIP_WIDTH))
-        fine.extend(self.between(fine, -(-line // self.kf), self.kf, FINE_PIXELS, FINE_WIDTH))
+        rows.extend(self.between(rows, -(-line // self.k), self.k, STRIP_WIDTH))
+        fine.extend(self.between(fine, -(-line // self.kf), self.kf, FINE_WIDTH))
 
 
 class FramesView:
@@ -301,7 +305,7 @@ def preview_lines(scans: Path, name: str):
     """The lines of preview `name`, to place the frames by; None when there is none to go by: the frames then stay where
     the arithmetic puts them."""
     try:
-        return np.memmap(scans / name / "pass.raw", dtype="<u2", mode="r").reshape(session.pass_lines(framescan.PREVIEW_DPI), frames.WIDTH, 3)
+        return np.fromfile(scans / name / "pass.raw", dtype="<u2").reshape(session.pass_lines(framescan.PREVIEW_DPI), frames.WIDTH, 3)
     except (OSError, ValueError):
         return None
 
@@ -345,12 +349,12 @@ def put_together(job: FramesJob, scans: Path) -> dict:
     fills.update({n: said["fill"] for n, said in ahead.items() if said["fill"]})
     infrared_parts(out, job.passes, width)  # before the join too: to the join they are crossings
     joined = join_passes(out, job.passes, len(chosen), job.dpi, width, {n: said["said"] for n, said in ahead.items()})
-    infrared_late = infrared_place(out, len(chosen), width, job.dpi)
+    infrared_late = infrared_place(out, len(chosen), width, job.dpi, infrared_ways(job.passes))
     if seen is not None:
         try:
             at = []
             for n, f in enumerate(chosen, 1):
-                part = np.memmap(out / f"part-{n}.raw", dtype="<u2", mode="r").reshape(-1, width, 3)
+                part = stored.mapped(out / f"part-{n}.raw").reshape(-1, width, 3)
                 # in the lines of the frame's cut, which is its window here
                 # (a frame at the far end may reach past the last line of the pass: join_frames leaves those lines out;
                 # held back to fit, its picture lay 126 lines off its window, the author's scan of 2026-12-13)

@@ -488,7 +488,8 @@ def steps(m: Model, program: str = "the scanning program", chosen: list | None =
             Step("cycle", "Start the scanner afresh", "cycle", "The driver's start is on record from a scanner that was just switched on.",
                  ("Quit every scanning program.", "Take the film holder out of the scanner.", "Switch the scanner off with its button or unplug its power.",
                   "Wait until this page tells you to switch it on again.")),
-            *[s for s in trials(m) if (s.usual if chosen is None else s.id in chosen)],
+            # ("stuck" is always there: what the scanner says of a holder left inside sends the owner to it)
+            *[s for s in trials(m) if s.id == "stuck" or (s.usual if chosen is None else s.id in chosen)],
             Step("pack", "Make the file to send", "pack", "Puts the logs of every command and your answers into one file."),
         ]
     return [

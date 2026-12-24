@@ -3,6 +3,7 @@ driver and a recording one. No scanner and no USB; passes are written under a
 temporary directory."""
 
 import itertools
+import os
 import sys
 import tempfile
 import threading
@@ -129,6 +130,24 @@ class Order(Base):
         station.eject(); wait(station)
         station.prepare(); s = wait(station)  # the simulation takes the new connection for a power cycle
         self.assertEqual((s["error"], s["status"]["simulated_state"]), (None, "loaded"))
+
+    def test_an_earlier_scan_open_keeps_the_frames_of_the_strip_inside(self):
+        from optiscan import meter, session
+        station, now = scanner.Station(lambda report: None, self.scans), time.time()
+        before, preview = self.scans / "20261201-100000", self.scans / "20261224-100000"
+        for folder, made, dpi in ((before, now - 86400, 3600), (preview, now, meter.PRESCAN_DPI)):
+            folder.mkdir(parents=True)
+            with open(folder / "pass.raw", "wb") as f:
+                f.truncate(session.pass_lines(dpi) * session.LINE_BYTES)
+            os.utime(folder / "pass.raw", (made, made))
+        station._loaded_at, station._holder = now - 60, True
+        self.assertIn("press Preview", station.plan(before)["error"])  # no preview of this strip yet
+        raw = preview / "pass.raw"
+        key = (str(preview), raw.stat().st_mtime_ns, scanner.holder_choice(self.scans), station._longest(scanner.model_of(preview)))
+        station._plan = (key, {"name": preview.name, "frames": [{"number": 1}]})
+        self.assertEqual(station.plan(before), {"name": preview.name, "frames": [{"number": 1}], "kept": True})
+        station._holder = False
+        self.assertIn("error", station.plan(before))
 
     def test_an_eject_drops_the_preview_and_a_new_strip_forgets_the_scan(self):
         station = self.simulated()

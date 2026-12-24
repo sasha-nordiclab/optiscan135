@@ -263,6 +263,35 @@ class Chain(Base):
         self.assertTrue(slept.is_set() and not sleeper.is_alive())
         self.assertIn("goes to sleep", " ".join(station.snapshot()["log"]))
 
+    def test_an_eject_pressed_before_the_computer_falls_asleep_still_brings_the_holder_out(self):
+        station = self.station()
+        self.stop_in(station, 2, eject=True)
+        cancel, sleepers = station._driver.cancel, []
+
+        def then_asleep():
+            cancel()
+            if not sleepers:
+                sleepers.append(threading.Thread(target=station.falls_asleep))
+                sleepers[0].start()
+
+        station._driver.cancel = then_asleep
+        station.scan_frames({"name": "preview", "exposures": [3, 2, 2], "mirror": False})
+        s = wait(station)
+        sleepers[0].join(5)
+        self.assertIn("goes to sleep", " ".join(s["log"]))
+        self.assertIn("Cancelled. Holder out.", s["message"])
+        self.assertEqual((s["holder"], station._driver.state), (False, "out"))
+
+    def test_the_sleep_does_not_wait_for_a_join(self):
+        station = self.station()
+        with station._lock:
+            station._busy, station._activity = "scan", {"stage": "joining"}
+        began = time.monotonic()
+        station.falls_asleep(5)
+        self.assertLess(time.monotonic() - began, 2)
+        with station._lock:
+            station._busy = station._activity = None
+
     def test_stop_keeps_the_frames_read_whole(self):
         station = self.station()
         self.stop_in(station, 3)

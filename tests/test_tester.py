@@ -750,6 +750,18 @@ class TestEveryTrial(TesterCase):
         self.assertTrue(said.startswith("Free some space"))
         self.assertIn("Go on with Bring the holder out", said)
 
+    def test_the_step_for_a_holder_that_stays_inside_is_always_there(self):
+        run = self.begin_with(0x1436)
+        for chosen in (None, ["six"]):
+            if chosen is None:
+                run.data["chosen"] = None
+            else:
+                run.choose_checks(chosen, "")
+            ids = [s.id for s in run.steps()]
+            self.assertIn("stuck", ids)
+            self.assertLess(len(ids), len(plan.trials(run.model())))
+            self.assertIn((run.step("stuck").title, "out"), run._ways_out(run.step("six")))
+
     def test_room_is_asked_for_a_scan_and_never_for_the_way_out(self):
         run = self.begin_with(0x1436)
         for command in ("start", "load"):

@@ -250,7 +250,12 @@ def save(samples, directory, report=print, dpi: int = DPI, mirror: bool = False,
     """Write frame-1.tif ... into `directory`; returns the paths. `mirror`
     as in `rows`."""
     paths = []
-    for number, (x0, x1, y0, y1) in enumerate(find_windows(samples, dpi, width), 1):
+    try:  # the lines the holder lies off along the film, as the editor has them; without numpy its windows are taken at their usual place
+        from . import framefind
+        off = framefind.frame_windows(samples, dpi, width)[1].get("along", 0)
+    except ImportError:
+        off = 0
+    for number, (x0, x1, y0, y1) in enumerate(find_windows(samples, dpi, width, off=off), 1):
         path = directory / f"frame-{number}.tif"
         across, along = picture_steps(dpi, width)
         w, h = (x1 - x0) // along, (y1 - y0) // across

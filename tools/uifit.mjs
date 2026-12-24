@@ -444,6 +444,8 @@ async function walk(phase) {
       await tab("scan");
       await check(`${T} scan`);
       await folded(`${T} scan`);
+      await side("scans");
+      await check(`${T} scan / scans`);
       await side("calibration");
       await check(`${T} scan / calibration`);
       await side("scanner");
@@ -462,7 +464,7 @@ async function walk(phase) {
       await check(`${T} scan`);
       await folded(`${T} scan`);
       await loupe(`${T} scan view`, "#scan-view", "#sv-bar", null);
-      await side("calibration"); await check(`${T} scan / calibration`); await side("scanner");
+      await side("scans"); await check(`${T} scan / scans`); await side("calibration"); await check(`${T} scan / calibration`); await side("scanner");
       await tab("cut");
       await check(`${T} cut table`);
       await folded(`${T} cut table`);

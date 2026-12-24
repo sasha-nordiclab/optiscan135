@@ -244,8 +244,8 @@ class Served(Base):
         (self.scans / "odd name" / "pass.raw").write_bytes(b"\0" * (W * 6 * 10))
         code, listing = self.call("/api/scans")
         labels = {e["name"]: e["label"] for e in listing}
-        self.assertEqual(labels["20261208-163500"], "8 Dec 2026 16:35 · 300 dpi preview")
-        self.assertEqual(labels["20261207-201306-flip"], "7 Dec 2026 20:13 · 300 dpi preview · flip")
+        self.assertEqual(labels["20261208-163500"], "8 Dec 2026 16:35 · preview")
+        self.assertEqual(labels["20261207-201306-flip"], "7 Dec 2026 20:13 · preview · flip")
         self.assertEqual(labels["odd name"], "odd name · 10 lines")
         self.assertEqual([e["name"] for e in listing][0], "odd name")  # reverse order of the names
         code, folder = self.call("/api/scans/folder")

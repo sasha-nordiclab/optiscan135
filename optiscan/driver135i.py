@@ -36,7 +36,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import atomic, framescan, load as load_seq, models, of135i, runlog, scan as scan_seq, session
+from . import atomic, framescan, load as load_seq, models, of135i, runlog, scan as scan_seq, session, stored
 from .driver import WAIT_SLICE_SECONDS, Driver, Refused, Stopped, table_level
 from .sequence import LAMP, LOADER, Aborted
 
@@ -81,7 +81,7 @@ def narrowed(source: Path, path: Path, about: dict) -> Path:
     """`path` (5184 pixels a line) of a file of widened lines, with the .json optiscan/picture/wide.py writes."""
     import numpy as np
 
-    wide = np.memmap(source, dtype="<u2", mode="r")
+    wide = stored.mapped(source)
     lines = len(wide) // (2 * PIXELS * 3)
     wide = wide[: lines * 2 * PIXELS * 3].reshape(lines, 2 * PIXELS, 3)
     with atomic.writing(path) as f:

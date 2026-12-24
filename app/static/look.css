@@ -39,7 +39,7 @@ html[data-look="contrast"] #tabs button { margin: 0; border: 0; border-radius: 0
 html[data-look="contrast"] #tabs button:hover:not(.on) { color: #000; background: rgba(0, 0, 0, .12); }
 html[data-look="contrast"] #tabs button.on { background: #0b0b0b; color: var(--accent); box-shadow: none; }
 html[data-look="contrast"] .seg button.on, html[data-look="contrast"] #viewbar .tog.on { background: var(--accent); color: #000; }
-html[data-look="contrast"] #update-note { color: #000; border-color: #000; border-radius: 0; font-weight: 700; }
+html[data-look="contrast"] #update-note, html[data-look="contrast"] #cloud-note { color: #000; border-color: #000; border-radius: 0; font-weight: 700; }
 html[data-look="contrast"] #settings, html[data-look="contrast"] .card, html[data-look="contrast"] .ex-card, html[data-look="contrast"] .fcard { border-radius: 0; }
 html[data-look="contrast"] #curves-box summary { color: var(--accent); font-weight: 800; }
 html[data-look="contrast"] input[type=range]::-webkit-slider-thumb { border-radius: 0; width: 7px; background: var(--accent); box-shadow: none; }

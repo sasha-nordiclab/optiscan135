@@ -178,11 +178,11 @@ class ScannerPanelTests(unittest.TestCase):
         self.scanner = need(self, "scanner")
 
     def test_panel_is_an_aside_with_side_tabs(self):
-        """Scanner and Calibration are the side tabs of the left panel, in this order (Scans is put away since 2026-12-11)."""
+        """Scanner, Scans and Calibration are the side tabs of the left panel, in this order (Scans is back since 2026-12-24)."""
         self.assertEqual(self.panel.tag, "aside")
         tabs = under(need(self, "side-tabs"), "button")
-        self.assertEqual([b.attrs.get("data-v") for b in tabs], ["scanner", "calibration"])
-        self.assertEqual([b.text for b in tabs], ["Scanner", "Calibration"])
+        self.assertEqual([b.attrs.get("data-v") for b in tabs], ["scanner", "scans", "calibration"])
+        self.assertEqual([b.text for b in tabs], ["Scanner", "Scans", "Calibration"])
         self.assertTrue(need(self, "side-tabs").inside(self.panel))
 
     def test_step_headings_in_order(self):
@@ -280,9 +280,11 @@ class WordsTests(unittest.TestCase):
                 self.assertNotIn("data-icon", n.attrs, f"#{panel}: {n.attrs.get('id') or n.text}")
                 self.assertTrue(n.text, f"#{panel}: a button without words: {n.attrs.get('id')}")
 
-    def test_opening_scans_is_put_away(self):
-        """The Scans side tab is gone and its section stays in the DOM, hidden, for scanner.js, which binds its controls."""
-        self.assertTrue(need(self, "scans").attrs.get("hidden") is not None or "hidden" in need(self, "scans").attrs)
+    def test_scans_made_before_can_be_opened(self):
+        """The Scans side tab has the list of scans; the corrections of the scan on screen are kept before another is opened."""
+        self.assertNotIn("hidden", need(self, "scans").attrs)
+        js = (STATIC / "scanner.js").read_text()
+        self.assertIn("openOnServer({ name: v, earlier: true })", js)
         for i in ("scan-list", "open-scan", "open-folder"):
             self.assertTrue(need(self, i).inside(need(self, "scans")))
 

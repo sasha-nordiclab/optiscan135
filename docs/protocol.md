@@ -3624,9 +3624,9 @@ No scanner was asked; the one frame of the section above is all the real data. *
     new, every added pixel on the rim of a place that was there (the mean no longer rises beside a defect), 91 % of
     them within 2 pixels.
   - The marks are put in once for every cut of the frame: `"infrared": {"places", "window"}` in its record names the
-    window. The same window: nothing is looked for again, what the person rubbed out stays out. Cut anew: found for
-    the new cut at the next opening; a record that still has marks goes to "aside" whole, as the marks of any frame
-    cut anew do, and returns as it was when the frame is cut back.
+    window. The same window: nothing is looked for again, what the person rubbed out stays out. Cut anew: since
+    2026-12-24 the marks go with the film, and only what was not looked through before is (`dust.Marks.follow`,
+    `docs/editor.md`, Dust).
   - Black and white film (the scan's film is "bw") gets no marks by itself: silver is as dark in infrared as dust.
     Chromogenic film is clear in infrared but the editor cannot tell it from silver film yet; for it "Redo from
     infrared" puts the marks in on request.
@@ -3994,11 +3994,32 @@ frame, forward; the round with its preview took 80.8 s). The other resolutions h
 - **By the dust** (2026-12-24, on alfonscarpio's scan, issue 5; not run on a scanner): a panorama holder has no bars between
   its frames, and `along_shift` left the infrared of four frames 126, 140, 118 and 103 lines of 3600 late (the colour read
   backward, the infrared forward). `infrared.dust_place` finds the place by the specks both show, each measured against how
-  uneven the film is around it; the match must beat the best one elsewhere 2.5 times (3.7 to 64 on seven real frames of
-  a 135i and an 8200i, never reached with the infrared of another frame, 12 pairs tried). The film drifts by up to 17 lines within a frame, so
-  the lines follow a straight line. `joins.infrared_place` asks it first, then again near the other frames' place, then the
+  uneven the film is around it; the match must beat the best one elsewhere 2.5 times (2.8 to 60 on eight real frames of
+  a 135i and an 8200i), and at least five separate places of the film must bear it out (28 and more on those frames). The first
+  alone is not enough: with the infrared of another frame, looked for within 40 lines only, it was reached (2.96), and one
+  speck beside one dark spot of the picture has no rival at all. Of such matches one in 208 passed both (2.52, 6.4 places: another frame's infrared, looked for
+  within 40 lines), the others had 3.8 places at the most. The film drifts by up to 17 lines within a frame, so the lines follow a straight line, and from there the dust itself, measured every 200 lines on 400 (`_followed`): the holder
+  moves unevenly, 4 to 7 lines to and fro within a frame of 3600 (tsaijack, issue 28). On seven real frames what was left along
+  the film became less or stayed. `joins.infrared_place` asks it first, then again near the other frames' place, then the
   bars and edges (`infrared_along`, `infrared_across`); a frame the bars put more than 40 lines from its neighbours goes
-  where they lie. `infrared.json` says `"by": "dust"`. Marks with a speck under them went from 9-42 % to 90-100 %.
+  where they lie, of those whose infrared pass ran the same way against their first colour pass (`infrared_ways`: after one
+  or three exposures it runs the other way and lies about 104 lines late, after two it does not). `infrared.json` says `"by": "dust"`.
+  Marks with a speck under them went from 9-42 % to 90-100 %.
+- **The first frame after a turn swings aside** on one owner's 135i (tsaijack, issue 26, 2026-12-24): scanned backward right after the
+  preview the window's edges lie 42 to 50 pixels aside from line 700 to 2700 of the pass, both alike, are back by 3300, and
+  the far bar is turned by half a degree; seen on ten strips, not when that frame is scanned forward. On schabert68's scanner the
+  same run of six frames shows nothing of it (the edges stay within about 4 pixels over all of frame 6, one run). The infrared
+  follows such a swing where there is dust enough; the picture is left as it is. Tried only with that swing put into real
+  frames by hand: right on five of seven, on two with little dust the infrared stays on the straight line.
+  - **The USB log of it** (tsaijack, 0.2.1, 2026-12-24; `journal/2026-12-24/135i-tsaijack-frame-6-log.md`): the pass that swung
+    (frame 6 backward, 6084 lines, period 65792) had the registers and motor tables of its neighbours but for what follows
+    from the exposure, and the forward pass of the same frame that did not swing had the same motor tables. It ran in
+    its nominal time (106.8 s of 107.2), with some 5 MB at the most waiting in the scanner: the computer's pauses are not the
+    cause. The log has no picture lines, so the swing itself is not seen in it.
+  - schabert68's six frames, which show nothing, were at exposure 1 (period 14000, 20 s a frame), these at 4.7: the
+    holder went nearly five times slower. So it is not known yet whether the two scanners differ or the two speeds.
+  - tsaijack's order for the last frame (back over it at 300 dpi, colour forward, back, infrared forward, back to the frame
+    before; three crossings of about 3 s) took the swing away on three strips of theirs. Not in this code.
 - **A scratch along the whole film** holds back 8 to 10 % of the infrared, and the clear level taken per column took half of
   that for the column's own: `_unscratched` gives such columns the level of their neighbours.
 - **The exposure of the preview stays 1.5** (reckoned 2026-12-19 at the author's word from what there is): 1.5 is

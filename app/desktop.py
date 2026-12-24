@@ -126,6 +126,47 @@ class Awake:
             held.wait(5)
 
 
+def _attribute(path: Path, name: str) -> bytes | None:
+    """The extended attribute `name` of `path` on a Mac (Python has no call for it there), None without one."""
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.getxattr.restype = ctypes.c_ssize_t
+    libc.getxattr.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32, ctypes.c_int]
+    value = ctypes.create_string_buffer(1024)
+    size = libc.getxattr(os.fsencode(path), name.encode(), value, len(value), 0, 0)
+    return value.raw[:size] if size >= 0 else None
+
+
+def cloud_of(folder: Path) -> str:
+    """The service that keeps `folder` on a Mac and may take the contents of its files off the disk to make room, "" when
+    none does: iCloud Drive with "Optimise Mac Storage" on, or another one's folder. Told by where the folder lies, and by
+    the mark macOS puts on a folder it keeps (Documents and Desktop in iCloud; the mark is as sipkewoudstra read it on
+    macOS 14, issue 31, not seen on another Mac)."""
+    if not MAC:
+        return ""
+    folder, library = Path(folder).resolve(), Path.home().resolve() / "Library"
+    found = ""
+    if folder.is_relative_to(library / "Mobile Documents"):
+        found = "iCloud Drive"
+    elif folder.is_relative_to(library / "CloudStorage"):
+        found = "a cloud service"
+    else:
+        for place in (folder, *folder.parents):
+            mark = _attribute(place, "com.apple.file-provider-domain-id")
+            if mark:
+                found = "iCloud Drive" if b"CloudDocs" in mark else "a cloud service"
+                break
+    if found == "iCloud Drive":
+        try:
+            said = subprocess.run(["/usr/bin/defaults", "read", "com.apple.bird", "optimize-storage"], capture_output=True, text=True, timeout=5)
+            if said.returncode == 0 and said.stdout.strip() == "0":
+                return ""  # everything stays on this disk
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return found
+
+
 def on_sleep(call) -> object | None:
     """call() before this Mac goes to sleep (the lid closed, Sleep chosen); the system waits for it, half a minute at the
     most. Called in the main thread of the application, whose window brings AppKit with it. Returns what is to be kept

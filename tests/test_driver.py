@@ -755,6 +755,30 @@ class WideFramesThroughTheDriver(unittest.TestCase):
         self.assertEqual((model.place, model.regs[0x32]), (0, 0x9D))
         self.assertEqual(model.moves, [])
 
+    def test_the_frames_of_an_open_strip_are_noted_while_the_run_goes_on(self):
+        # what a program that is killed leaves (tests/test_frames_kept.py has the kill, of the chain from home)
+        from unittest import mock
+        from optiscan import framescan
+        model, seen = WideFramesModel(), []
+        short = dict(framescan.strip_preview(), lines=40)
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(framescan, "strip_preview", lambda: short):
+            out = Path(directory)
+
+            def report(e):
+                file = out / "one" / "passes.json"
+                if e.get("event") == "data" and not seen:
+                    end = time.monotonic() + 0.3
+                    while time.monotonic() < end and not seen:
+                        if file.exists() and json.loads(file.read_text()).get("whole"):
+                            seen.append(json.loads(file.read_text()))
+                        time.sleep(0.02)
+
+            d = driver.Driver.over(model, sleep=model.sleep, clock=model.clock, report=report)
+            d.strip_preview(out / "preview")
+            passes = framescan.from_where([{"first_line": 1500, "lines": 600, "sweep": [2.9, 3], "number": 3}], d.strip_position, stay=True)
+            d.strip_frames(out / "one", passes)
+        self.assertTrue(seen and seen[0]["running"] and seen[0]["whole"])
+
     def test_a_strip_can_be_given_up_and_the_holder_comes_home(self):
         from unittest import mock
         from optiscan import framescan

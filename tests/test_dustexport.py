@@ -8,6 +8,8 @@ import io
 import json
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -493,6 +495,52 @@ class CutAnew(Bed):
             marks._run("repair", 1)
         self.assertEqual((marks.job["stopped"], marks.job["error"], self.calls), (False, None, 2))  # only the second piece was asked for
         self.assertTrue(marks.is_repaired(1))
+
+    def test_a_stop_keeps_the_pieces_of_the_repair_before(self):
+        marks = self.marks
+        marks.remember, real = True, marks.fill
+
+        def repair():
+            marks.job.update({"what": "repair", "frame": 1, "running": True, "stop": False, "stopped": False, "error": None})
+            marks._run("repair", 1)
+
+        with mock.patch.object(dust, "MODEL", Path(__file__)):
+            marks.put(1, {"marks": [MARK, FAR]})
+            repair()
+            self.assertEqual(self.calls, 2)
+            marks.put(1, {"marks": [{"kind": "dust", "r": 5, "points": [[180, 30]]}, MARK, FAR]})  # comes before the others
+            marks.fill = lambda tile, hidden: (marks.stop(), real(tile, hidden))[1]
+            repair()
+            self.assertTrue(marks.job["stopped"])
+            marks.fill = real
+            repair()
+        self.assertEqual((marks.job["stopped"], self.calls), (False, 3))  # each piece was asked for once
+
+    def test_stop_ends_a_repair_that_waits_for_that_of_the_export(self):
+        marks = self.marks
+        marks.put(1, {"marks": [MARK]})
+        marks.words(1)
+        marks.job.update({"what": "repair", "frame": 1, "running": True, "stop": False, "stopped": False, "error": None})
+        with marks.mending:  # the export repairs another frame
+            t = threading.Thread(target=marks._run, args=("repair", 1))
+            t.start()
+            time.sleep(0.05)
+            self.assertTrue(marks.stop())
+            t.join(5)
+            self.assertFalse(t.is_alive())
+        self.assertEqual((marks.job["stopped"], self.calls), (True, 0))
+        self.assertFalse(marks.mending.locked())
+
+    def test_marks_of_a_frame_taken_out_come_back_with_a_frame_that_reaches_them(self):
+        w = list(self.scan.windows)
+        self.marks.put(6, {"marks": [MARK]})
+        place = self.on_film(6, *SPECK)
+        self.cut(w[:5], [1, 2, 3, 4, 5])
+        short = (w[5][1] + 5, w[5][1] + 45, *w[5][2:])  # meets no frame that was
+        self.cut(w[:5] + [short], [1, 2, 3, 4, 5, None])
+        self.marks.put(6, {"marks": [{"kind": "dust", "r": 2, "points": [[4, 50]]}]})
+        self.cut(w[:5] + [(w[5][0] - 5, *w[5][1:])], [1, 2, 3, 4, 5, None])
+        self.assertIn(tuple(round(v) for v in place), [tuple(round(v) for v in self.on_film(6, *m["points"][0])) for m in self.marks.kept(6)["marks"]])
 
     def test_marks_follow_their_frame_when_the_numbers_change(self):
         """A frame taken out on the Cut table: the frames after it are the same pictures under other numbers."""

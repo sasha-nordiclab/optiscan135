@@ -187,7 +187,8 @@ def defects(picture: np.ndarray, marks: list) -> np.ndarray:
             # a scratch is strong over one part of the picture and faint over another: one threshold for all of it left the
             # faint parts standing (issue 5, 2026-12-23: a quarter to a third of a scratch along the film was replaced)
             strongest = infrared._dilate(np.where(brush, off, 0).astype(np.float32), LONG)
-            grain = np.sqrt(blur(off * off * clear, 10) / np.maximum(weight, 1e-6))
+            # (no clear film near the middle of a wide brush: the sums of blur leave a hair less than nothing there)
+            grain = np.sqrt(np.maximum(blur(off * off * clear, 10), 0) / np.maximum(weight, 1e-6))
             least = np.maximum(np.clip(3 * grain, FAINT, STANDS_OUT), SHARE * strongest)
         core = brush & (off > least)
         if not core.any():
@@ -315,6 +316,11 @@ def inside(window, outer) -> bool:
     return outer[0] <= window[0] and window[1] <= outer[1] and outer[2] <= window[2] and window[3] <= outer[3]
 
 
+def meets(window, other) -> bool:
+    """Whether two windows have film in common."""
+    return min(window[1], other[1]) > max(window[0], other[0]) and min(window[3], other[3]) > max(window[2], other[2])
+
+
 def searched_in(entry: dict) -> list:
     """The windows of the pass whose infrared marks a record has had, whatever became of them since."""
     out, found = [list(w) for w in entry.get("searched", [])], entry.get("infrared")
@@ -328,17 +334,16 @@ def searched_in(entry: dict) -> list:
 def parted(points: list, within) -> tuple[list, list]:
     """A stroke (points [x, y]) cut where it leaves a region: (the runs in it, the runs out of it), `within(x, y)` says which.
     A stroke that lies on one side whole comes back as it is; one that crosses gets points close enough to be cut at."""
-    sides = {bool(within(x, y)) for x, y in points}
-    if len(sides) == 1:
-        return ([points], []) if sides.pop() else ([], [points])
     fine = [points[0]]
     for (x0, y0), (x1, y1) in zip(points, points[1:]):
         k = max(1, int(np.ceil(max(abs(x1 - x0), abs(y1 - y0)) / 8)))
         fine += [[x0 + (x1 - x0) * i / k, y0 + (y1 - y0) * i / k] for i in range(1, k + 1)]
+    sides = [bool(within(*p)) for p in fine]  # not of its own points alone: a long line may cross with both its ends outside
+    if len(set(sides)) == 1:
+        return ([points], []) if sides[0] else ([], [points])
     runs = {True: [], False: []}
-    side, run = bool(within(*fine[0])), [fine[0]]
-    for p in fine[1:]:
-        now = bool(within(*p))
+    side, run = sides[0], [fine[0]]
+    for p, now in zip(fine[1:], sides[1:]):
         if now != side:
             runs[side].append(run)
             side, run = now, []
@@ -405,6 +410,8 @@ class Marks:
             return
         frames = self.data.setdefault("frames", {})
         aside = self.data.get("aside") or []
+        for e in [*frames.values(), *aside]:
+            self.settle(e)
         home = lambda e: place.get(tuple(e["window"])) if isinstance(e.get("window"), list) else None  # noqa: E731
         out = {n: e for n, e in frames.items() if home(e) == n}
         rest = [(n, e) for n, e in frames.items() if n not in out]
@@ -421,7 +428,7 @@ class Marks:
                 out[n] = e
                 continue
             changed = True
-            if marked_in(e):
+            if marked_in(e) or searched_in(e):  # (searched and empty: the person rubbed all of it out)
                 aside.append({"frame": int(n), **e, "left": True})
         for i in range(len(aside) - 1, -1, -1):  # the last put aside first
             n = home(aside[i])
@@ -439,6 +446,17 @@ class Marks:
                 self.data["aside"] = aside
             self.save()
 
+    def settle(self, e: dict) -> None:
+        """A record brought from the scan before says where frames were scanned anew since ("rescanned", joins.carry_settings): its marks
+        of the old pass there are taken out, once. What is marked there later is of the new pass and stays."""
+        if not e.get("rescanned") or not isinstance(e.get("window"), list) or not all(k in e for k in GEOMETRY):
+            return
+        anew, now = e.pop("rescanned"), {k: e[k] for k in GEOMETRY}
+        old = lambda x, y: any(self.lies_in(x, y, now, w) for w in anew)  # noqa: E731
+        e["marks"] = [{**m, "points": run} for m in e.get("marks", []) for run in parted(m["points"], old)[1]]
+        if "checked" in e:
+            e["checked"] = [b for b in e["checked"] if not old((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)]
+
     def follow(self, out: dict, rest: list, aside: list, place: dict) -> tuple[list, list, bool]:
         """Marks follow the film when it is cut anew: every frame of `place` ({window: number}) that has no record of its own in `out`
         gets one, of the marks that lie in its window now, out of the records of the windows that are no more: `rest` ((number,
@@ -455,7 +473,7 @@ class Marks:
         gone, left = [], []
         for number, e, waited in sources:
             w = e["window"]
-            near = [(v, n) for v, n in free.items() if min(v[1], w[1]) > max(v[0], w[0]) and min(v[3], w[3]) > max(v[2], w[2])]
+            near = [(v, n) for v, n in free.items() if meets(v, w)]
             if not near:
                 continue
 
@@ -489,11 +507,19 @@ class Marks:
                 seen = entry.setdefault("searched", [])
                 seen += [s for s in searched_in(e) if s not in seen]
             gone.append(id(e))
-            if marks or checked:
-                left.append({"frame": int(number), **{k: e[k] for k in GEOMETRY}, "marks": marks, "checked": checked, "left": True})
+            searched = searched_in(e)
+            if marks or checked or searched and not any(inside(w, v) for v, _ in near):  # (nothing left of it but that it was looked through)
+                left.append({"frame": int(number), **{k: e[k] for k in GEOMETRY}, "marks": marks, "checked": checked,
+                             **({"searched": searched} if searched else {}), "left": True})
         for n in {n for _, n in place.items() if n in out and not out[n].get("searched", True)}:
             del out[n]["searched"]
-        return [(n, e) for n, e in rest if id(e) not in gone], [e for e in aside if id(e) not in gone] + left[::-1], bool(gone)
+        waiting = []  # the last cut of a frame says the same of the places searched as the cuts before it: once is enough
+        for e in [e for e in aside if id(e) not in gone] + left[::-1]:
+            if e.get("left") and not marked_in(e) and any(o.get("left") and inside(e["window"], o["window"]) and all(
+                    any(inside(s, t) for t in searched_in(o)) for s in searched_in(e)) for o in waiting):
+                continue
+            waiting.append(e)
+        return [(n, e) for n, e in rest if id(e) not in gone], waiting, bool(gone)
 
     # ---- the frame ----
     def settings(self, n: int) -> dict:
@@ -690,7 +716,8 @@ class Marks:
 
     def fresh(self, n: int, s: dict | None = None) -> None:
         """Before new marks are kept for frame n: a record made on another cut of the frame goes to "aside" in
-        marks.json, and the frame starts with an empty one."""
+        marks.json, and the frame starts with an empty one. A record that meets no frame of now (its frame was taken out) waits
+        there for the frame that reaches it ("left", `follow`)."""
         try:
             self.fit(n, s)
         except Misfit:
@@ -698,7 +725,8 @@ class Marks:
             with self.lock:
                 old = self.data["frames"].pop(str(n), None)
                 if old is not None:
-                    self.data.setdefault("aside", []).append({"frame": n, **old})
+                    alone = all(old.get(k) is not None for k in GEOMETRY) and not any(meets(old["window"], w) for w in self.scan.windows)
+                    self.data.setdefault("aside", []).append({"frame": n, **old, **({"left": True} if alone else {})})
                 self.data["frames"][str(n)] = {**now, "marks": []}
                 self.save()
 
@@ -796,7 +824,8 @@ class Marks:
                 if "size" not in entry:
                     entry.update(now)
                 if entry.get("searched"):  # the frame was cut anew and its marks came along: only what lies where nobody looked yet
-                    found = [m for m in found if not any(self.lies_in(m, now, w) for w in entry["searched"])]
+                    seen = lambda x, y: any(self.lies_in(x, y, now, w) for w in entry["searched"])  # noqa: E731
+                    found = [{**m, "points": [[round(a, 1) for a in p] for p in run]} for m in found for run in parted(m["points"], seen)[1]]
                     entry["marks"] = entry.get("marks", []) + found
                 else:
                     entry["marks"] = [m for m in entry.get("marks", []) if not m.get("ir")] + found
@@ -804,10 +833,9 @@ class Marks:
                 self.save()
             return len(found)
 
-    def lies_in(self, mark: dict, now: dict, window) -> bool:
-        """Whether the middle of a mark of a frame (`now`: its geometry) lies in a window of the pass."""
+    def lies_in(self, x: float, y: float, now: dict, window) -> bool:
+        """Whether a point of a frame (`now`: its geometry) lies in a window of the pass."""
         across, along = frames.picture_steps(self.scan.dpi, self.scan.width)
-        x, y = mark["points"][len(mark["points"]) // 2]
         r, c = develop.unoriented(develop.frame_size(now["window"], self.scan.dpi, self.scan.width), now["mirror"], now["rotation"], x, y)
         line, pixel = now["window"][0] + c * along, now["window"][2] + r * across
         return window[0] <= line < window[1] and window[2] <= pixel < window[3]
@@ -924,7 +952,8 @@ class Marks:
         in fills-N.npz under a hash of the piece and of what was hidden in it; asked with the very same piece
         again, the kept values are put into it and the fill is not called. Only the hidden pixels are kept, and
         only they are ever taken from what a fill gives (repair_picture). `keep()` writes the fills of this
-        repair, and no others: the file does not grow with the repairs."""
+        repair, and no others: the file does not grow with the repairs. `keep(True)`, of one that was stopped, leaves those
+        it had not come to."""
         path = self.out / f"fills-{n}.npz"
         about = json.dumps([FILLS, REPAIR, SIDE, [MODEL.stat().st_size, MODEL.stat().st_mtime_ns] if self.fill is None else None])
         old, used = {}, {}
@@ -947,25 +976,28 @@ class Marks:
             out[hidden] = got
             return out
 
-        def keep() -> None:
+        def keep(stopped: bool = False) -> None:
             try:
                 self.out.mkdir(exist_ok=True)
                 with atomic.writing(path) as f:
-                    np.savez(f, about=np.array(about), **used)
+                    np.savez(f, about=np.array(about), **({**old, **used} if stopped else used))
             except OSError:  # no memory then: the next repair asks the fill for every piece
                 pass
 
         return with_memory, keep
 
-    def patch(self, n: int, s: dict, frame, progress=None, piece=None, step=None) -> dict | None:
+    def patch(self, n: int, s: dict, frame, progress=None, piece=None, step=None, waiting=None) -> dict | None:
         """What the repair replaces in frame n developed with the settings `s`: {"rows", "cols": the places,
         "words": their 16-bit sRGB values, "marks": how many marks, "made": whether it was made just now}; None when
         nothing is marked. Kept in patch-N.npz under a key of the frame, the marks and REPAIR: asked for again, it is
         read back, and neither the model nor `frame` is touched. `frame()` gives the frame developed with `s`, 16 bit,
         sRGB, mirrored and turned; it is called only when the repair has to be made. `progress(done, total)` as in
         repair_picture, and so is `piece`. `step(name)` is told what is begun: "model" (it is loaded), "mending".
+        `waiting()` is called again and again while the repair of another frame runs, and may raise.
         Misfit when the marks are of another cut; NotRepaired when the repair cannot be made."""
-        with self.mending:
+        while not self.mending.acquire(timeout=0.1):
+            waiting and waiting()
+        try:
             self.fit(n, s)
             marks, key = self.patch_key(n, s)
             if not marks:
@@ -987,7 +1019,7 @@ class Marks:
             try:
                 mask = repair_picture(picture, marks, fill, n, progress, piece)
             except Stopped:
-                keep and keep()
+                keep and keep(True)
                 raise
             keep and keep()
             rows, cols = np.nonzero(mask)
@@ -997,6 +1029,8 @@ class Marks:
             with atomic.writing(path) as f:
                 np.savez(f, key=np.array(key), rows=rows.astype(np.int32), cols=cols.astype(np.int32), words=words)
             return {"rows": rows, "cols": cols, "words": words, "marks": len(marks), "made": True}
+        finally:
+            self.mending.release()
 
     def mend(self, n: int, s: dict, words: np.ndarray, space: str | None, frame, progress=None) -> bool:
         """Puts the repair of frame n into `words`, in place: the frame developed with `s` as it is about to be
@@ -1044,7 +1078,7 @@ class Marks:
             if n > len(now) or [int(v) for v in now[n - 1]] != [int(v) for v in self.scan.windows[n - 1]]:
                 raise NotRepaired(f"frame {self.label(n)} was cut anew while it was repaired: press Repair again")
 
-        p = self.patch(n, s, lambda: words, progress, piece, step)
+        p = self.patch(n, s, lambda: words, progress, piece, step, self.go_on)
         if p is None:
             raise ValueError("nothing is marked in this frame")
         same()
