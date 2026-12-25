@@ -22,9 +22,9 @@ jobs:
       matrix:
         include:
           - os: ubuntu-22.04
-            extras: "PySide6-Essentials PySide6-Addons qtpy"
+            extras: "onnxruntime PySide6-Essentials PySide6-Addons qtpy"
           - os: windows-latest
-            extras: "pythonnet"
+            extras: "onnxruntime-directml pythonnet"  # onnxruntime with DirectML: the dust repair on the graphics chip
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -40,7 +40,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libegl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libasound2
       - name: Python packages
-        run: python -m pip install -e . numpy Pillow scipy onnx onnxruntime pyinstaller pywebview libusb-package ${{ matrix.extras }}
+        run: python -m pip install -e . numpy Pillow scipy onnx pyinstaller pywebview libusb-package ${{ matrix.extras }}
       - name: Build
         run: python packaging/build.py --fetch-models --smoke
       - uses: actions/upload-artifact@v4

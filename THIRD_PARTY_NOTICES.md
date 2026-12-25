@@ -14,6 +14,7 @@ from the installed packages and from [packaging/licenses](packaging/licenses).
 | NumPy | BSD-3-Clause and others | [numpy.org](https://numpy.org) |
 | Pillow, with libjpeg, libtiff, libpng, libwebp, FreeType, HarfBuzz, Little CMS and others | MIT-CMU and the libraries' own | [python-pillow](https://github.com/python-pillow/Pillow) |
 | ONNX Runtime | MIT | [microsoft/onnxruntime](https://github.com/microsoft/onnxruntime) |
+| DirectML 1.15.4 (`DirectML.dll`, Windows only, inside `onnxruntime-directml`) | Microsoft Software License Terms: not open source, may be distributed inside an application | [Microsoft.AI.DirectML](https://www.nuget.org/packages/Microsoft.AI.DirectML/1.15.4/License) |
 | pywebview, bottle, proxy_tools | BSD-3-Clause, MIT, MIT | [pywebview](https://github.com/r0x0r/pywebview) |
 | PyObjC | MIT | [pyobjc](https://github.com/ronaldoussoren/pyobjc) |
 | packaging, importlib_resources, typing_extensions, setuptools | Apache-2.0 or BSD-2-Clause, Apache-2.0, PSF-2.0, MIT | PyPI |
