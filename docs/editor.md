@@ -303,6 +303,8 @@ and their mean probability is at least `SURE`.
   `onnxruntime` (the release build has it; both are the same module, so never the two together). Measured 2026-12-25 on a Ryzen
   laptop with a Radeon 890M only: 0.18 s a piece, 0.84 s on the processor. When DirectML is missing or does not take the model,
   or fails in the middle of a repair, the processor goes on from that piece (`without_directml`), and the log says why.
+  "Use the graphics card" in Settings › General switches both off (`graphics` in editor.json, `graphics_chosen`; the model is loaded
+  anew when it was changed). The row is shown only where there is a chip the model can use (`/api/graphics`).
   The model works ahead on a thread of its own (`in_turn`, `AHEAD` pieces) while the even places are filled and the grain of the
   pieces before is made; the grain is drawn in the same order, so the picture is the same.
 - The marks go with the film when a frame is cut anew, also into two frames or one (`Marks.follow` in `app/dust.py`). Those

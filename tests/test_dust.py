@@ -335,6 +335,24 @@ class TheModel(unittest.TestCase):
             self.assertEqual(self.on("win32", "AMD64", dust.LEAN, refuses=(dust.DIRECTML,)), (cpu, 2))
         self.assertIn("no such chip", log.getvalue())
 
+    def test_switched_off_in_settings_the_processor_works_and_the_model_is_loaded_again(self):
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(dust, "MODEL", Path(t) / "lama_fp32.onnx"), \
+                mock.patch.object(dust, "_lama", None), mock.patch.object(dust, "_lama_chip", None), mock.patch.object(dust.scanner, "SCANS", Path(t)):
+            (Path(t) / dust.LEAN).write_bytes(b"")
+            for system, machine, chip in (("darwin", "arm64", "CoreMLExecutionProvider"), ("win32", "AMD64", dust.DIRECTML)):
+                runtime, dust._lama = self.Runtime(), None
+                with mock.patch.object(dust.sys, "platform", system), mock.patch.object(dust.platform, "machine", return_value=machine), \
+                        mock.patch.dict(sys.modules, {"onnxruntime": runtime}):
+                    self.assertTrue(dust.graphics_offered())
+                    for chosen in ({}, {"graphics": True}, {"graphics": False}, {"graphics": False}, {"graphics": True}):
+                        (Path(t) / dust.scanner.PREFS_FILE).write_text(json.dumps(chosen))
+                        dust.lama()
+                    self.assertEqual([names[0] for names in runtime.asked], [chip, "CPUExecutionProvider", chip])  # only when it was changed
+            for system, machine in (("darwin", "x86_64"), ("linux", "x86_64")):
+                with mock.patch.object(dust.sys, "platform", system), mock.patch.object(dust.platform, "machine", return_value=machine), \
+                        mock.patch.dict(sys.modules, {"onnxruntime": self.Runtime()}):
+                    self.assertFalse(dust.graphics_offered())
+
     def failing(self, how):
         """What comes of five pieces, and the chips asked for them, when DirectML does `how` at the third."""
         asked = []

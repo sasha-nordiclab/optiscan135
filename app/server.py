@@ -912,6 +912,7 @@ PROGRAM = {
     ("PUT", "prefs"): lambda h, query: h.prefs("PUT"),
     ("GET", "infrared"): Handler.infrared,
     ("GET", "memory"): lambda h, query: h.json(memory_now()),
+    ("GET", "graphics"): lambda h, query: h.json({"offered": dust.graphics_offered()}),
     ("GET", "scans"): lambda h, query: h.json(scan_list(scanner.SCANS)[0]),
     ("GET", "scans", "folder"): Handler.where_scans,
     ("POST", "scans", "folder"): lambda h, query: h.scans_folder(h.body()),

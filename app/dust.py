@@ -104,6 +104,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
+import jsonfile
 import scanner
 from optiscan import atomic, frames, tiff
 from optiscan.picture import develop, infrared, negative, threads
@@ -544,6 +545,7 @@ def defects(picture: np.ndarray, marks: list, positive: bool = False) -> np.ndar
 
 # ---- the repair: one for the Dust page and for the export ----
 _lama = None  # the session of the model, one for the process
+_lama_chip = None  # whether it was loaded for the graphics chip or, by the person's choice, for the processor
 _lama_used = 0.0  # when it was last asked (time.monotonic)
 LAMA_RESTS = 600  # seconds without a repair after which the model is let go: it takes 1 GB, and 2.5 s to load again
 LAMA_WAITS = 20   # ... when memory is short
@@ -558,13 +560,35 @@ def model_file() -> Path:
     return lean if lean.exists() else MODEL
 
 
-def session_of(onnxruntime, path: Path):
+def graphics_chip(onnxruntime, path: Path) -> str | None:
+    """What onnxruntime calls the graphics chip that the model at `path` can run on in this computer; None: only the processor."""
+    if path.name != LEAN:
+        return None
+    chip = "CoreMLExecutionProvider" if sys.platform == "darwin" and platform.machine() == "arm64" else DIRECTML if sys.platform == "win32" else None
+    return chip if chip in onnxruntime.get_available_providers() else None
+
+
+def graphics_offered() -> bool:
+    """Whether Settings has anything to switch: a graphics chip the repair can use."""
+    try:
+        import onnxruntime
+    except ImportError:
+        return False
+    return graphics_chip(onnxruntime, model_file()) is not None
+
+
+def graphics_chosen() -> bool:
+    """Settings › General, "Use the graphics card" ("graphics" in editor.json): on unless it was switched off."""
+    return jsonfile.read(scanner.SCANS / scanner.PREFS_FILE).get("graphics") is not False
+
+
+def session_of(onnxruntime, path: Path, graphics: bool = True):
     """The model on the graphics chip of a Mac with an Apple chip or of a Windows computer (DirectML), else, and when that
-    cannot be had, on the processor. Only the rewritten model: of the original CoreML takes a part only and gives other
+    cannot be had or `graphics` is off, on the processor. Only the rewritten model: of the original CoreML takes a part only and gives other
     values, and DirectML fails on it. Measured 2026-12-25: on an M3 0.56 s a piece on the graphics chip, 2.8 s on the
     processor, 4 s the original; on a Ryzen with a Radeon 890M 0.18 s, 0.84 s and 1.4 s."""
-    if path.name == LEAN and sys.platform == "darwin" and platform.machine() == "arm64" \
-            and "CoreMLExecutionProvider" in onnxruntime.get_available_providers():
+    chip = graphics_chip(onnxruntime, path) if graphics else None
+    if chip == "CoreMLExecutionProvider":
         try:
             return onnxruntime.InferenceSession(str(path), providers=[
                 ("CoreMLExecutionProvider", {"ModelFormat": "MLProgram", "MLComputeUnits": "CPUAndGPU", "RequireStaticInputShapes": "1"}),
@@ -576,7 +600,7 @@ def session_of(onnxruntime, path: Path):
             # the application never lets go (it ends by os._exit). Once loaded, or refused, nothing reads it again.
             for left in Path(tempfile.gettempdir()).glob(f"onnxruntime-*-{os.getpid()}-*"):
                 shutil.rmtree(left, ignore_errors=True)
-    if path.name == LEAN and sys.platform == "win32" and DIRECTML in onnxruntime.get_available_providers():
+    if chip == DIRECTML:
         options = onnxruntime.SessionOptions()
         options.enable_mem_pattern = False  # DirectML asks for both
         options.execution_mode = onnxruntime.ExecutionMode.ORT_SEQUENTIAL
@@ -601,9 +625,12 @@ def without_directml(failed):
 
 def lama():
     """The LaMa model as a fill: (piece, hidden) -> the piece filled, 0..1. The model is loaded at the first call and
-    stays for the next repairs (let_lama_go). NotRepaired when the model or onnxruntime is not there."""
-    global _lama, _lama_used
+    stays for the next repairs (let_lama_go), unless the graphics chip was switched on or off since. NotRepaired when the model or onnxruntime is not there."""
+    global _lama, _lama_chip, _lama_used
+    graphics = graphics_chosen()
     with _lama_lock:
+        if _lama is not None and _lama_chip not in (None, graphics):
+            _lama = None
         if _lama is None:
             path = model_file()
             if not path.exists():
@@ -613,7 +640,7 @@ def lama():
             except ImportError:
                 raise NotRepaired("onnxruntime is not installed") from None
             try:
-                _lama = session_of(onnxruntime, path)
+                _lama, _lama_chip = session_of(onnxruntime, path, graphics), graphics
             except Exception as e:
                 raise NotRepaired(f"the model at {path} cannot be loaded: {e}") from None
         session = _lama

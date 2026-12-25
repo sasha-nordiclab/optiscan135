@@ -221,6 +221,17 @@ class ScannerPanelTests(unittest.TestCase):
         self.assertIn('setPref("passorder", $("set-passorder").value)', settings)
         self.assertIn('pref("passorder", "both") === "forward"', settings)
 
+    def test_the_graphics_card_can_be_switched_off(self):
+        """General: read by app/dust.py as "graphics", on unless switched off, shown only where there is something to switch."""
+        box = need(self, "set-graphics")
+        self.assertEqual(box.attrs.get("type"), "checkbox")
+        self.assertTrue(box.inside(need(self, "set-general")))
+        self.assertIn("hidden", need(self, "set-graphics-row").attrs)
+        settings = SCRIPTS["settings.js"]
+        self.assertIn('fetch("/api/graphics")', settings)
+        self.assertIn('pref("graphics", true) !== false', settings)
+        self.assertIn('setPref("graphics", $("set-graphics").checked)', settings)
+
     def test_the_memory_limit_is_a_slider(self):
         """General: the limit in GB, read by the server as "memory", its bounds and what is taken now from /api/memory."""
         slider = need(self, "set-memory")

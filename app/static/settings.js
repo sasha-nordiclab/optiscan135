@@ -290,6 +290,7 @@ export function openSettings() {
   $("set-updates").checked = pref("updates", true) !== false;
   drawInfrared();
   drawMemory();
+  drawGraphics();
   if (update) drawUpdate(); else $("set-version").textContent = "";
   $("set-reset").textContent = "Reset all settings";
   dialog.showModal();
@@ -320,6 +321,14 @@ function showInfrared() {
   $("set-infrared-mode-row").hidden = !on || !infrared.modes.length || (infrared.modes.length === 1 && infrared.modes[0] === mode);  // one way, and that is the one: nothing to choose
   $("set-infrared-dpi-row").hidden = !on || !infrared.modes.includes("separate") || mode !== "separate";  // of the separate pass only
 }
+// The graphics card (General): shown where the dust repair can use one; "graphics" is read by app/dust.py before a repair.
+async function drawGraphics() {
+  $("set-graphics").checked = pref("graphics", true) !== false;
+  let offered = false;
+  try { offered = (await (await fetch("/api/graphics")).json()).offered === true; } catch (e) { /* no answer: not shown */ }
+  $("set-graphics-row").hidden = !offered;
+}
+$("set-graphics").onchange = () => setPref("graphics", $("set-graphics").checked);
 // Memory (General): the limit the program aims for, in GB ("memory", read by app/server.py once a second), and what it takes
 // now, told anew while the window is open. Nothing kept: the usual limit, half of the computer's memory.
 let memoryTimer = 0;
