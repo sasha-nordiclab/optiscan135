@@ -3,10 +3,20 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
-## Not released yet
+## 0.3.1 (2026-12-25)
 
-- **Dust repair is six to ten times quicker on Macs with an Apple chip**: a frame with 754 marks at 3600 dpi took 26 seconds
-  instead of about four and a half minutes on an M3, one with 1259 marks at 1800 dpi 56 seconds instead of nearly six
+This version has not run on a scanner yet, like 0.3.0.
+
+- **Memory: a slider in Settings › General** says how much memory the program aims to stay under, from 2 GB to all the
+  computer has; half of it unless you choose. Below the slider stands what the program takes now. With less it does fewer things side
+  by side and is slower. One very large frame may take it over the limit for a moment: a 7200 dpi frame needs about 5 GB.
+- **The program gives memory back when it rests.** It let go of a scan before too, but macOS kept 2 to 6 GB of it in the
+  program's name. A 3600 dpi scan that is open and not worked on takes about 0.25 GB now, and 1.3 GB when dust was
+  repaired in the last ten minutes, because the model stays ready for the next repair.
+- **On a Mac a repair or an export goes on at nearly full speed when the window is covered by another one.** macOS slowed the
+  program down there, a repair to a third of its speed and less.
+- **Dust repair is ten to twenty times quicker on Macs with an Apple chip**: a frame with 754 marks at 3600 dpi took about 15 seconds
+  instead of about four and a half minutes on an M3, one with 1259 marks at 1800 dpi 37 seconds instead of nearly six
   minutes. The model runs on the graphics chip there, and small specks go to it sixteen at a time. On other computers it still
   runs on the processor, in less time than before too. Both ideas, the rewritten model and the specks put together, are
   tsaijack's.
