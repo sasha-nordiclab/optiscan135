@@ -467,6 +467,8 @@ _lama_used = 0.0  # when it was last asked (time.monotonic)
 LAMA_RESTS = 600  # seconds without a repair after which the model is let go: it takes 1 GB, and 2.5 s to load again
 LAMA_WAITS = 20   # ... when memory is short
 _lama_lock = threading.Lock()
+DIRECTML = "DmlExecutionProvider"  # the graphics chip on Windows, with the package onnxruntime-directml
+_directml_lock = threading.Lock()  # it takes one run at a time, and two folders may be repaired at once
 
 
 def model_file() -> Path:
@@ -476,9 +478,10 @@ def model_file() -> Path:
 
 
 def session_of(onnxruntime, path: Path):
-    """The model on the graphics chip of a Mac with an Apple chip, else, and when that cannot be had, on the processor.
-    Only the rewritten model: of the original CoreML takes a part only and gives other values. Measured on an M3,
-    2026-12-25: 0.56 s a piece on the graphics chip, 2.8 s on the processor, 4 s the original."""
+    """The model on the graphics chip of a Mac with an Apple chip or of a Windows computer (DirectML), else, and when that
+    cannot be had, on the processor. Only the rewritten model: of the original CoreML takes a part only and gives other
+    values, and DirectML fails on it. Measured 2026-12-25: on an M3 0.56 s a piece on the graphics chip, 2.8 s on the
+    processor, 4 s the original; on a Ryzen with a Radeon 890M 0.18 s, 0.84 s and 1.4 s."""
     if path.name == LEAN and sys.platform == "darwin" and platform.machine() == "arm64" \
             and "CoreMLExecutionProvider" in onnxruntime.get_available_providers():
         try:
@@ -492,7 +495,27 @@ def session_of(onnxruntime, path: Path):
             # the application never lets go (it ends by os._exit). Once loaded, or refused, nothing reads it again.
             for left in Path(tempfile.gettempdir()).glob(f"onnxruntime-*-{os.getpid()}-*"):
                 shutil.rmtree(left, ignore_errors=True)
+    if path.name == LEAN and sys.platform == "win32" and DIRECTML in onnxruntime.get_available_providers():
+        options = onnxruntime.SessionOptions()
+        options.enable_mem_pattern = False  # DirectML asks for both
+        options.execution_mode = onnxruntime.ExecutionMode.ORT_SEQUENTIAL
+        try:
+            return onnxruntime.InferenceSession(str(path), options, providers=[
+                (DIRECTML, {"performance_preference": "high_performance"}), "CPUExecutionProvider"])  # of two chips the faster
+        except Exception as e:
+            print(f"The dust repair runs on the processor: DirectML does not take the model ({e})", file=sys.stderr)
     return onnxruntime.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+
+
+def without_directml(failed):
+    """The model on the processor, for a repair whose session `failed` on the graphics chip, and for those after it until the
+    model is let go (let_lama_go): then the chip is asked again."""
+    global _lama
+    import onnxruntime
+    with _lama_lock:
+        if _lama is None or _lama is failed:  # else another repair has been here already
+            _lama = onnxruntime.InferenceSession(str(model_file()), providers=["CPUExecutionProvider"])
+        return _lama
 
 
 def lama():
@@ -517,8 +540,20 @@ def lama():
 
     def fill(tile: np.ndarray, hidden: np.ndarray) -> np.ndarray:
         global _lama_used
+        nonlocal session
         _lama_used = time.monotonic()
-        return session.run(None, {"image": tile.transpose(2, 0, 1)[None], "mask": hidden[None, None].astype(np.float32)})[0][0].transpose(1, 2, 0) / 255
+        asked = {"image": tile.transpose(2, 0, 1)[None], "mask": hidden[None, None].astype(np.float32)}
+        if DIRECTML in session.get_providers():
+            try:
+                with _directml_lock:
+                    got = session.run(None, asked)[0][0]
+                if not np.isfinite(got).all():
+                    raise ValueError("it gave no numbers")
+                return got.transpose(1, 2, 0) / 255
+            except Exception as e:  # its driver was changed or reset, or its memory is full: the piece is asked again
+                print(f"The dust repair goes on on the processor: DirectML failed ({e})", file=sys.stderr)
+                session = without_directml(session)
+        return session.run(None, asked)[0][0].transpose(1, 2, 0) / 255
 
     return fill
 

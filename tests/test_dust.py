@@ -1,8 +1,11 @@
 """The dust marks of a frame: what is replaced under a mark."""
 
+import contextlib
+import io
 import json
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -297,9 +300,12 @@ class TheModel(unittest.TestCase):
             self.asked, self.refuses = [], refuses
 
         def get_available_providers(self):
-            return ["CoreMLExecutionProvider", "CPUExecutionProvider"]
+            return ["CoreMLExecutionProvider", dust.DIRECTML, "CPUExecutionProvider"]
 
-        def InferenceSession(self, path, providers):
+        ExecutionMode = types.SimpleNamespace(ORT_SEQUENTIAL="one after another")
+        SessionOptions = types.SimpleNamespace
+
+        def InferenceSession(self, path, options=None, providers=()):
             names = [p if isinstance(p, str) else p[0] for p in providers]
             self.asked.append(names)
             if names[0] in self.refuses:
@@ -316,8 +322,55 @@ class TheModel(unittest.TestCase):
         self.assertEqual(self.on("darwin", "arm64", dust.LEAN), (core, 1))
         self.assertEqual(self.on("darwin", "arm64", "lama_fp32.onnx"), (cpu, 1))
         self.assertEqual(self.on("darwin", "x86_64", dust.LEAN), (cpu, 1))
-        self.assertEqual(self.on("win32", "AMD64", dust.LEAN), (cpu, 1))
+        self.assertEqual(self.on("linux", "x86_64", dust.LEAN), (cpu, 1))
         self.assertEqual(self.on("darwin", "arm64", dust.LEAN, refuses=(core,)), (cpu, 2))
+
+    def test_directml_only_for_the_rewritten_model_on_windows(self):
+        cpu = "CPUExecutionProvider"
+        self.assertEqual(self.on("win32", "AMD64", dust.LEAN), (dust.DIRECTML, 1))
+        self.assertEqual(self.on("win32", "AMD64", "lama_fp32.onnx"), (cpu, 1))
+        with mock.patch.object(self.Runtime, "get_available_providers", return_value=[cpu]):  # the usual onnxruntime
+            self.assertEqual(self.on("win32", "AMD64", dust.LEAN), (cpu, 1))
+        with contextlib.redirect_stderr(io.StringIO()) as log:
+            self.assertEqual(self.on("win32", "AMD64", dust.LEAN, refuses=(dust.DIRECTML,)), (cpu, 2))
+        self.assertIn("no such chip", log.getvalue())
+
+    def failing(self, how):
+        """What comes of five pieces, and the chips asked for them, when DirectML does `how` at the third."""
+        asked = []
+
+        class Session:
+            def __init__(self, path, options=None, providers=()):
+                self.chip = providers[0] if isinstance(providers[0], str) else providers[0][0]
+
+            def get_providers(self):
+                return [self.chip]
+
+            def run(self, _, given):
+                asked.append(self.chip)
+                return [given["image"] * 255 if self.chip != dust.DIRECTML or asked.count(dust.DIRECTML) < 3 else how(given["image"])]
+
+        runtime = self.Runtime()
+        runtime.InferenceSession = Session
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(dust, "MODEL", Path(t) / "lama_fp32.onnx"), mock.patch.object(dust, "_lama", None), \
+                mock.patch.object(dust.sys, "platform", "win32"), mock.patch.dict(sys.modules, {"onnxruntime": runtime}), \
+                contextlib.redirect_stderr(io.StringIO()) as log:
+            (Path(t) / dust.LEAN).write_bytes(b"")
+            fill = dust.lama()
+            got = [float(fill(np.full((8, 8, 3), k / 8, np.float32), np.zeros((8, 8), bool)).mean()) for k in range(5)]
+            dust.lama()(np.zeros((8, 8, 3), np.float32), np.zeros((8, 8), bool))  # the next repair
+        return got, asked, log.getvalue()
+
+    def test_when_directml_fails_in_a_repair_the_processor_goes_on_from_that_piece(self):
+        def lost(image):
+            raise RuntimeError("the device was removed")
+
+        for how, why in ((lost, "the device was removed"), (lambda image: image * np.nan, "no numbers")):
+            got, asked, log = self.failing(how)
+            self.assertEqual(got, [0, 0.125, 0.25, 0.375, 0.5])
+            self.assertEqual(asked, [dust.DIRECTML] * 3 + ["CPUExecutionProvider"] * 4)  # the third twice, and the next repair
+            self.assertEqual(log.count("DirectML failed"), 1)
+            self.assertIn(why, log)
 
     def test_what_onnxruntime_wrote_for_the_chip_is_removed_and_that_of_another_program_is_not(self):
         with tempfile.TemporaryDirectory() as t, mock.patch.object(dust.tempfile, "gettempdir", return_value=t):

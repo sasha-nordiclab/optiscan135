@@ -3,6 +3,12 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
+## Not released yet
+
+- **Dust repair is quicker on Windows computers with a graphics chip**: the model runs there, through DirectML. A 3600 dpi frame
+  with about 3,000 marks took about 40 seconds instead of 70 on a Ryzen laptop with a Radeon 890M, the only one tried. Without such a
+  chip, or when it fails, the repair runs on the processor as before. By tsaijack.
+
 ## 0.3.1 (2026-12-25)
 
 This version has not run on a scanner yet, like 0.3.0.

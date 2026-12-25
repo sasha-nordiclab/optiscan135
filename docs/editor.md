@@ -298,7 +298,11 @@ and their mean probability is at least `SURE`.
 - The model of the repair is `lama_lean.onnx`, made from `lama_fp32.onnx` by `tools/lean_lama.py` (needs `onnx`; without the file
   the original is taken, on the processor). On a Mac with an Apple chip it runs on the graphics chip (`session_of` in
   `app/dust.py`), small places sixteen in one picture (`together`). Measured 2026-12-25 on an M3 only: 0.56 to 0.8 s a piece, 2.8 s
-  on the processor, 4 s the original; the values the same within 0.002 of 255. DirectML on Windows is not used yet.
+  on the processor, 4 s the original; the values the same within 0.002 of 255.
+  On Windows it runs on the graphics chip through DirectML, where the package `onnxruntime-directml` is installed in place of
+  `onnxruntime` (the release build has it; both are the same module, so never the two together). Measured 2026-12-25 on a Ryzen
+  laptop with a Radeon 890M only: 0.18 s a piece, 0.84 s on the processor. When DirectML is missing or does not take the model,
+  or fails in the middle of a repair, the processor goes on from that piece (`without_directml`), and the log says why.
   The model works ahead on a thread of its own (`in_turn`, `AHEAD` pieces) while the even places are filled and the grain of the
   pieces before is made; the grain is drawn in the same order, so the picture is the same.
 - The marks go with the film when a frame is cut anew, also into two frames or one (`Marks.follow` in `app/dust.py`). Those

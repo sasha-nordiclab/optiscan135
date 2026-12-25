@@ -25,7 +25,7 @@ if sys.platform == "darwin":
     SHIPPED += ["pyobjc-core", "pyobjc-framework-Cocoa", "pyobjc-framework-Quartz", "pyobjc-framework-WebKit",
                 "pyobjc-framework-Security", "pyobjc-framework-UniformTypeIdentifiers"]
 elif sys.platform == "win32":
-    SHIPPED += ["pythonnet", "clr_loader", "cffi", "pycparser"]
+    SHIPPED += ["onnxruntime-directml", "pythonnet", "clr_loader", "cffi", "pycparser"]
 else:
     SHIPPED += ["QtPy", "PySide6_Essentials", "PySide6_Addons", "shiboken6"]
 
@@ -121,6 +121,11 @@ def main(out: Path) -> None:
                              "Source: https://download.qt.io/official_releases/qt/",
                              "Qt and PySide6 are linked dynamically: they are separate libraries inside the application and may be\n"
                              "replaced by other builds of the same version. Their licence texts follow in the sections of PySide6."))
+    if sys.platform == "win32":
+        parts.append(section("DirectML (DirectML.dll, inside onnxruntime-directml), on Windows\nLicence: Microsoft Software License Terms, "
+                             "Microsoft DirectX Machine Learning (DirectML)\nhttps://www.nuget.org/packages/Microsoft.AI.DirectML/1.15.4/License",
+                             "Used unchanged, for the dust repair on the graphics chip. It is not open source; its terms, at the address above,\n"
+                             "allow it to be distributed inside an application."))
     parts += [package(name) for name in SHIPPED]
     out.write_text("".join(parts), encoding="utf-8")
     print(f"notices: {out} ({out.stat().st_size // 1024} KB)")
