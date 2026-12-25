@@ -295,6 +295,10 @@ and their mean probability is at least `SURE`.
   fetched the developed frame again (12 MB, 2 s).
 - A repair goes on while another window is shown, and its bar is found again. Stop (in the place of Repair while it runs) ends
   it after the piece in work: the frame stays as it was, and the pieces already made are kept for the next Repair.
+- The model of the repair is `lama_lean.onnx`, made from `lama_fp32.onnx` by `tools/lean_lama.py` (needs `onnx`; without the file
+  the original is taken, on the processor). On a Mac with an Apple chip it runs on the graphics chip (`session_of` in
+  `app/dust.py`), small places sixteen in one picture (`together`). Measured 2026-12-25 on an M3 only: 0.56 to 0.8 s a piece, 2.8 s
+  on the processor, 4 s the original; the values the same within 0.002 of 255. DirectML on Windows is not used yet.
 - The marks go with the film when a frame is cut anew, also into two frames or one (`Marks.follow` in `app/dust.py`). Those
   outside every frame wait in marks.json and come back when a frame reaches them; the infrared picture is looked through only
   where it was not before. Frames added to the scan take them along, and nothing of the old pass comes into a frame scanned again

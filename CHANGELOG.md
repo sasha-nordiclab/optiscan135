@@ -3,6 +3,14 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
+## Not released yet
+
+- **Dust repair is six to ten times quicker on Macs with an Apple chip**: a frame with 754 marks at 3600 dpi took 26 seconds
+  instead of about four and a half minutes on an M3, one with 1259 marks at 1800 dpi 56 seconds instead of nearly six
+  minutes. The model runs on the graphics chip there, and small specks go to it sixteen at a time. On other computers it still
+  runs on the processor, in less time than before too. Both ideas, the rewritten model and the specks put together, are
+  tsaijack's.
+
 ## 0.3.0 (2026-12-25)
 
 From what owners of an OpticFilm 8200i and a 135i sent. This version itself has not run on a scanner yet.

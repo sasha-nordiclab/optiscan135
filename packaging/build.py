@@ -6,7 +6,8 @@ The Mac application is built by packaging/macos/build.sh. Here: a folder "OptiSc
 the program, the page, libusb (from the Python package libusb-package), the licences and the models, packed as
 OptiScan-135-<version>-linux-x86_64.tar.gz or OptiScan-135-<version>-windows-x64.zip. --fetch-models downloads the
 LaMa and orientation models from Hugging Face into local/models (each checked by its sha256) when they are not there;
-without them the application has no dust repair and no turning upright. --smoke starts the built program without a
+without them the application has no dust repair and no turning upright. The LaMa model goes
+into the application as tools/lean_lama.py rewrites it (needs onnx). --smoke starts the built program without a
 window (OPTISCAN_SMOKE) and fails when it does not answer. Used by .github/workflows/release.yml.
 
 --trial (or TRIAL in the environment, as packaging/macos/build.sh has it) makes a trial build for owners of a scanner
@@ -34,7 +35,7 @@ BUILD = ROOT / "local" / "appbuild"
 NAME = "OptiScan 135"
 WINDOWS = sys.platform == "win32"
 
-# Models used unchanged, from where they are published (THIRD_PARTY_NOTICES.md), checked against these checksums.
+# The models, from where they are published (THIRD_PARTY_NOTICES.md), checked against these checksums.
 FETCH = {
     "lama_fp32.onnx": ("https://huggingface.co/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx",
                        "1faef5301d78db7dda502fe59966957ec4b79dd64e16f03ed96913c7a4eb68d6"),
@@ -126,7 +127,10 @@ def build(trial: str = "") -> Path:
         print(f"trial build: steps {trial}", flush=True)
     if not WINDOWS:
         args += ["--hidden-import", "qtpy", "--collect-submodules", "qtpy"]
-    for model in sorted(MODELS.glob("*.onnx")):
+    lama = MODELS / "lama_fp32.onnx"
+    if lama.is_file() and not (MODELS / "lama_lean.onnx").is_file():
+        subprocess.run([sys.executable, str(ROOT / "tools" / "lean_lama.py"), str(lama)], check=True)
+    for model in sorted([*MODELS.glob("lama_lean.onnx"), *MODELS.glob("orientation_model_*.onnx")]):
         args += ["--add-data", f"{model}{sep}models"]
     args.append(str(ROOT / "packaging" / "optiscan_app.py"))
     subprocess.run(args, check=True)

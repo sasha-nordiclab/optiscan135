@@ -78,7 +78,8 @@ class Pieces(unittest.TestCase):
             film[y - 2:y + 3, x - 2:x + 3] *= 0.3
             marks.append({"kind": "dust", "r": 5, "points": [[x, y]]})
         marks.append({"kind": "scratch", "r": 3, "points": [[100, 200], [330, 230]]})  # longer than a piece is wide
-        with mock.patch.object(dust, "SIDE", 128), mock.patch.object(dust, "INNER", 16), mock.patch.object(dust, "EVEN", 0):  # every place to the fill, as it was
+        with mock.patch.object(dust, "SIDE", 128), mock.patch.object(dust, "INNER", 16), mock.patch.object(dust, "EVEN", 0), \
+                mock.patch.object(dust, "TOGETHER", 1):  # every place to the fill, in a piece of its own, as it was
             was, now, steps, said, parts = film.copy(), film.copy(), [], [], []
             mask_was = repair_as_it_was(was, marks, smooth, 7, lambda done, total: steps.append((done, total)))
             mask = dust.repair_picture(now, marks, smooth, 7, lambda done, total: said.append((done, total)),

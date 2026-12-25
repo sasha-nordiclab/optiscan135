@@ -18,7 +18,7 @@ from the installed packages and from [packaging/licenses](packaging/licenses).
 | PyObjC | MIT | [pyobjc](https://github.com/ronaldoussoren/pyobjc) |
 | packaging, importlib_resources, typing_extensions, setuptools | Apache-2.0 or BSD-2-Clause, Apache-2.0, PSF-2.0, MIT | PyPI |
 | PyInstaller bootloader | GPL-2.0-or-later with the bootloader exception (allows distribution with any program) | [pyinstaller.org](https://pyinstaller.org) |
-| LaMa inpainting model (`lama_fp32.onnx`), used unchanged for the dust repair | Apache-2.0 | [advimman/lama](https://github.com/advimman/lama), ONNX port [Carve/LaMa-ONNX](https://huggingface.co/Carve/LaMa-ONNX) |
+| LaMa inpainting model (`lama_fp32.onnx`), for the dust repair, its Fourier transforms rewritten as matrix products by [tools/lean_lama.py](tools/lean_lama.py) (`lama_lean.onnx`), the weights unchanged | Apache-2.0 | [advimman/lama](https://github.com/advimman/lama), ONNX port [Carve/LaMa-ONNX](https://huggingface.co/Carve/LaMa-ONNX) |
 | Image orientation model (`orientation_model_v2_0.9882.onnx`), used unchanged to turn frames upright | MIT, © 2025 Duarte Barbosa | [duartebarbosadev/deep-image-orientation-detection](https://github.com/duartebarbosadev/deep-image-orientation-detection) |
 
 The models are not in this repository; the build takes them from `local/models` (see

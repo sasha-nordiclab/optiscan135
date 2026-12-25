@@ -100,9 +100,10 @@ def main(out: Path) -> None:
                 + (TEXTS / "libusb-LGPL-2.1.txt").read_text(encoding="utf-8")),
         section(f"{ssl.OPENSSL_VERSION} (inside Python, for the look for a new release over HTTPS)\nLicence: Apache-2.0\n"
                 "https://www.openssl.org", (TEXTS / "Apache-2.0.txt").read_text(encoding="utf-8")),
-        section("LaMa inpainting model (big-lama), ONNX port Carve/LaMa-ONNX, file models/lama_fp32.onnx\n"
+        section("LaMa inpainting model (big-lama), ONNX port Carve/LaMa-ONNX, file models/lama_lean.onnx\n"
                 "Licence: Apache-2.0\nhttps://github.com/advimman/lama\nhttps://huggingface.co/Carve/LaMa-ONNX\n"
-                "Used unchanged, to repair the places marked as dust.",
+                "Used to repair the places marked as dust. Changed by tools/lean_lama.py of OptiScan: its Fourier transforms\n"
+                "are written as matrix products and the batch is fixed to one; the weights are the original's.",
                 (TEXTS / "Apache-2.0.txt").read_text(encoding="utf-8")),
         section("Deep image orientation detection, file models/orientation_model_v2_0.9882.onnx\nLicence: MIT\n"
                 "https://github.com/duartebarbosadev/deep-image-orientation-detection\n"

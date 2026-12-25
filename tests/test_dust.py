@@ -144,6 +144,122 @@ class MarksFile(unittest.TestCase):
             self.assertEqual((marks.out / "marks.json.bak").read_text(), "{broken")
 
 
+class Together(unittest.TestCase):
+    """Small places given to the model side by side in one picture (dust.together, dust.fill_together)."""
+
+    SPOTS = [(60, 40), (3, 4), (400, 60), (200, 150), (390, 280), (30, 260), (300, 200)]  # (x, y), one in the corner of the frame
+
+    def setUp(self):
+        for name, value in (("SIDE", 128), ("INNER", 16), ("EVEN", 0)):
+            p = mock.patch.object(dust, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        x = np.arange(426)[None, :, None] / 426
+        self.truth = np.broadcast_to(0.3 + 0.4 * x, (290, 426, 3)).astype(np.float32)  # every place has a level of its own
+        self.film = self.truth + (0.004 * np.random.default_rng(3).normal(size=self.truth.shape)).astype(np.float32)
+        self.asked = []
+
+    def fill(self, tile, hidden):
+        """What the film next to each hidden pixel says: right only where a place has its own film around it."""
+        self.asked.append(hidden.copy())
+        seen = (~hidden).astype(np.float32)
+        near = dust.soft3(tile * seen[..., None], 6) / np.maximum(dust.blur(seen, 6), 1e-6)[..., None]
+        return np.where(hidden[..., None], near, tile).astype(np.float32)
+
+    def specks(self, spots):
+        frame = self.film.copy()
+        for x, y in spots:
+            frame[y - 1:y + 2, x - 1:x + 2] = 0.95
+        return frame, [{"kind": "dust", "r": 5, "points": [[x, y]]} for x, y in spots]
+
+    def test_specks_far_apart_are_filled_at_one_asking_each_from_its_own_film(self):
+        frame, marks = self.specks(self.SPOTS)
+        dirty, said, parts = frame.copy(), [], []
+        mask = dust.repair_picture(frame, marks, self.fill, 1, lambda done, total: said.append((done, total)),
+                                   lambda k, of, box, part: parts.append((k, of, box, None if part is None else part.copy())))
+        self.assertEqual(len(self.asked), 1)
+        self.assertEqual(self.asked[0].shape, (128, 128))
+        self.assertTrue(np.array_equal(frame[~mask], dirty[~mask]))
+        self.assertLess(float(np.abs(frame - self.truth)[mask].max()), 0.04)
+        self.assertEqual(said, [(int(mask.sum()),) * 2])
+        self.assertEqual([p[:3] for p in parts[:1]], [(0, 1, None)])
+        self.assertEqual({p[:2] for p in parts[1:]}, {(1, 1)})
+        self.assertEqual(len(parts), 1 + len(self.SPOTS))
+        for _, _, (x0, y0, x1, y1), part in parts[1:]:  # what each place looks like in the end
+            self.assertTrue(np.array_equal(part, frame[y0:y1, x0:x1]))
+
+    def test_a_large_place_keeps_a_piece_of_its_own(self):
+        frame, marks = self.specks(self.SPOTS)
+        frame[50:80, 200:230] = 0.95
+        marks.append({"kind": "dust", "r": 24, "points": [[215, 65]]})
+        mask = dust.repair_picture(frame, marks, self.fill, 1)
+        self.assertEqual(len(self.asked), 2)
+        self.assertGreater(int(self.asked[1].sum()), 900)
+        mask[40:90, 190:240] = False  # the stand-in does not reach the middle of the large place
+        self.assertLess(float(np.abs(frame - self.truth)[mask].max()), 0.04)
+
+    def test_specks_that_share_a_piece_are_left_to_it(self):
+        frame, marks = self.specks([(200, 100), (235, 104), (170, 102)])
+        lots, rest = dust.together(dust.defects(frame, marks))
+        self.assertEqual(lots, [])
+        self.assertTrue(np.array_equal(rest, dust.defects(frame, marks)))
+
+    def test_more_specks_than_one_picture_holds(self):
+        mask = np.zeros((900, 900), bool)
+        for k in range(40):
+            mask[20 + k // 7 * 140, 20 + k % 7 * 140] = True
+        lots, rest = dust.together(mask)
+        self.assertEqual([len(lot) for lot in lots], [16, 16, 8])
+        self.assertFalse(rest.any())
+
+
+class TheModel(unittest.TestCase):
+    """Which file and which chip the repair takes."""
+
+    class Runtime:
+        def __init__(self, refuses=()):
+            self.asked, self.refuses = [], refuses
+
+        def get_available_providers(self):
+            return ["CoreMLExecutionProvider", "CPUExecutionProvider"]
+
+        def InferenceSession(self, path, providers):
+            names = [p if isinstance(p, str) else p[0] for p in providers]
+            self.asked.append(names)
+            if names[0] in self.refuses:
+                raise RuntimeError("no such chip")
+            return names[0]
+
+    def on(self, system, machine, name, refuses=()):
+        runtime = self.Runtime(refuses)
+        with mock.patch.object(dust.sys, "platform", system), mock.patch.object(dust.platform, "machine", return_value=machine):
+            return dust.session_of(runtime, Path(name)), len(runtime.asked)
+
+    def test_the_graphics_chip_only_for_the_rewritten_model_on_an_apple_chip(self):
+        core, cpu = "CoreMLExecutionProvider", "CPUExecutionProvider"
+        self.assertEqual(self.on("darwin", "arm64", dust.LEAN), (core, 1))
+        self.assertEqual(self.on("darwin", "arm64", "lama_fp32.onnx"), (cpu, 1))
+        self.assertEqual(self.on("darwin", "x86_64", dust.LEAN), (cpu, 1))
+        self.assertEqual(self.on("win32", "AMD64", dust.LEAN), (cpu, 1))
+        self.assertEqual(self.on("darwin", "arm64", dust.LEAN, refuses=(core,)), (cpu, 2))
+
+    def test_what_onnxruntime_wrote_for_the_chip_is_removed_and_that_of_another_program_is_not(self):
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(dust.tempfile, "gettempdir", return_value=t):
+            mine, other = Path(t) / f"onnxruntime-AB-{dust.os.getpid()}-01.mlmodelc", Path(t) / "onnxruntime-AB-1-01"
+            for folder in (mine, other):
+                folder.mkdir()
+                (folder / "weights").write_bytes(b"x")
+            self.on("darwin", "arm64", dust.LEAN)
+            self.assertFalse(mine.exists())
+            self.assertTrue(other.exists())
+
+    def test_the_rewritten_model_is_taken_when_it_is_there(self):
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(dust, "MODEL", Path(t) / "lama_fp32.onnx"):
+            self.assertEqual(dust.model_file(), dust.MODEL)
+            (Path(t) / dust.LEAN).write_bytes(b"")
+            self.assertEqual(dust.model_file().name, dust.LEAN)
+
+
 class RepairPicture(unittest.TestCase):
     """dust.repair_picture: the one repair of the Dust page and of the export, here with a fill that is not the model."""
 
@@ -151,8 +267,9 @@ class RepairPicture(unittest.TestCase):
              {"kind": "scratch", "r": 5, "points": [[4, 6], [9, 7]]}]
 
     def setUp(self):
-        # small pieces, so that a small frame takes several; EVEN 0: every place goes to the fill (class EvenFilm has the others)
-        for name, value in (("SIDE", 128), ("INNER", 16), ("EVEN", 0)):
+        # small pieces, so that a small frame takes several; EVEN 0: every place goes to the fill (class EvenFilm has the
+        # others); TOGETHER 1: each in a piece of its own (class Together has the others)
+        for name, value in (("SIDE", 128), ("INNER", 16), ("EVEN", 0), ("TOGETHER", 1)):
             p = mock.patch.object(dust, name, value)
             p.start()
             self.addCleanup(p.stop)

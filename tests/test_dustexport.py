@@ -85,7 +85,7 @@ class Bed(unittest.TestCase):
         self.folder.mkdir(parents=True)
         (self.folder / "pass.raw").write_bytes(dusty_pass())
         self.lama = mock.Mock(side_effect=AssertionError("the model was asked for"))
-        for target, name, value in ((scanner, "SCANS", self.scans), (dust, "SIDE", 128), (dust, "INNER", 16), (dust, "lama", self.lama), (dust, "_open", None),
+        for target, name, value in ((scanner, "SCANS", self.scans), (dust, "SIDE", 128), (dust, "INNER", 16), (dust, "TOGETHER", 1), (dust, "lama", self.lama), (dust, "_open", None),
                                     (develop, "srgb_profile", mock.Mock(return_value=PROFILE))):
             p = mock.patch.object(target, name, value)
             p.start()

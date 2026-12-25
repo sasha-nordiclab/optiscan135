@@ -30,9 +30,10 @@ frame over and the old record goes to "aside" whole. A record whose window carri
 was taken out or put in on the Cut table) follows its window (`Marks.rehome`).
 
 Repair needs onnxruntime and the LaMa model (Apache 2.0) at
-local/models/lama_fp32.onnx, from huggingface.co/Carve/LaMa-ONNX. Under a
+local/models/lama_fp32.onnx, from huggingface.co/Carve/LaMa-ONNX, or the same model rewritten to run quicker,
+lama_lean.onnx (tools/lean_lama.py), which is taken when it is there. Under a
 mark only what stands out from the film around it is replaced; the model
-fills it from a piece of 512 pixels around, and grain as strong as next to it
+fills it from a piece of 512 pixels around, small places sixteen at a time (`together`), and grain as strong as next to it
 is put on top (`repair_picture`). What it replaced is kept as a patch,
 patch-N.npz: the rows, the columns and the 16-bit sRGB values of the replaced
 pixels, under a key of the frame, the marks and REPAIR. The page's Repair and
@@ -77,7 +78,7 @@ The page asks for one frame at a time and gives up the one before: the frame ask
 gets 409); one that has begun is finished and kept, in its own place, beside the develop of the frame wanted now.
 
 The repair of the page says how far it is piece by piece (`job`: "step", "pieces", "of", "boxes"; GET piece/N.K.png
-is what piece K put into the frame, 8 bit, for the page to show until the whole repair is there). What the model
+is what lies in box K of the frame, 8 bit, for the page to show until the whole repair is there). What the model
 gave for a piece is kept in fills-N.npz under a hash of the piece and of what was hidden in it (`remembered`):
 the model gives the same for the same piece, so a repair after one more mark asks the model for the pieces that
 changed and takes the others from there, value for value.
@@ -88,7 +89,11 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import os
+import platform
+import shutil
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -105,6 +110,7 @@ KINDS = {"dust": 255, "scratch": 128}
 # "models" (sys._MEIPASS: the application's own files).
 MODELS = Path(getattr(sys, "_MEIPASS", "")) / "models" if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent / "local" / "models"
 MODEL = MODELS / "lama_fp32.onnx"
+LEAN = "lama_lean.onnx"  # beside MODEL: the same model made by tools/lean_lama.py, taken in its place when it is there
 SIDE = 512        # the piece the model sees
 INNER = 64        # a place this near the side of a piece waits for a piece of its own
 STANDS_OUT = 0.04  # of the scale: the least a pixel under a mark differs from the film around to be replaced
@@ -118,6 +124,7 @@ FILLS = 2         # the version of fills-N.npz
 EVEN = 2.0        # a place lies on even film while the level in a ring around it is uneven by at most this many times the grain; 0: every place goes to the model
 WIDE = 32         # pixels: a place wider than this goes to the model whatever lies around it (nothing wider was measured)
 DENSE = 2500      # pixels of a place up to which its membrane is solved outright
+TOGETHER = 4      # small places are given to the model this many a side in one picture, each with its own film around it; 1: never
 KEEP_EVERY = 10   # pieces the model filled between two writings of fills-N.npz while a repair runs (a writing takes about 10 ms)
 
 
@@ -449,22 +456,49 @@ _lama = None  # the session of the model, one for the process
 _lama_lock = threading.Lock()
 
 
+def model_file() -> Path:
+    """The model the repair takes: the rewritten one where it is there (the same values within 0.002 of 255), else MODEL."""
+    lean = MODEL.with_name(LEAN)
+    return lean if lean.exists() else MODEL
+
+
+def session_of(onnxruntime, path: Path):
+    """The model on the graphics chip of a Mac with an Apple chip, else, and when that cannot be had, on the processor.
+    Only the rewritten model: of the original CoreML takes a part only and gives other values. Measured on an M3,
+    2026-12-25: 0.56 s a piece on the graphics chip, 2.8 s on the processor, 4 s the original."""
+    if path.name == LEAN and sys.platform == "darwin" and platform.machine() == "arm64" \
+            and "CoreMLExecutionProvider" in onnxruntime.get_available_providers():
+        try:
+            return onnxruntime.InferenceSession(str(path), providers=[
+                ("CoreMLExecutionProvider", {"ModelFormat": "MLProgram", "MLComputeUnits": "CPUAndGPU", "RequireStaticInputShapes": "1"}),
+                "CPUExecutionProvider"])
+        except Exception:
+            pass
+        finally:
+            # onnxruntime writes 380 MB for CoreML into the folder for temporary files and removes it with the session, which
+            # the application never lets go (it ends by os._exit). Once loaded, or refused, nothing reads it again.
+            for left in Path(tempfile.gettempdir()).glob(f"onnxruntime-*-{os.getpid()}-*"):
+                shutil.rmtree(left, ignore_errors=True)
+    return onnxruntime.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+
+
 def lama():
     """The LaMa model as a fill: (piece, hidden) -> the piece filled, 0..1. The model is loaded at the first call,
     once for the process. NotRepaired when the model or onnxruntime is not there."""
     global _lama
     with _lama_lock:
         if _lama is None:
-            if not MODEL.exists():
+            path = model_file()
+            if not path.exists():
                 raise NotRepaired(f"no model at {MODEL} (lama_fp32.onnx of huggingface.co/Carve/LaMa-ONNX)")
             try:
                 import onnxruntime
             except ImportError:
                 raise NotRepaired("onnxruntime is not installed") from None
             try:
-                _lama = onnxruntime.InferenceSession(str(MODEL), providers=["CPUExecutionProvider"])
+                _lama = session_of(onnxruntime, path)
             except Exception as e:
-                raise NotRepaired(f"the model at {MODEL} cannot be loaded: {e}") from None
+                raise NotRepaired(f"the model at {path} cannot be loaded: {e}") from None
         session = _lama
 
     def fill(tile: np.ndarray, hidden: np.ndarray) -> np.ndarray:
@@ -498,6 +532,47 @@ def pieces(mask: np.ndarray):
         yield y0, x0, now, count
 
 
+def together(mask: np.ndarray) -> tuple[list, np.ndarray]:
+    """The small places of `mask` in lots of up to TOGETHER x TOGETHER, each lot for one picture of the model, and the mask of
+    what is left for pieces(). No lots where the pieces alone are as few: places that lie close together share a piece anyway.
+    tsaijack's idea (issue 32). Measured 2026-12-25 on 388 places on picture detail, the truth known: as near to it as
+    a piece for each (7.1 against 7.3 of 255 at 1800 dpi, 6.8 against 7.0 at 3600)."""
+    lot = TOGETHER ** 2
+    most = SIDE // TOGETHER // 3  # so that there is film as wide as the place on every side of it
+    small = [(ys, xs) for ys, xs in places(mask) if max(np.ptp(ys), np.ptp(xs)) < most] if TOGETHER > 1 else []
+    rest = mask.copy()
+    for ys, xs in small:
+        rest[ys, xs] = False
+    lots = [small[k:k + lot] for k in range(0, len(small), lot)]
+    number = lambda m: sum(1 for _ in pieces(m))  # noqa: E731
+    return (lots, rest) if lots and len(lots) + number(rest) < number(mask) else ([], mask)
+
+
+def fill_together(picture: np.ndarray, mask: np.ndarray, lot: list, fill, rng) -> list:
+    """Fills, in place, the places of one lot of together(), each from a square of film around it, the squares side by side
+    in one picture for `fill`. A lot that is not full is laid out again and again until the picture is. Returns the box
+    [x0, y0, x1, y1] of each place."""
+    c = SIDE // TOGETHER
+    sheet, hidden = np.zeros((SIDE, SIDE, 3), dtype=np.float32), np.zeros((SIDE, SIDE), dtype=bool)
+    squares = []
+    for q in range(TOGETHER ** 2):
+        ys, xs = lot[q % len(lot)]
+        y0 = min(max((int(ys.min()) + int(ys.max())) // 2 - c // 2, 0), picture.shape[0] - c)
+        x0 = min(max((int(xs.min()) + int(xs.max())) // 2 - c // 2, 0), picture.shape[1] - c)
+        here = (slice(y0, y0 + c), slice(x0, x0 + c))
+        there = (slice(q // TOGETHER * c, (q // TOGETHER + 1) * c), slice(q % TOGETHER * c, (q % TOGETHER + 1) * c))
+        sheet[there], hidden[there] = picture[here], mask[here]
+        squares.append((here, there))
+    got = fill(sheet, hidden)
+    boxes = []
+    for (ys, xs), (here, there) in zip(lot, squares):
+        tile, now = picture[here], np.zeros((c, c), dtype=bool)
+        now[ys - here[0].start, xs - here[1].start] = True
+        picture[here] = grained(tile, np.where(now[..., None], got[there], tile), mask[here], now, rng.normal(size=tile.shape).astype(np.float32))
+        boxes.append([int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1])
+    return boxes
+
+
 def repair_picture(picture: np.ndarray, marks: list, fill, seed: int = 0, progress=None, piece=None, positive: bool = False) -> np.ndarray:
     """Replaces in place, in a float32 sRGB picture 0..1 (H, W, 3), what stands out under the marks; returns the
     mask of what was replaced. The places on even film are filled without the model (fill_even). For the others
@@ -507,7 +582,8 @@ def repair_picture(picture: np.ndarray, marks: list, fill, seed: int = 0, progre
     The replaced pixels may lie a little outside 0..1. `progress(done, total)`, in pixels, is called after every
     piece; when it raises, the work ends there: nothing was written anywhere but into `picture`.
     `piece(k, of, box, part)`, when given, is called before the first piece (k = 0, no box) and after piece k of
-    `of`: `box` [x0, y0, x1, y1] is where it filled something and `part` the picture there as it is now.
+    `of`: `box` [x0, y0, x1, y1] is where it filled something and `part` the picture there as it is now. For a piece
+    of small places put together (together()) it is called once for each of them, with the same k.
     `positive`: the film is a slide (defects). NotRepaired for a frame smaller than a piece."""
     side = SIDE
     h, w = picture.shape[:2]
@@ -517,12 +593,21 @@ def repair_picture(picture: np.ndarray, marks: list, fill, seed: int = 0, progre
     total = int(mask.sum())
     rng = np.random.default_rng(seed)
     rest = fill_even(picture, mask, seed) if EVEN > 0 else mask  # what is left for the model
-    of = sum(1 for _ in pieces(rest)) if piece else 0
+    lots, large = together(rest)
+    of = len(lots) + sum(1 for _ in pieces(large)) if piece else 0
     if piece:
         piece(0, of, None, None)
     if progress and rest is not mask:
         progress(total - int(rest.sum()), total)
-    for k, (y0, x0, now, left) in enumerate(pieces(rest), 1):
+    waiting = int(rest.sum())
+    for k, lot in enumerate(lots, 1):
+        boxes = fill_together(picture, mask, lot, fill, rng)
+        waiting -= sum(len(ys) for ys, _ in lot)
+        if progress:
+            progress(total - waiting, total)
+        for box in boxes if piece else ():
+            piece(k, of, box, picture[box[1]:box[3], box[0]:box[2]])
+    for k, (y0, x0, now, left) in enumerate(pieces(large), len(lots) + 1):
         here = (slice(y0, y0 + side), slice(x0, x0 + side))
         tile, hidden = picture[here], mask[here]
         got = np.where(now[..., None], fill(tile, hidden), tile)
@@ -1216,7 +1301,7 @@ class Marks:
         repair, and no others: the file does not grow with the repairs. `keep(True)`, of one that was stopped, leaves those
         it had not come to; so does the writing every KEEP_EVERY pieces while the repair runs."""
         path = self.out / f"fills-{n}.npz"
-        about = json.dumps([FILLS, REPAIR, SIDE, [MODEL.stat().st_size, MODEL.stat().st_mtime_ns] if self.fill is None else None])
+        about = json.dumps([FILLS, REPAIR, SIDE, [(at := model_file().stat()).st_size, at.st_mtime_ns] if self.fill is None else None])
         old, used, asked = {}, {}, [0]
         try:
             with np.load(path) as kept:
@@ -1358,7 +1443,7 @@ class Marks:
             if not k:
                 began[0] = now
             else:  # what the piece put in, as the page will see it in the repaired frame: shown there until that one comes
-                self.shared["crops"][k] = develop.page_picture(develop.to_8bit(np.round(np.clip(part, 0, 1) * 65535).astype("<u2")), "PNG", compress_level=1)
+                self.shared["crops"][len(self.job["boxes"]) + 1] = develop.page_picture(develop.to_8bit(np.round(np.clip(part, 0, 1) * 65535).astype("<u2")), "PNG", compress_level=1)
                 self.job["boxes"] = self.job["boxes"] + [box]
                 self.job["piece_s"] = round((now - began[0]) / k, 2)
             self.job["pieces"], self.job["of"], self.job["at"] = k, of, now
