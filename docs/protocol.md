@@ -4095,6 +4095,13 @@ home sensor without a preview, the passes at 7200 (`ultra_weave`) and the previe
 scanner; the 135i's figures are from one run, read off copies of 12 lines a step. Its preview lies 87 to 135 lines before a whole
 pass at 3600 (the 135: 97). The infrared pass forward lay 92 lines after its colour frame backward.
 
+**Every pass of a frame forward** (`from_where(..., forward=True)`, written 2026-12-25, not run on a scanner as a run). The holder
+comes back to the start of the frames by a crossing before every exposure and before the infrared. Each crossing takes it 115 lines
+further than is counted, and with no backward pass between them that would add up to 345 lines at the fourth pass. So every crossing
+after the first pass of a frame is sent 120 lines shorter (`CROSSING_SHORT`; a 135i went from 118 to -2 over one), and by the
+reckoning all passes of a frame lie within 25 lines. `forward_fits` refuses a plan by the same reckoning. What ran of it: a crossing
+back and frames forward after it, on both models; two such crossings in one run with frames forward after each have not.
+
 **The exposure a 135i's preview advises** (2026-12-21, read off the owner's run; not run on a scanner). The preview at
 exposure 1.5 and the frames at 1 and 2 read the same levels of the same film (thinnest place of red 37800, 37800, 38700):
 the shading table brings each pass to one level whatever its exposure, so the preview's exposure does not matter. But

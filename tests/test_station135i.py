@@ -17,6 +17,7 @@ import numpy as np
 import usb.core
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
+import framesjob  # noqa: E402
 import scanner  # noqa: E402
 import simulated  # noqa: E402
 from optiscan import driver, frames, framescan, models, moves, session  # noqa: E402
@@ -161,6 +162,32 @@ class Round(Rounds):
         self.assertEqual((s["error"], s["message"]), (None, "Stopped. The holder is inside: Preview or Scan again, or Eject."))
         self.assertEqual(io.status() & 0x09, 0x08)
         return s
+
+    def test_every_pass_forward_when_the_person_says_so(self):
+        """Settings, General, Passes of the frames: Forward only. The same frames as ever, and none on the way back."""
+        colour = lambda s: [p for p in json.loads((Path(s["last_scan"]) / "passes.json").read_text())["passes"] if not p.get("crossing")]
+        for order, back in (("both", True), ("forward", False)):
+            (self.folder / scanner.PREFS_FILE).write_text(json.dumps({"passorder": order, "infrared_mode": "separate", "infrared_dpi": 1800}))
+            io, station = self.connected()
+            self.preview(station)
+            s = self.frames(station, 5, 6)
+            self.assertIsNone(s["error"])
+            self.assertEqual([bool(p.get("reverse")) for p in colour(s)], [back, back], order)
+            self.assertEqual([f["number"] for f in json.loads((Path(s["last_scan"]) / "scan.json").read_text())["frames"]], [5, 6])
+            self.assertFalse(any(framesjob.NOT_FORWARD in line for line in s["log"]), s["log"])
+            self.assertTrue(station._strip_open())
+            self.home(station)
+
+    def test_there_and_back_when_forward_only_does_not_fit(self):
+        (self.folder / scanner.PREFS_FILE).write_text(json.dumps({"passorder": "forward"}))
+        io, station = self.connected()
+        self.preview(station)
+        with mock.patch.object(framescan, "forward_fits", return_value=False):
+            s = self.frames(station, 6)
+        self.assertIsNone(s["error"])
+        passes = json.loads((Path(s["last_scan"]) / "passes.json").read_text())["passes"]
+        self.assertTrue(any(p.get("reverse") and not p.get("crossing") for p in passes))
+        self.assertIn(framesjob.NOT_FORWARD, json.dumps(s, default=str))
 
     def test_the_frames_previewed_at_their_exposures(self):
         io, station = self.connected()

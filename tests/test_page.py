@@ -212,6 +212,15 @@ class ScannerPanelTests(unittest.TestCase):
         self.assertIsNone(by_id("sc-exposure"))
         self.assertIsNotNone(by_id("set-exposure"))
 
+    def test_the_order_of_the_passes_is_a_setting(self):
+        """General: the passes of the frames there and back (as ever) or forward only; app/scanner.py reads "passorder"."""
+        select = need(self, "set-passorder")
+        self.assertTrue(select.inside(need(self, "set-general")))
+        self.assertEqual([o.attrs.get("value") for o in under(select, "option")], ["both", "forward"])
+        settings = (ROOT / "app/static/settings.js").read_text()
+        self.assertIn('setPref("passorder", $("set-passorder").value)', settings)
+        self.assertIn('pref("passorder", "both") === "forward"', settings)
+
     def test_resolution_is_one_choice(self):
         """One Resolution select: Ultra 7200 (both rows kept), 3600 (both rows averaged), 1800 (and the lines averaged)."""
         select = need(self, "sc-dpi")

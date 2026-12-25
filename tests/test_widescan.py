@@ -535,6 +535,51 @@ class StripWithoutIdleMoves(unittest.TestCase):
         self.assertEqual(set(framescan.ahead_of(six)), {framescan.FAR_END_EARLY})                      # measured 227
         self.assertLess(abs(framescan.ahead_of([pass_(False, 300), pass_(False)], [{}, *six])[-1] - 242), 15)
 
+    STRIP = [{"number": n, "first_line": a - 118, "lines": 5350, "cut": [a, a + 5110, 900, 4400], "pixels": [900, 4400]}
+             for n, a in enumerate((3565, 8929, 14300, 19665, 25030, 30400), 1)]
+
+    def test_forward_only(self):
+        """The person's choice (Settings, General): no pass of a frame backward, the holder back empty, and by where the
+        holder really stands every pass of a frame over the same lines of the film."""
+        end = framescan.far_end()
+        for sweeps, infrared in (([[2]] * 6, None), ([[2, 4]] * 6, 1800), ([[1, 2, 4]] * 6, 1800),
+                                 ([[2], [2], [2, 4], [2, 4], [2, 4], [1]], 1800)):
+            chosen = [{**f, "sweep": s} for f, s in zip(self.STRIP, sweeps)]
+            for pick in (chosen, chosen[5:], [chosen[0], chosen[2], chosen[5]]):
+                plan = framescan.from_where(pick, end, True, infrared, forward=True)
+                self.assertTrue(framescan.forward_fits(plan, pick))
+                mine = [p for p in plan if p["pass_of_frame"] >= 0 or p.get("infrared")]
+                self.assertFalse(any(p.get("reverse") for p in mine))
+                at = min(end, session.pass_lines(3600))
+                for p, ahead in zip(plan, framescan.ahead_of(plan)):  # one after the other, no way in between
+                    self.assertEqual(p["first_line"], at)
+                    at += p["lines"] * (3600 // p.get("dpi", 3600)) * (-1 if p.get("reverse") else 1)
+                    if p in mine:
+                        self.assertLess(abs(p["first_line"] + ahead - p["at_line"]), 30)
+                for k, f in enumerate(pick, 1):
+                    self.assertEqual([p["exposure"] for p in mine if p["frame"] == k and not p.get("infrared")], f["sweep"])
+                    self.assertEqual(sum(1 for p in mine if p["frame"] == k and p.get("infrared")), 1 if infrared else 0)
+                    self.assertEqual(len({p["at_line"] for p in mine if p["frame"] == k}), 1)
+
+    def test_forward_only_scan_after_scan(self):
+        """Every scan of an open strip begins with a crossing back: the count drifts from the place, "at_line" does not."""
+        before, at, chosen = [{"preview": True}], framescan.far_end(), [{**f, "sweep": [2]} for f in self.STRIP]
+        for _ in range(4):
+            plan = framescan.from_where(chosen, at, True, 1800, before, True)
+            self.assertTrue(framescan.forward_fits(plan, chosen, before))
+            before += plan
+            at = plan[-1]["first_line"] + plan[-1]["lines"] * 2
+
+    def test_a_forward_plan_that_does_not_fit(self):
+        chosen = [{**f, "sweep": [2]} for f in self.STRIP]
+        plan = framescan.from_where(chosen, framescan.far_end(), True, None, forward=True)
+        self.assertTrue(framescan.forward_fits(plan, chosen))
+        late = [{**p, "first_line": p["first_line"] + 300} for p in plan]
+        self.assertFalse(framescan.forward_fits(late, chosen))                                  # off its place
+        self.assertTrue(framescan.forward_fits(late, chosen, [{"exposure": 1}]))                # no preview: nothing is reckoned
+        cut = [{**f, "cut": [f["cut"][0] - 400, *f["cut"][1:]]} for f in chosen]
+        self.assertFalse(framescan.forward_fits(plan, cut))                                     # its picture not whole
+
     def test_a_frame_scanned_after_others_is_covered(self):
         """Row by row, each scan of its own in the open run: every crossing and turn before it counts."""
         end, spans = session.pass_lines(3600), {2: 8787, 5: 24916, 6: 30278, 1: 3415}

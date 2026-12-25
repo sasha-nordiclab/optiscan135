@@ -25,6 +25,8 @@ from livepicture import (ALIGN_REACH, ALIGN_ROWS, FINE, FINE_PIXELS, FINE_WIDTH,
                          fine_step, strip_step, thin)
 
 PLAN_SCALE = frames.DPI // meter.PRESCAN_DPI  # lines of a whole pass at 3600 per line of the preview
+NOT_FORWARD = ("The frames are scanned there and back this time: passes forward only do not fit from where the holder stands. "
+               "They do again after a new Preview.")
 
 
 @dataclass
@@ -60,6 +62,14 @@ class FramesJob:
         self.k, self.kf = strip_step(self.dpi), fine_step(self.dpi)  # lines between rows of the live picture, coarse and fine
         self.opens = not self.strip and not self.preview and not self.ultra  # a run from the home sensor left open where it stops
 
+    def _forward(self, start, infrared, before: list) -> list:
+        """The passes with every pass of a frame forward, or [] when they do not fit from where the holder stands."""
+        try:
+            plan = framescan.from_where(self.chosen, start, stay=True, infrared=infrared, before=before, forward=True)
+        except ValueError:
+            return []
+        return plan if start is None or framescan.forward_fits(plan, self.chosen, before) else []
+
     def along(self, window: list) -> list:
         """A window [line0, line1, pixel0, pixel1] of the plan's lines (3600 dpi) in the lines of the pass made here."""
         if self.half:
@@ -70,7 +80,7 @@ class FramesJob:
         """Where a frame is cut in the pass made here: its window of the plan, or the one the person cut."""
         return self.along(across_window(f.get("cut", f["window"]), self.across))
 
-    def plan(self, position, infrared, before: list) -> None:
+    def plan(self, position, infrared, before: list, forward: bool = False) -> None:
         """The passes, and where each frame lies in the scan's own lines. `position`: where the holder of an open strip
         stands; `before`: the passes made in it so far; `infrared`: the lines per inch of an infrared pass of its own.
         ValueError when the frames cannot be scanned from there.
@@ -79,7 +89,10 @@ class FramesJob:
         not coming home in between, from the home sensor or from where it waits (framescan.from_where); a backward
         pass is made at 3600 only. At 7200 every pass forward, the holder back by a crossing at 300 dpi; the pixels in
         lines of 10368 (framescan.ultra_weave). A preview: the exposures of the frames back and forth at 300 dpi, no
-        way home in between (framescan.preview_weave)."""
+        way home in between (framescan.preview_weave).
+
+        `forward`: the person chose "Forward only" (Settings, General): at 3600 and 1800 every pass of a frame forward.
+        Where such a plan does not fit (framescan.forward_fits), there and back as ever, and the person is told."""
         start = position if self.strip else None
         if self.preview:
             self.passes = framescan.preview_weave(self.chosen, start, stay=self.strip)
@@ -87,7 +100,12 @@ class FramesJob:
             self.passes = framescan.ultra_weave([{**f, **({"pixels": [2 * v for v in f["pixels"]]} if "pixels" in f else {})} for f in self.chosen],
                                                 start, stay=self.strip)
         else:
-            self.passes = framescan.from_where(self.chosen, start, stay=True, infrared=infrared, before=before if self.strip else [])
+            before = before if self.strip else []
+            self.passes = self._forward(start, infrared, before) if forward else []
+            if not self.passes:
+                self.passes = framescan.from_where(self.chosen, start, stay=True, infrared=infrared, before=before)
+                if forward:
+                    self.notes.append(NOT_FORWARD)
         # "frame": from 1 among the chosen; "at_line": the first line of the pass in a whole pass at `dpi`
         first = {p["frame"]: p for p in self.passes if p["pass_of_frame"] == 0}
         if self.preview:  # where each frame lies in the scan's own lines

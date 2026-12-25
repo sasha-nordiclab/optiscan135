@@ -1878,7 +1878,8 @@ class Station(LivePicture):
         if without:
             job.notes.append(without)
         try:
-            job.plan(position, infra, getattr(self._driver, "strip_passes", []))
+            job.plan(position, infra, getattr(self._driver, "strip_passes", []),
+                     forward=jsonfile.read(self.scans / PREFS_FILE).get("passorder") == "forward")
         except ValueError as e:  # nothing sent: a holder waiting stays waiting, and goes home in time
             self._fail("refused", f"Frames not scanned: {e}.")
             return

@@ -44,6 +44,9 @@ From what owners of an OpticFilm 8200i and a 135i sent. Nothing of this has run 
   not put them together by itself yet.
 - JPEG files name their resolution, the scanner and this program.
 - The Instagram export of a very grainy frame failed, and the rest of the export with it.
+- **Passes of the frames: There and back, or Forward only** (Settings › General, Being tried). Forward only scans every frame
+  in one direction and takes 15 to 40 seconds more a strip. It is for a scanner whose first frame after the turn comes out
+  aside or turned, as one owner's 135i does (issue 26, by tsaijack). Not tried on a scanner yet; There and back stays the default.
 - **Dust: an infrared mark beside a dark part of the picture repainted that part and left the speck.** A mark from the
   infrared picture now takes only what is lighter than the film around it (darker on a slide), and where nothing stands
   out under it the picture stays as it is: before, the whole brush was replaced. In an owner's 1800 dpi frame 40 % fewer

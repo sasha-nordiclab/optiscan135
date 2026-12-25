@@ -64,6 +64,20 @@ Written 2026-12-22, tried on the model of the scanner and in the simulation only
   scanner is at rest: the pass is stopped, the frames read whole are put together (for as long as it takes), the holder
   comes out (`Station.release`). With nothing at work but a holder inside the window stays too, until the holder is out.
 
+## Scan: the frames there and back, or forward only
+
+Written 2026-12-25, tried on the models of the scanners only. "Passes of the frames" (Settings, General, "Being tried";
+`passorder` in editor.json, "both" or "forward", read before every scan) says how a strip is scanned at 3600 and 1800 dpi:
+
+- **There and back** (as ever): the frames on the way back from the far end, further exposures and the infrared to and fro.
+- **Forward only**: the holder goes back empty at 300 dpi and every pass of every frame runs forward, the infrared too. For a
+  scanner whose first frame after the turn comes out aside and turned (one owner's 135i, issue 26: 48 pixels and half a
+  degree). The editor moves a colour pass along the film only, so it cannot put such a frame right.
+- By the reckoning it takes 15 to 41 s more for six frames: 378 s for 363 at one exposure, 1421 for 1385 at three with infrared.
+- When it does not fit from where the holder stands (`framescan.forward_fits`; many scans of one strip without a new
+  Preview), the scan runs there and back and says so. 7200 is always forward; a preview and an 8200i are not touched.
+- How the passes are laid: `docs/protocol.md`, "Where the pictures of a strip lie".
+
 ## Scan: a frame joined while the next one is scanned (off)
 
 Written 2026-12-22, not run with a scanner. "Join frames during the scan" (Settings, General, "Being tried";
