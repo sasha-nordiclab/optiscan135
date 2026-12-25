@@ -351,6 +351,25 @@ from; with it the server lets the browser keep them for an hour (`server.kept`),
 that model (`app/simulated.py`): with its stages and resolutions, a frame at a time where the holder is pushed by hand, and
 the infrared light.
 
+## The memory
+
+`app/memory.py`, 2026-12-25. Looked for leaks first: of a 7200 dpi scan opened, exported and closed again 20 MB stay alive in
+Python and numpy (tracemalloc), the same after the second time, so nothing leaks. What grew was the footprint, 2 to 7 GB: macOS's
+allocator keeps large freed blocks for the next asking. `malloc_zone_pressure_relief` gives nothing back, and `MallocLargeCache=0`
+in the environment does, but every step then takes the memory anew (a frame's export 2.5 s instead of 1.7 s). 256 small blocks taken
+and freed push the large ones out of the allocator's queue (5.1 GB to 18 MB in 0.1 s): `hand_back`.
+
+- `Keeper.look`, once a second: hands back when the program has rested for three looks, or at once when it is over the
+  limit; then lets go what can be made again (the crops kept of the open scan, then the model of the dust repair).
+- The model (1 GB, 2.5 s to load) stays between repairs. It goes after 10 minutes without one, or after 20 s when the
+  program is over its limit (`dust.let_lama_go`).
+- `openscan.workers` and `threads.in_order` do less side by side when there is little room. The result is the same.
+- The limit is `memory` in editor.json, in GB: 2 to the computer's memory, half of it when nothing is chosen. `/api/memory` says what
+  the program takes now. It is an aim: with 3 GB the scans at 3600 dpi stayed under it (peak 3.0), one frame of 7200 dpi
+  took 5 GB for a moment and the strip of six opened in 31 s instead of 19 to 27. The window's page is another process and not counted.
+- App Nap: macOS runs a program whose window is covered at the lowest priority; a repair took 26 s instead of 9 there.
+  `desktop.no_nap` asks it not to: 9 to 14 s in the built app, covered or not.
+
 ## The look and the settings
 
 - Every colour of the page is a variable of `app/static/look.css`. Two looks: `mac` (the one a page has when nothing

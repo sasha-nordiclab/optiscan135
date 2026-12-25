@@ -221,6 +221,15 @@ class ScannerPanelTests(unittest.TestCase):
         self.assertIn('setPref("passorder", $("set-passorder").value)', settings)
         self.assertIn('pref("passorder", "both") === "forward"', settings)
 
+    def test_the_memory_limit_is_a_slider(self):
+        """General: the limit in GB, read by the server as "memory", its bounds and what is taken now from /api/memory."""
+        slider = need(self, "set-memory")
+        self.assertEqual((slider.attrs.get("type"), slider.attrs.get("step")), ("range", "1"))
+        self.assertTrue(slider.inside(need(self, "set-general")))
+        settings = SCRIPTS["settings.js"]
+        self.assertIn('fetch("/api/memory")', settings)
+        self.assertIn('setPref("memory", Number($("set-memory").value))', settings)
+
     def test_resolution_is_one_choice(self):
         """One Resolution select: Ultra 7200 (both rows kept), 3600 (both rows averaged), 1800 (and the lines averaged)."""
         select = need(self, "sc-dpi")

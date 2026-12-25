@@ -31,11 +31,12 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from optiscan import atomic, frames, models  # noqa: E402
-from optiscan.picture import chain, defects, infrared  # noqa: E402
+from optiscan.picture import chain, defects, infrared, threads  # noqa: E402
 import desktop  # noqa: E402  (app/desktop.py)
 import dust  # noqa: E402  (app/dust.py)
 import handover  # noqa: E402  (app/handover.py)
 import jsonfile  # noqa: E402  (app/jsonfile.py)
+import memory  # noqa: E402  (app/memory.py)
 import scanner  # noqa: E402  (app/scanner.py)
 import simulated  # noqa: E402  (app/simulated.py)
 import support  # noqa: E402  (app/support.py)
@@ -910,6 +911,7 @@ PROGRAM = {
     ("GET", "prefs"): lambda h, query: h.prefs("GET"),
     ("PUT", "prefs"): lambda h, query: h.prefs("PUT"),
     ("GET", "infrared"): Handler.infrared,
+    ("GET", "memory"): lambda h, query: h.json(memory_now()),
     ("GET", "scans"): lambda h, query: h.json(scan_list(scanner.SCANS)[0]),
     ("GET", "scans", "folder"): Handler.where_scans,
     ("POST", "scans", "folder"): lambda h, query: h.scans_folder(h.body()),
@@ -929,6 +931,21 @@ PROGRAM = {
 }
 
 
+def memory_now() -> dict:
+    """For the slider in Settings: what the program takes, in bytes, and the bounds of its limit and the usual one, in GB."""
+    least, most, usual = memory.bounds()
+    return {"used": memory.used(), "least": least, "most": most, "usual": usual}
+
+
+def look_after_memory() -> None:
+    """The memory limit of the settings held (app/memory.py): the pictures kept of the open scan go first, then the model."""
+    keeper = memory.keeper
+    keeper.chosen = lambda: jsonfile.read(scanner.SCANS / scanner.PREFS_FILE).get("memory")
+    keeper.spares = [lambda short: bool(short and Handler.scan is not None and Handler.scan.let_go()), dust.let_lama_go]
+    threads.tight = lambda: keeper.short
+    keeper.start()
+
+
 class Server(ThreadingHTTPServer):
     request_queue_size = 128  # the page asks for ~30 modules at once; with the 5 of the standard library some were refused
 
@@ -944,6 +961,8 @@ def editor(station, port: int = 0) -> Server:
     station.awake = desktop.Awake().keep
     station.note = support.note  # every message of the station into the log file
     Handler.station = station
+    look_after_memory()
+    desktop.no_nap()
     return Server(("127.0.0.1", port), Handler)
 
 

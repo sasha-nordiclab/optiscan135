@@ -126,6 +126,24 @@ class Awake:
             held.wait(5)
 
 
+_activity = None  # held for as long as the program runs
+
+
+def no_nap() -> None:
+    """Asks macOS not to slow the program down while its window is hidden (App Nap): work goes on there, and a repair took
+    26 s and more where it takes 9 (2026-12-25). When nothing is being done this costs nothing. The computer may still
+    go to sleep; Awake sees to that while the scanner works. Nothing on other systems."""
+    global _activity
+    if not MAC or _activity is not None:
+        return
+    try:
+        from Foundation import NSProcessInfo
+    except ImportError:  # run from a checkout without pyobjc: a plain process is not put to nap
+        return
+    allowing_sleep = 0x00FFFFFF & ~(1 << 20)  # NSActivityUserInitiatedAllowingIdleSystemSleep
+    _activity = NSProcessInfo.processInfo().beginActivityWithOptions_reason_(allowing_sleep, "Scans are read and worked on in the background")
+
+
 def _attribute(path: Path, name: str) -> bytes | None:
     """The extended attribute `name` of `path` on a Mac (Python has no call for it there), None without one."""
     import ctypes

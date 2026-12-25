@@ -27,6 +27,7 @@ from optiscan import atomic, editor8200i, framefind, frames, meter, models, stor
 from optiscan.picture import chain, colour, crop, defects, detail, develop, fill, negative, noise, sharpness, stripes  # noqa: E402
 import joins  # noqa: E402  (app/joins.py)
 import jsonfile  # noqa: E402  (app/jsonfile.py)
+import memory  # noqa: E402  (app/memory.py)
 import orient  # noqa: E402  (app/orient.py)
 import scanner  # noqa: E402  (app/scanner.py)
 from exports import Exports  # noqa: E402  (app/exports.py)
@@ -222,8 +223,9 @@ OPEN_MEMORY = 2 << 30  # bytes the frames of a scan being opened may take on the
 
 def workers(each: float) -> int:
     """Threads for work that takes `each` bytes a frame while a scan is opened: 4 at most (beyond that nothing was gained,
-    and the page needs a core), fewer when the frames are large (a wide pass: a window of it is 850 MB in float)."""
-    return int(max(1, min(4, os.cpu_count() or 2, OPEN_MEMORY // max(1.0, each))))
+    and the page needs a core), fewer when the frames are large (a wide pass: a window of it is 850 MB in float) or the
+    program is near its memory limit (app/memory.py)."""
+    return int(max(1, min(4, os.cpu_count() or 2, min(OPEN_MEMORY, memory.keeper.room(OPEN_MEMORY)) // max(1.0, each))))
 
 
 def keep_file(path: Path, write) -> None:
@@ -1397,6 +1399,20 @@ class Scan(Exports):
             while len(self.crops) > 1 and sum(len(b) for b in self.crops.values()) > CROPS_KEPT:
                 del self.crops[next(iter(self.crops))]  # the oldest
         return body
+
+    def let_go(self) -> bool:
+        """What is kept only to be shown again sooner, let go; whether there was anything. Not waited for: a picture being made
+        is in use."""
+        had = bool(self.crops)
+        with self.crops_lock:
+            self.crops.clear()
+        if self.fit_cache and self.detail_lock.acquire(blocking=False):
+            try:
+                self.fit_cache.clear()
+                had = True
+            finally:
+                self.detail_lock.release()
+        return had
 
     def detail_fit(self, n: int, settings: dict, fit: int, kind: str | None = None) -> bytes:
         """JPEG of the whole frame rendered at full size with the settings (the last render is kept per

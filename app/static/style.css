@@ -286,6 +286,9 @@ body:has(#tabs) #app.bare { height: 100vh; }
 #q-sets > .note { margin-bottom: 2px; }
 #q-sets.waiting .q-set { opacity: .35; pointer-events: none; }
 .field select { min-width: 96px; }
+.memory { display: flex; align-items: center; gap: 8px; }
+.memory input { width: 180px; }
+.memory output { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
 /* the server is opening another scan: the frames still on the screen are of the one before, and take no corrections */
 #app.switching.tab-edit :is(#controls, #editor, #filmstrip) { pointer-events: none; opacity: 0.55; transition: opacity 0.2s 0.15s; }
 #set-look { min-width: 122px; }  /* room for High Contrast */

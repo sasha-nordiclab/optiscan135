@@ -463,6 +463,9 @@ def defects(picture: np.ndarray, marks: list, positive: bool = False) -> np.ndar
 
 # ---- the repair: one for the Dust page and for the export ----
 _lama = None  # the session of the model, one for the process
+_lama_used = 0.0  # when it was last asked (time.monotonic)
+LAMA_RESTS = 600  # seconds without a repair after which the model is let go: it takes 1 GB, and 2.5 s to load again
+LAMA_WAITS = 20   # ... when memory is short
 _lama_lock = threading.Lock()
 
 
@@ -493,9 +496,9 @@ def session_of(onnxruntime, path: Path):
 
 
 def lama():
-    """The LaMa model as a fill: (piece, hidden) -> the piece filled, 0..1. The model is loaded at the first call,
-    once for the process. NotRepaired when the model or onnxruntime is not there."""
-    global _lama
+    """The LaMa model as a fill: (piece, hidden) -> the piece filled, 0..1. The model is loaded at the first call and
+    stays for the next repairs (let_lama_go). NotRepaired when the model or onnxruntime is not there."""
+    global _lama, _lama_used
     with _lama_lock:
         if _lama is None:
             path = model_file()
@@ -510,8 +513,11 @@ def lama():
             except Exception as e:
                 raise NotRepaired(f"the model at {path} cannot be loaded: {e}") from None
         session = _lama
+        _lama_used = time.monotonic()
 
     def fill(tile: np.ndarray, hidden: np.ndarray) -> np.ndarray:
+        global _lama_used
+        _lama_used = time.monotonic()
         return session.run(None, {"image": tile.transpose(2, 0, 1)[None], "mask": hidden[None, None].astype(np.float32)})[0][0].transpose(1, 2, 0) / 255
 
     return fill
@@ -540,6 +546,17 @@ def pieces(mask: np.ndarray):
         rows[y0:y0 + side] = left[y0:y0 + side].any(axis=1)
         count -= int(np.count_nonzero(now))
         yield y0, x0, now, count
+
+
+def let_lama_go(short: bool = False) -> bool:
+    """The model taken out of memory when no repair has asked it for LAMA_RESTS seconds, or LAMA_WAITS while memory is `short`;
+    whether it was. The next repair loads it again."""
+    global _lama
+    with _lama_lock:
+        if _lama is None or time.monotonic() - _lama_used < (LAMA_WAITS if short else LAMA_RESTS):
+            return False
+        _lama = None
+        return True
 
 
 def together(mask: np.ndarray) -> tuple[list, np.ndarray]:

@@ -289,6 +289,7 @@ export function openSettings() {
   $("set-passorder").value = pref("passorder", "both") === "forward" ? "forward" : "both";
   $("set-updates").checked = pref("updates", true) !== false;
   drawInfrared();
+  drawMemory();
   if (update) drawUpdate(); else $("set-version").textContent = "";
   $("set-reset").textContent = "Reset all settings";
   dialog.showModal();
@@ -319,6 +320,27 @@ function showInfrared() {
   $("set-infrared-mode-row").hidden = !on || !infrared.modes.length || (infrared.modes.length === 1 && infrared.modes[0] === mode);  // one way, and that is the one: nothing to choose
   $("set-infrared-dpi-row").hidden = !on || !infrared.modes.includes("separate") || mode !== "separate";  // of the separate pass only
 }
+// Memory (General): the limit the program aims for, in GB ("memory", read by app/server.py once a second), and what it takes
+// now, told anew while the window is open. Nothing kept: the usual limit, half of the computer's memory.
+let memoryTimer = 0;
+async function drawMemory() {
+  clearTimeout(memoryTimer);
+  let now = null;
+  try { const r = await fetch("/api/memory"); if (r.ok) now = await r.json(); } catch (e) { /* no answer: the row is not shown */ }
+  $("set-memory-row").hidden = $("set-memory-now").hidden = !now;
+  if (!now) return;
+  const slider = $("set-memory");
+  if (document.activeElement !== slider || !slider.max) {
+    slider.min = now.least; slider.max = now.most;
+    slider.value = pref("memory", now.usual);
+  }
+  showMemory();
+  $("set-memory-now").textContent = now.used ? `The program takes ${(now.used / 2 ** 30).toFixed(1)} GB now, of ${now.most} GB in this computer.` : "";
+  if (dialog.open) memoryTimer = setTimeout(drawMemory, 2000);
+}
+const showMemory = () => { $("set-memory-value").textContent = `${$("set-memory").value} GB`; };
+$("set-memory").oninput = showMemory;
+$("set-memory").onchange = () => setPref("memory", Number($("set-memory").value));
 $("set-infrared").onchange = () => { setPref("infrared", $("set-infrared").checked); showInfrared(); };
 $("set-infrared-mode").onchange = () => { setPref("infrared_mode", $("set-infrared-mode").value); showInfrared(); };
 $("set-infrared-dpi").onchange = () => setPref("infrared_dpi", Number($("set-infrared-dpi").value));
