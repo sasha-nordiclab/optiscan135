@@ -86,7 +86,9 @@ changed and takes the others from there, value for value.
 
 from __future__ import annotations
 
+import collections
 import contextlib
+import functools
 import hashlib
 import json
 import os
@@ -96,6 +98,7 @@ import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -124,6 +127,7 @@ FILLS = 2         # the version of fills-N.npz
 EVEN = 2.0        # a place lies on even film while the level in a ring around it is uneven by at most this many times the grain; 0: every place goes to the model
 WIDE = 32         # pixels: a place wider than this goes to the model whatever lies around it (nothing wider was measured)
 DENSE = 2500      # pixels of a place up to which its membrane is solved outright
+AHEAD = 8         # pieces the model is given before they are needed, while the grain of those before is made
 TOGETHER = 4      # small places are given to the model this many a side in one picture, each with its own film around it; 1: never
 KEEP_EVERY = 10   # pieces the model filled between two writings of fills-N.npz while a repair runs (a writing takes about 10 ms)
 
@@ -369,30 +373,36 @@ def film_noise(shape: tuple, rng, grain) -> np.ndarray:
     return (noise / unit)[edge:-edge, edge:-edge]
 
 
-def fill_even(picture: np.ndarray, mask: np.ndarray, seed: int = 0) -> np.ndarray:
-    """Fills, in place, the places of `mask` that lie on even film: a membrane through the film at the rim of each, and
-    on it grain made up as this film's is, as strong as next to the place. Returns the mask of the places left for the
-    model. Every place is judged and filled from the film as it was, and its grain is drawn from its own place: the order
-    does not matter, and a place comes out the same whatever else is marked in the frame."""
-    even = [(ys, xs) for ys, xs in places(mask) if on_even_film(picture, mask, ys, xs)]
-    if not even:
-        return mask
-    grain = film_grain(picture, mask)
-    rest, filled = mask.copy(), []
-    for ys, xs in even:
-        (y0, y1, x0, x1), m = boxed(mask.shape, ys, xs, 24)
-        tile = picture[y0:y1, x0:x1]
-        values = membrane(tile, m)
-        if values is None:
+def fill_even(picture: np.ndarray, mask: np.ndarray, seed: int = 0) -> tuple:
+    """The places of `mask` that lie on even film: a membrane through the film at the rim of each, and on it grain made up
+    as this film's is, as strong as next to the place. Returns the mask of the places left for the model, which is known
+    soon, and what fills the even ones in place, which takes most of the time and may run while the model works; None when
+    there are none. Every place is judged and filled from the film as it was, and its grain is drawn from its own place:
+    the order does not matter, and a place comes out the same whatever else is marked in the frame."""
+    rest, even = mask.copy(), []
+    for ys, xs in places(mask):
+        if not on_even_film(picture, mask, ys, xs):
             continue
-        got = tile.copy()
-        got[m] = values
-        noise = film_noise(m.shape, np.random.default_rng([seed, int(ys.min()), int(xs.min()), len(ys)]), grain)
-        filled.append((ys, xs, (got + noise * missing_grain(tile, got, mask[y0:y1, x0:x1], m))[m]))
-        rest[ys, xs] = False
-    for ys, xs, values in filled:  # written when all are made: none saw the fill of another
-        picture[ys, xs] = values
-    return rest
+        (y0, y1, x0, x1), m = boxed(mask.shape, ys, xs, 24)
+        values = membrane(picture[y0:y1, x0:x1], m)
+        if values is not None:
+            even.append((ys, xs, (y0, y1, x0, x1), m, values))
+            rest[ys, xs] = False
+    if not even:
+        return mask, None
+
+    def finish() -> None:
+        grain, filled = film_grain(picture, mask), []
+        for ys, xs, (y0, y1, x0, x1), m, values in even:
+            tile = picture[y0:y1, x0:x1]
+            got = tile.copy()
+            got[m] = values
+            noise = film_noise(m.shape, np.random.default_rng([seed, int(ys.min()), int(xs.min()), len(ys)]), grain)
+            filled.append((ys, xs, (got + noise * missing_grain(tile, got, mask[y0:y1, x0:x1], m))[m]))
+        for ys, xs, values in filled:  # written when all are made: none saw the fill of another
+            picture[ys, xs] = values
+
+    return rest, finish
 
 
 def brushed(m: dict, x0: int, y0: int, w: int, h: int) -> np.ndarray:
@@ -548,10 +558,10 @@ def together(mask: np.ndarray) -> tuple[list, np.ndarray]:
     return (lots, rest) if lots and len(lots) + number(rest) < number(mask) else ([], mask)
 
 
-def fill_together(picture: np.ndarray, mask: np.ndarray, lot: list, fill, rng) -> list:
-    """Fills, in place, the places of one lot of together(), each from a square of film around it, the squares side by side
-    in one picture for `fill`. A lot that is not full is laid out again and again until the picture is. Returns the box
-    [x0, y0, x1, y1] of each place."""
+def side_by_side(picture: np.ndarray, mask: np.ndarray, lot: list) -> tuple:
+    """The places of one lot of together(), each in a square of film around it, the squares side by side in one picture for
+    the model: the picture, what is hidden in it, and for each square where it lies in the frame and where in the picture.
+    A lot that is not full is laid out again and again until the picture is."""
     c = SIDE // TOGETHER
     sheet, hidden = np.zeros((SIDE, SIDE, 3), dtype=np.float32), np.zeros((SIDE, SIDE), dtype=bool)
     squares = []
@@ -563,17 +573,36 @@ def fill_together(picture: np.ndarray, mask: np.ndarray, lot: list, fill, rng) -
         there = (slice(q // TOGETHER * c, (q // TOGETHER + 1) * c), slice(q % TOGETHER * c, (q % TOGETHER + 1) * c))
         sheet[there], hidden[there] = picture[here], mask[here]
         squares.append((here, there))
-    got = fill(sheet, hidden)
-    boxes = []
-    for (ys, xs), (here, there) in zip(lot, squares):
-        tile, now = picture[here], np.zeros((c, c), dtype=bool)
-        now[ys - here[0].start, xs - here[1].start] = True
-        picture[here] = grained(tile, np.where(now[..., None], got[there], tile), mask[here], now, rng.normal(size=tile.shape).astype(np.float32))
-        boxes.append([int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1])
-    return boxes
+    return sheet, hidden, squares
 
 
-def repair_picture(picture: np.ndarray, marks: list, fill, seed: int = 0, progress=None, piece=None, positive: bool = False) -> np.ndarray:
+def in_turn(fill, jobs, ahead: int):
+    """(job, what the fill gave) for each of `jobs`, in their order. A job begins with the piece and what is hidden in it, or
+    None and None when there is nothing to ask. With `ahead` the fill works on a thread of its own and is given up to so
+    many jobs more than the one handed out; without, a piece is read from the frame only when all before it are done.
+    To be closed: what was not begun is then dropped, and what was is waited for."""
+    if not ahead:
+        for job in jobs:
+            yield job, None if job[0] is None else fill(job[0], job[1])
+        return
+    queue = collections.deque()
+    with ThreadPoolExecutor(1) as pool:
+        try:
+            jobs = iter(jobs)
+            while True:
+                while len(queue) <= ahead and (job := next(jobs, None)) is not None:
+                    queue.append((job, None if job[0] is None else pool.submit(fill, job[0].copy(), job[1])))
+                if not queue:
+                    return
+                job, got = queue.popleft()
+                yield job, None if got is None else got.result()
+        finally:
+            for _, got in queue:
+                if got is not None:
+                    got.cancel()
+
+
+def repair_picture(picture: np.ndarray, marks: list, fill, seed: int = 0, progress=None, piece=None, positive: bool = False, ahead: int = 0) -> np.ndarray:
     """Replaces in place, in a float32 sRGB picture 0..1 (H, W, 3), what stands out under the marks; returns the
     mask of what was replaced. The places on even film are filled without the model (fill_even). For the others
     `fill(piece, hidden)` gives a piece of SIDE pixels a side with its hidden pixels filled (`lama()`, or a stand-in;
@@ -584,6 +613,8 @@ def repair_picture(picture: np.ndarray, marks: list, fill, seed: int = 0, progre
     `piece(k, of, box, part)`, when given, is called before the first piece (k = 0, no box) and after piece k of
     `of`: `box` [x0, y0, x1, y1] is where it filled something and `part` the picture there as it is now. For a piece
     of small places put together (together()) it is called once for each of them, with the same k.
+    `ahead`: how many pieces the fill may be given before they are needed (in_turn): the same picture sooner, for a fill
+    that does not look at the hidden pixels, which may still be the dust then where they would be filled already.
     `positive`: the film is a slide (defects). NotRepaired for a frame smaller than a piece."""
     side = SIDE
     h, w = picture.shape[:2]
@@ -592,32 +623,56 @@ def repair_picture(picture: np.ndarray, marks: list, fill, seed: int = 0, progre
     mask = defects(picture, marks, positive)
     total = int(mask.sum())
     rng = np.random.default_rng(seed)
-    rest = fill_even(picture, mask, seed) if EVEN > 0 else mask  # what is left for the model
+    rest, even = fill_even(picture, mask, seed) if EVEN > 0 else (mask, None)  # what is left for the model
     lots, large = together(rest)
     of = len(lots) + sum(1 for _ in pieces(large)) if piece else 0
     if piece:
         piece(0, of, None, None)
-    if progress and rest is not mask:
-        progress(total - int(rest.sum()), total)
-    waiting = int(rest.sum())
-    for k, lot in enumerate(lots, 1):
-        boxes = fill_together(picture, mask, lot, fill, rng)
-        waiting -= sum(len(ys) for ys, _ in lot)
-        if progress:
-            progress(total - waiting, total)
-        for box in boxes if piece else ():
-            piece(k, of, box, picture[box[1]:box[3], box[0]:box[2]])
-    for k, (y0, x0, now, left) in enumerate(pieces(large), len(lots) + 1):
-        here = (slice(y0, y0 + side), slice(x0, x0 + side))
-        tile, hidden = picture[here], mask[here]
-        got = np.where(now[..., None], fill(tile, hidden), tile)
-        picture[here] = grained(tile, got, hidden, now, rng.normal(size=tile.shape).astype(np.float32))
-        if progress:
-            progress(total - left, total)
-        if piece:
-            ys, xs = np.flatnonzero(now.any(axis=1)), np.flatnonzero(now.any(axis=0))
-            box = [x0 + int(xs[0]), y0 + int(ys[0]), x0 + int(xs[-1]) + 1, y0 + int(ys[-1]) + 1]
-            piece(k, of, box, picture[box[1]:box[3], box[0]:box[2]])
+
+    # Each job: the piece, what is hidden in it, and what puts the fill of it into the picture. That returns the boxes it
+    # filled and is called in the order of the jobs, so the grain is drawn in one order whenever the model was asked.
+    def grain_on(here, got, now):
+        tile = picture[here]
+        picture[here] = grained(tile, np.where(now[..., None], got, tile), mask[here], now, rng.normal(size=tile.shape).astype(np.float32))
+
+    def lot_in(lot, squares, got):
+        boxes = []
+        for (ys, xs), (here, there) in zip(lot, squares):
+            now = np.zeros((SIDE // TOGETHER,) * 2, dtype=bool)
+            now[ys - here[0].start, xs - here[1].start] = True
+            grain_on(here, got[there], now)
+            boxes.append([int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1])
+        return boxes
+
+    def piece_in(here, now, got):
+        grain_on(here, got, now)
+        ys, xs = np.flatnonzero(now.any(axis=1)), np.flatnonzero(now.any(axis=0))
+        y0, x0 = here[0].start, here[1].start
+        return [[x0 + int(xs[0]), y0 + int(ys[0]), x0 + int(xs[-1]) + 1, y0 + int(ys[-1]) + 1]]
+
+    def jobs():
+        waiting = int(rest.sum())  # pixels still to be filled after a job
+        if even:
+            yield None, None, lambda _: even(), waiting
+        for lot in lots:
+            sheet, hidden, squares = side_by_side(picture, mask, lot)
+            waiting -= sum(len(ys) for ys, _ in lot)
+            yield sheet, hidden, functools.partial(lot_in, lot, squares), waiting
+        for y0, x0, now, left in pieces(large):
+            here = (slice(y0, y0 + side), slice(x0, x0 + side))
+            yield picture[here], mask[here], functools.partial(piece_in, here, now), left
+
+    k = 0
+    with contextlib.closing(in_turn(fill, jobs(), ahead)) as done:
+        for (tile, _, put_in, waiting), got in done:
+            boxes = put_in(got)
+            if progress:
+                progress(total - waiting, total)
+            if tile is None:
+                continue
+            k += 1
+            for box in boxes if piece else ():
+                piece(k, of, box, picture[box[1]:box[3], box[0]:box[2]])
     return mask
 
 
@@ -1394,7 +1449,8 @@ class Marks:
             picture /= 65535
             step and step("mending")
             try:
-                mask = repair_picture(picture, marks, fill, n, progress, piece, bool(getattr(self.scan, "positive", False)))
+                mask = repair_picture(picture, marks, fill, n, progress, piece, bool(getattr(self.scan, "positive", False)),
+                                      AHEAD if self.fill is None else 0)
             except Stopped:
                 keep and keep(True)
                 raise

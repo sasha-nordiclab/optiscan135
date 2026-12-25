@@ -145,7 +145,7 @@ class MarksFile(unittest.TestCase):
 
 
 class Together(unittest.TestCase):
-    """Small places given to the model side by side in one picture (dust.together, dust.fill_together)."""
+    """Small places given to the model side by side in one picture (dust.together, dust.side_by_side)."""
 
     SPOTS = [(60, 40), (3, 4), (400, 60), (200, 150), (390, 280), (30, 260), (300, 200)]  # (x, y), one in the corner of the frame
 
@@ -211,6 +211,82 @@ class Together(unittest.TestCase):
         lots, rest = dust.together(mask)
         self.assertEqual([len(lot) for lot in lots], [16, 16, 8])
         self.assertFalse(rest.any())
+
+
+class Ahead(unittest.TestCase):
+    """The model given pieces before they are needed (dust.in_turn), while the grain of those before is made."""
+
+    def setUp(self):
+        for name, value in (("SIDE", 128), ("INNER", 16)):
+            p = mock.patch.object(dust, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        rng = np.random.default_rng(5)
+        self.film = (0.4 + 0.02 * rng.normal(size=(500, 600, 3))).astype(np.float32)
+        self.film[:, 300:] += 0.3  # an edge: the places on it go to the model, those on even film do not
+        self.marks = []
+        for y in range(20, 490, 40):
+            for x, r in ((100, 3), (300, 3 + 20 * (y % 80 == 20)), (450, 3)):
+                self.film[y - r + 1:y + r, x - r + 1:x + r] = 0.98
+                self.marks.append({"kind": "dust", "r": r + 2, "points": [[x, y]]})
+        self.asked = []
+
+    def fill(self, tile, hidden):
+        """As the model: it never looks at what is hidden."""
+        self.asked.append(dust.threading.current_thread().name)
+        seen = (~hidden).astype(np.float32)
+        near = dust.soft3(np.where(hidden[..., None], 0, tile), 12) / np.maximum(dust.blur(seen, 12), 1e-3)[..., None]
+        return np.where(hidden[..., None], near, tile).astype(np.float32)
+
+    def repaired(self, ahead, progress=None):
+        picture, parts, said = self.film.copy(), [], []
+        mask = dust.repair_picture(picture, self.marks, self.fill, 3, progress or (lambda done, total: said.append((done, total))),
+                                   lambda k, of, box, part: parts.append((k, of, box, None if part is None else part.tobytes())), ahead=ahead)
+        return picture, mask, parts, said
+
+    def test_the_picture_and_what_is_told_are_the_same_value_for_value(self):
+        one = self.repaired(0)
+        asked = len(self.asked)
+        self.assertGreater(asked, 6)
+        self.assertEqual(set(self.asked), {dust.threading.current_thread().name})
+        for ahead in (1, 3, 50):
+            self.asked.clear()
+            other = self.repaired(ahead)
+            self.assertTrue(np.array_equal(one[0], other[0]))
+            self.assertTrue(np.array_equal(one[1], other[1]))
+            self.assertEqual(one[2:], other[2:])
+            self.assertEqual(len(self.asked), asked)
+            self.assertNotIn(dust.threading.current_thread().name, self.asked)
+
+    def test_a_stop_waits_for_the_piece_in_work_and_begins_no_other(self):
+        began, ended, go = [], [], dust.threading.Event()
+        real = self.fill
+
+        def slow(tile, hidden):
+            began.append(1)
+            if len(began) > 1:
+                go.wait(5)
+            out = real(tile, hidden)
+            ended.append(1)
+            return out
+
+        def stop(done, total):
+            if ended:
+                dust.threading.Timer(0.1, go.set).start()
+                raise dust.Stopped
+
+        self.fill = slow
+        with self.assertRaises(dust.Stopped):
+            self.repaired(8, stop)
+        self.assertLessEqual(len(began), 2)
+        self.assertEqual(len(began), len(ended))
+
+    def test_a_fill_that_fails_says_so(self):
+        def broken(tile, hidden):
+            raise RuntimeError("out of memory")
+        self.fill = broken
+        with self.assertRaisesRegex(RuntimeError, "out of memory"):
+            self.repaired(8)
 
 
 class TheModel(unittest.TestCase):

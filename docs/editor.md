@@ -299,6 +299,8 @@ and their mean probability is at least `SURE`.
   the original is taken, on the processor). On a Mac with an Apple chip it runs on the graphics chip (`session_of` in
   `app/dust.py`), small places sixteen in one picture (`together`). Measured 2026-12-25 on an M3 only: 0.56 to 0.8 s a piece, 2.8 s
   on the processor, 4 s the original; the values the same within 0.002 of 255. DirectML on Windows is not used yet.
+  The model works ahead on a thread of its own (`in_turn`, `AHEAD` pieces) while the even places are filled and the grain of the
+  pieces before is made; the grain is drawn in the same order, so the picture is the same.
 - The marks go with the film when a frame is cut anew, also into two frames or one (`Marks.follow` in `app/dust.py`). Those
   outside every frame wait in marks.json and come back when a frame reaches them; the infrared picture is looked through only
   where it was not before. Frames added to the scan take them along, and nothing of the old pass comes into a frame scanned again
