@@ -320,6 +320,11 @@ and their mean probability is at least `SURE`.
   against 5.62 with the model everywhere, 1800 dpi 6.22 against 6.28; at `EVEN` 3 single places lose up to 15. Pieces for the
   model on the 3600 dpi frame 117 -> 59; on an owner's 1800 dpi frame 69 -> 63 (its places on picture are spread over the
   frame). `EVEN = 0` sends every place to the model.
+- Thousands of small places are worked on in stacks, boxes of one size side by side in one array (`in_stacks`, `STACK`): the marks
+  (`defects`), the judging of the places, their fill and grain. numpy takes as long to begin as to do a box of 60 pixels. Written
+  2026-12-25 after tsaijack's frame with 17,700 marks, which 0.3.0 made slower than before (issue 32). A 3600 dpi frame with 17,000
+  painted specks on an M3: 43 s before, 29 s after; the model's own part is the same. 764 marks: 4.5 and 3.3 s, the model loaded and the
+  Mac on mains power. Every value is the same as before (`tests/test_dust.py`, Stacks).
 - The record of a repair names its marks (`repaired.of`, the key of the patch), and the page is told whether they are the marks
   of now (`current`); it keeps the very marks a repair was made of, not their count. The page sends one saving at a time, of a
   frame only its last change, and Repair waits for it.

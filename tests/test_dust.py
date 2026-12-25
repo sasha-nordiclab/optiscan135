@@ -501,14 +501,55 @@ class EvenFilm(unittest.TestCase):
         rng = np.random.default_rng(5)
         grey = np.repeat((0.4 + 0.02 * rng.normal(size=(600, 700, 1))).astype(np.float32), 3, axis=2)  # black and white film
         grain = dust.film_grain(grey, np.zeros(grey.shape[:2], dtype=bool))
-        noise = dust.film_noise((200, 200), np.random.default_rng(1), grain)
+        noise = dust.film_noise((200, 200), [np.random.default_rng(1)], grain)[:, :, 0]
         self.assertEqual(noise.shape, (200, 200, 3))
         self.assertLess(float(np.abs(noise[..., 0] - noise[..., 1]).max()), 1e-3)  # no colour in the grain of grey film
         fine = np.sqrt((dust.layers(noise)[0] ** 2).mean(axis=(0, 1)))
         self.assertTrue(np.all(np.abs(fine - 1) < 0.1), fine)
         self.assertIsNone(dust.film_grain(grey[:120, :120], np.zeros((120, 120), dtype=bool)))  # too small to measure
-        plain = dust.film_noise((50, 60), np.random.default_rng(1), None)  # then the noise of before
+        plain = dust.film_noise((50, 60), [np.random.default_rng(1)], None)[:, :, 0]  # then the noise of before
         self.assertEqual(plain.shape, (50, 60, 3))
+
+
+class Stacks(unittest.TestCase):
+    """Many small places worked on at once (issue 32): every value as if each had been done by itself."""
+
+    def setUp(self):
+        rng = np.random.default_rng(3)
+        self.picture = (0.5 + 0.01 * rng.normal(size=(600, 700, 3))).astype(np.float32)
+        self.marks = []
+        for k in range(150):  # some at the very side of the frame, some on each other
+            y, x, r = int(rng.integers(0, 600)), int(rng.integers(0, 700)), int(rng.integers(1, 6))
+            self.picture[max(0, y - r):y + r, max(0, x - r):x + r] += 0.2
+            self.marks.append({"kind": "dust", "r": r + 5, "points": [[x, y]], **({"ir": True} if k % 3 else {})})
+        self.marks.append({"kind": "scratch", "r": 6, "points": [[50, 20], [300, 400]], "ir": True})
+
+    def test_the_means_and_the_counts_of_a_stack_are_those_of_each_box(self):
+        rng = np.random.default_rng(0)
+        a, m = rng.random((40, 50, 30, 3)).astype(np.float32), rng.random((40, 50, 30)) > 0.9
+        for k in (1, 7, 12):
+            means, counts = dust.soft3(a, k), dust.count(m, k)
+            for i in range(30):
+                np.testing.assert_array_equal(means[:, :, i], np.stack([dust.blur(a[:, :, i, c], k) for c in range(3)], axis=-1))
+                np.testing.assert_array_equal(counts[..., i] > 0, dust.grow(m[..., i], k))
+
+    def repaired(self, pixels: int):
+        picture = self.picture.copy()
+        with mock.patch.object(dust, "STACK", pixels):
+            mask = dust.repair_picture(picture, self.marks, lambda tile, hidden: np.where(hidden[..., None], np.float32(0.5), tile), 1)
+        return picture, mask
+
+    def test_the_repair_is_the_same_however_many_are_done_at_once(self):
+        one, many = self.repaired(1), self.repaired(200000)
+        np.testing.assert_array_equal(one[1], many[1])
+        np.testing.assert_array_equal(one[0], many[0])
+        self.assertGreater(int(many[1].sum()), 3000)
+
+    def test_every_box_is_done_once_and_a_large_one_alone(self):
+        boxes = [(0, 10, 0, 10)] * 7 + [(0, 10, 0, 12)] + [(0, 90, 0, 90)] * 2
+        with mock.patch.object(dust, "STACK", 300):
+            done = [ids for ids, got in dust.in_stacks(lambda ids: ids, boxes) if got == ids]
+        self.assertEqual(done, [[0, 1, 2], [3, 4, 5], [6], [7], [8], [9]])
 
 
 class Records(unittest.TestCase):

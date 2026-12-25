@@ -106,7 +106,7 @@ from PIL import Image, ImageDraw
 
 import scanner
 from optiscan import atomic, frames, tiff
-from optiscan.picture import develop, infrared, negative
+from optiscan.picture import develop, infrared, negative, threads
 
 KINDS = {"dust": 255, "scratch": 128}
 # The models: local/models in the repository; in the Mac application packaging/macos/build.sh puts them in its
@@ -129,6 +129,7 @@ WIDE = 32         # pixels: a place wider than this goes to the model whatever l
 DENSE = 2500      # pixels of a place up to which its membrane is solved outright
 AHEAD = 8         # pieces the model is given before they are needed, while the grain of those before is made
 TOGETHER = 4      # small places are given to the model this many a side in one picture, each with its own film around it; 1: never
+STACK = 200000    # pixels of the boxes of one size that are worked on at once (in_stacks)
 KEEP_EVERY = 10   # pieces the model filled between two writings of fills-N.npz while a repair runs (a writing takes about 10 ms)
 
 
@@ -163,10 +164,27 @@ def soft(a: np.ndarray) -> np.ndarray:
     return np.stack([blur(a[..., c], 1) for c in range(a.shape[2])], -1)
 
 
+def summed(a: np.ndarray, axis: int) -> np.ndarray:
+    """np.cumsum along the first or the second axis, in place: value for value the same. Of a stack of boxes a line at a time,
+    which is 3 to 5 times as quick as along each box by itself."""
+    if a[0, 0].size < 24:
+        return np.cumsum(a, axis, out=a)
+    lines = a if axis == 0 else a.swapaxes(0, 1)
+    for i in range(1, len(lines)):
+        lines[i] += lines[i - 1]
+    return a
+
+
+def edged(a: np.ndarray, k: int, dtype) -> np.ndarray:
+    """A picture with its sides repeated k + 1 pixels before and k after, as the sums of soft3() and count() want it."""
+    return np.pad(a, ((k + 1, k), (k + 1, k), *((0, 0),) * (a.ndim - 2)), mode="edge").astype(dtype)
+
+
 def soft3(a: np.ndarray, k: int) -> np.ndarray:
-    """blur() of every channel of a picture (H, W, C) at once: the same sums in the same order for each."""
+    """blur() of every channel of a picture (H, W, C) at once: the same sums in the same order for each. Also of a stack of
+    boxes of one size (H, W, boxes) or (H, W, boxes, C)."""
     n = 2 * k + 1
-    c = np.cumsum(np.cumsum(np.pad(a, ((k + 1, k), (k + 1, k), (0, 0)), mode="edge"), 0, dtype=np.float64), 1)
+    c = summed(summed(edged(a, k, np.float64), 0), 1)
     out = c[n:, n:] - c[:-n, n:]
     out -= c[n:, :-n]
     out += c[:-n, :-n]
@@ -176,16 +194,41 @@ def soft3(a: np.ndarray, k: int) -> np.ndarray:
 
 def count(m: np.ndarray, k: int) -> np.ndarray:
     """How many of the (2k+1)^2 pixels around each are set in the mask `m`, the sides repeated as blur() repeats them:
-    whole numbers, so count > 0 is grow(m, k) and count / (2k+1)^2 is blur(m, k), without the sums in float64."""
+    whole numbers, so count > 0 is grow(m, k) and count / (2k+1)^2 is blur(m, k), without the sums in float64. Also of a
+    stack of masks (H, W, boxes)."""
     n = 2 * k + 1
-    c = np.cumsum(np.pad(m, ((k + 1, k), (k + 1, k)), mode="edge").astype(np.int32), 0)
-    c = np.cumsum(c[n:] - c[:-n], 1)
+    c = summed(edged(m, k, np.int32), 0)
+    c = summed(c[n:] - c[:-n], 1)
     return c[:, n:] - c[:, :-n]
+
+
+# Thousands of small places in a frame are worked on in stacks: boxes of one size side by side in one array (H, W, boxes, C). numpy
+# takes as long to begin as to do a box of 60 pixels, and lets the other threads work only in its loops (2026-12-25,
+# issue 32: 17,700 marks took longer in 0.3.0 than before the even places were filled without the model).
+def in_stacks(work, boxes: list):
+    """(ids, work(ids)) for all `boxes`, each (y0, y1, x0, x1): `ids` are the numbers of boxes of one size, up to STACK pixels
+    together. Made on the shared threads; a box larger than that by itself and one after another, for the memory."""
+    sizes: dict = {}
+    for i, (y0, y1, x0, x1) in enumerate(boxes):
+        sizes.setdefault((y1 - y0, x1 - x0), []).append(i)
+    small, large = [], []
+    for (h, w), ids in sizes.items():
+        n = max(1, STACK // (h * w))
+        (small if h * w <= STACK else large).extend(ids[k:k + n] for k in range(0, len(ids), n))
+    yield from zip(small, threads.in_order(work, small))
+    for ids in large:
+        yield ids, work(ids)
+
+
+def stack(a: np.ndarray, boxes: list) -> np.ndarray:
+    """The `boxes` of a picture or a mask, all of one size, as (H, W, boxes, ...)."""
+    return np.stack([a[y0:y1, x0:x1] for y0, y1, x0, x1 in boxes], axis=2)
 
 
 def missing_grain(tile: np.ndarray, got: np.ndarray, hidden: np.ndarray, now: np.ndarray) -> np.ndarray:
     """How strong the grain is that a fill still lacks, for every pixel and channel: the fine grain (a pixel less the
-    mean of its 3x3) of the film next to the marked places, less that of what the fill gave (`got`, where `now`)."""
+    mean of its 3x3) of the film next to the marked places, less that of what the fill gave (`got`, where `now`). Also for a
+    stack of boxes."""
     ring = (count(hidden, 10) > 0) & ~(count(hidden, 2) > 0)
     area = (2 * 12 + 1) ** 2
     share = np.maximum((count(ring, 12) / area).astype(np.float32), 1e-3)
@@ -234,21 +277,30 @@ def boxed(shape: tuple, ys: np.ndarray, xs: np.ndarray, pad: int) -> tuple:
     return (y0, y1, x0, x1), m
 
 
-def on_even_film(picture: np.ndarray, mask: np.ndarray, ys: np.ndarray, xs: np.ndarray) -> bool:
-    """Whether a place of `mask` lies on even film: the level around it, smoothed over 5 pixels, is uneven by no more
-    than EVEN times the fine grain there. False for a place wider than WIDE and for one with too little film around."""
-    (y0, y1, x0, x1), m = boxed(mask.shape, ys, xs, 12)
-    if (count(m, WIDE // 2) == (WIDE + 1) ** 2).any():
-        return False
-    tile, hid = picture[y0:y1, x0:x1], mask[y0:y1, x0:x1]
-    free = ~(count(hid, 2) > 0)
-    ring, around = (count(m, 6) > 0) & free, (count(m, 8) > 0) & free
-    if ring.sum() < 8:
-        return False
-    clear = (~hid).astype(np.float32)
-    smooth = blur(tile.mean(axis=2) * clear, 2) / np.maximum(blur(clear, 2), 1e-6)
-    fine = tile - soft3(tile, 1)
-    return float(smooth[ring].std()) <= EVEN * max(float(np.sqrt((fine[around] ** 2).mean())), 1e-6)
+def on_even_film(picture: np.ndarray, mask: np.ndarray, spots: list) -> np.ndarray:
+    """Which of the places `spots` of `mask` lie on even film: the level around the place, smoothed over 5 pixels, is uneven by no
+    more than EVEN times the fine grain there. Not a place wider than WIDE nor one with too little film around."""
+    cut = [boxed(mask.shape, ys, xs, 12) for ys, xs in spots]
+    boxes = [box for box, _ in cut]
+
+    def judged(ids: list) -> list:
+        tile, hid = stack(picture, [boxes[i] for i in ids]), stack(mask, [boxes[i] for i in ids])
+        m = np.stack([cut[i][1] for i in ids], axis=2)
+        free = ~(count(hid, 2) > 0)
+        ring, around = (count(m, 6) > 0) & free, (count(m, 8) > 0) & free
+        clear = (~hid).astype(np.float32)
+        smooth = soft3(tile.mean(axis=3) * clear, 2) / np.maximum(soft3(clear, 2), 1e-6)
+        fine = tile - soft3(tile, 1)
+        wide = (count(m, WIDE // 2) == (WIDE + 1) ** 2).any(axis=(0, 1))
+        few = ring.sum(axis=(0, 1)) < 8
+        return [not wide[i] and not few[i]
+                and float(smooth[..., i][ring[..., i]].std()) <= EVEN * max(float(np.sqrt((fine[:, :, i][around[..., i]] ** 2).mean())), 1e-6)
+                for i in range(len(ids))]
+
+    even = np.zeros(len(spots), dtype=bool)
+    for ids, found in in_stacks(judged, boxes):
+        even[ids] = found
+    return even
 
 
 def membrane(tile: np.ndarray, m: np.ndarray) -> np.ndarray | None:
@@ -260,18 +312,19 @@ def membrane(tile: np.ndarray, m: np.ndarray) -> np.ndarray | None:
     n = len(ys)
     steps = ((0, 1), (0, -1), (1, 0), (-1, 0))
     if n <= DENSE:
-        number = -np.ones((h, w), dtype=np.int64)
-        number[ys, xs] = np.arange(n)
-        a, b, each, touched = np.zeros((n, n)), np.zeros((n, tile.shape[2])), np.arange(n), False
+        each = np.arange(n)
+        number = np.full((h + 2) * (w + 2), -2)  # with a rim of -2: a neighbour outside the frame does not count
+        number.reshape(h + 2, w + 2)[1:-1, 1:-1] = -1
+        at = (ys + 1) * (w + 2) + xs + 1
+        number[at] = each
+        a, b, touched = np.zeros((n, n)), np.zeros((n, tile.shape[2])), False
         for dy, dx in steps:
-            yy, xx = ys + dy, xs + dx
-            ok = (yy >= 0) & (yy < h) & (xx >= 0) & (xx < w)  # a neighbour outside the frame does not count
-            j = np.where(ok, number[np.clip(yy, 0, h - 1), np.clip(xx, 0, w - 1)], -1)
-            inside, film = ok & (j >= 0), ok & (j < 0)
-            a[each, each] += ok
-            a[each[inside], j[inside]] = -1
-            np.add.at(b, each[film], tile[yy[film], xx[film]])
-            touched = touched or bool(film.any())
+            j = number[at + dy * (w + 2) + dx]
+            inside, film = np.flatnonzero(j >= 0), np.flatnonzero(j == -1)
+            a[each, each] += j > -2
+            a[inside, j[inside]] = -1
+            b[film] += tile[ys[film] + dy, xs[film] + dx]
+            touched = touched or len(film) > 0
         return np.linalg.solve(a, b).astype(np.float32) if touched else None
 
     def moved(v, dy, dx):
@@ -359,17 +412,26 @@ def film_grain(picture: np.ndarray, mask: np.ndarray, side: int = 64, share: flo
     return roots, [float(k / j) for k, j in zip(much, scale)], unit.astype(np.float32)
 
 
-def film_noise(shape: tuple, rng, grain) -> np.ndarray:
-    """Noise for a box of `shape` (h, w) made up as the film's grain is (film_grain), its fine layer of strength 1 in every
-    colour; without a measure of the film (None): white noise less its 3x3 mean, as on what the model fills."""
+def film_noise(shape: tuple, rngs: list, grain) -> np.ndarray:
+    """Noise for boxes of one `shape` (h, w), one for each of `rngs`, as (h, w, boxes, 3), made up as the film's grain is
+    (film_grain), its fine layer of strength 1 in every colour; without a measure of the film (None): white noise less its 3x3
+    mean, as on what the model fills."""
     edge = 8  # the layers are means over up to 15 pixels: drawn wider and cut, the sides of the box are as the middle
+
+    def drawn(root=None):
+        some = (rng.normal(size=(shape[0] + 2 * edge, shape[1] + 2 * edge, 3)).astype(np.float32) for rng in rngs)
+        return np.stack([a if root is None else a @ root for a in some], axis=2)
+
     if grain is None:
-        noise = rng.normal(size=(shape[0] + 2 * edge, shape[1] + 2 * edge, 3)).astype(np.float32)
+        noise = drawn()
         noise -= soft3(noise, 1)
-        return (noise / noise.std())[edge:-edge, edge:-edge]
+        noise /= np.array([np.ascontiguousarray(noise[:, :, i]).std() for i in range(len(rngs))], dtype=np.float32)[:, None]
+        return noise[edge:-edge, edge:-edge]
     roots, much, unit = grain
-    noise = sum(k * layers(rng.normal(size=(shape[0] + 2 * edge, shape[1] + 2 * edge, 3)).astype(np.float32) @ roots[j].T)[j]
-                for j, k in enumerate(much))
+    noise = 0
+    for j, k in enumerate(much):  # layers() of each, only the one that is wanted
+        a = drawn(roots[j].T)
+        noise = noise + k * ((soft3(a, (0, 1, 3)[j]) if j else a) - soft3(a, (1, 3, 7)[j]))
     return (noise / unit)[edge:-edge, edge:-edge]
 
 
@@ -379,28 +441,30 @@ def fill_even(picture: np.ndarray, mask: np.ndarray, seed: int = 0) -> tuple:
     soon, and what fills the even ones in place, which takes most of the time and may run while the model works; None when
     there are none. Every place is judged and filled from the film as it was, and its grain is drawn from its own place:
     the order does not matter, and a place comes out the same whatever else is marked in the frame."""
-    rest, even = mask.copy(), []
-    for ys, xs in places(mask):
-        if not on_even_film(picture, mask, ys, xs):
-            continue
-        (y0, y1, x0, x1), m = boxed(mask.shape, ys, xs, 24)
-        values = membrane(picture[y0:y1, x0:x1], m)
-        if values is not None:
-            even.append((ys, xs, (y0, y1, x0, x1), m, values))
-            rest[ys, xs] = False
+    spots = places(mask)
+    even = [spot for spot, lies in zip(spots, on_even_film(picture, mask, spots)) if lies]
     if not even:
         return mask, None
+    rest = mask.copy()
+    for ys, xs in even:
+        rest[ys, xs] = False
 
     def finish() -> None:
-        grain, filled = film_grain(picture, mask), []
-        for ys, xs, (y0, y1, x0, x1), m, values in even:
-            tile = picture[y0:y1, x0:x1]
-            got = tile.copy()
-            got[m] = values
-            noise = film_noise(m.shape, np.random.default_rng([seed, int(ys.min()), int(xs.min()), len(ys)]), grain)
-            filled.append((ys, xs, (got + noise * missing_grain(tile, got, mask[y0:y1, x0:x1], m))[m]))
-        for ys, xs, values in filled:  # written when all are made: none saw the fill of another
-            picture[ys, xs] = values
+        grain, cut = film_grain(picture, mask), [boxed(mask.shape, ys, xs, 24) for ys, xs in even]
+        boxes = [box for box, _ in cut]
+
+        def filled(ids: list) -> list:
+            tile, hidden = stack(picture, [boxes[i] for i in ids]), stack(mask, [boxes[i] for i in ids])
+            now, got = np.stack([cut[i][1] for i in ids], axis=2), tile.copy()
+            for k in range(len(ids)):  # there is film beside every one of them (on_even_film): membrane() finds a surface
+                got[:, :, k][now[..., k]] = membrane(tile[:, :, k], now[..., k])
+            noise = film_noise(now.shape[:2], [np.random.default_rng([seed, int(ys.min()), int(xs.min()), len(ys)]) for ys, xs in (even[i] for i in ids)], grain)
+            made = got + noise * missing_grain(tile, got, hidden, now)
+            return [made[:, :, k][now[..., k]] for k in range(len(ids))]
+
+        for ids, values in list(in_stacks(filled, boxes)):  # written when all are made: none saw the fill of another
+            for i, v in zip(ids, values):
+                picture[even[i][0], even[i][1]] = v
 
     return rest, finish
 
@@ -426,6 +490,7 @@ def defects(picture: np.ndarray, marks: list, positive: bool = False) -> np.ndar
     infrared saw something the picture does not show, and the picture stays as it is."""
     h, w = picture.shape[:2]
     mask = np.zeros((h, w), dtype=bool)
+    under, boxes = [], []
     for m in marks:
         xs, ys = [p[0] for p in m["points"]], [p[1] for p in m["points"]]
         pad = int(m["r"]) + 24
@@ -433,31 +498,47 @@ def defects(picture: np.ndarray, marks: list, positive: bool = False) -> np.ndar
         y0, y1 = max(0, int(min(ys)) - pad), min(h, int(max(ys)) + pad + 1)
         if x1 - x0 < 3 or y1 - y0 < 3:
             continue
-        brush = brushed(m, x0, y0, x1 - x0, y1 - y0)
-        if not brush.any():
-            continue
-        level = blur(picture[y0:y1, x0:x1].mean(axis=2), 1)
-        clear = (~grow(brush, 2)).astype(np.float32)
-        weight = blur(clear, 10)
-        around = np.where(weight > 0.05, blur(level * clear, 10) / np.maximum(weight, 1e-6), np.median(level[clear > 0]) if clear.any() else np.median(level))
-        off = level - around
-        inside = off[brush]
-        if positive if m.get("ir") else -inside.min() > inside.max():  # darker than the film around: turn it over
-            off, inside = -off, -inside
-        least = max(STANDS_OUT, SHARE * float(inside.max()))
-        if max(max(xs) - min(xs), max(ys) - min(ys)) > 2 * LONG:
-            # a scratch is strong over one part of the picture and faint over another: one threshold for all of it left the
-            # faint parts standing (issue 5, 2026-12-23: a quarter to a third of a scratch along the film was replaced)
-            strongest = infrared._dilate(np.where(brush, off, 0).astype(np.float32), LONG)
-            # (no clear film near the middle of a wide brush: the sums of blur leave a hair less than nothing there)
-            grain = np.sqrt(np.maximum(blur(off * off * clear, 10), 0) / np.maximum(weight, 1e-6))
-            least = np.maximum(np.clip(3 * grain, FAINT, STANDS_OUT), SHARE * strongest)
-        core = brush & (off > least)
-        if not core.any():
-            if m.get("ir"):
+        under.append((m, max(max(xs) - min(xs), max(ys) - min(ys)) > 2 * LONG))
+        boxes.append((y0, y1, x0, x1))
+
+    def found(ids: list) -> np.ndarray:
+        """What is to be replaced in the boxes `ids`, all of one size: (H, W, boxes)."""
+        some, n = [boxes[i] for i in ids], len(ids)
+        brush = np.stack([brushed(under[i][0], x0, y0, x1 - x0, y1 - y0) for i, (y0, y1, x0, x1) in zip(ids, some)], axis=2)
+        level = soft3(stack(picture, some).mean(axis=3), 1)
+        near = count(brush, 2) > 0
+        clear = (~near).astype(np.float32)
+        weight = soft3(clear, 10)
+        around = soft3(level * clear, 10) / np.maximum(weight, 1e-6)
+        core = np.zeros_like(brush)
+        for i in range(n):
+            (m, long), b, heavy = under[ids[i]], brush[..., i], weight[..., i] > 0.05
+            if not b.any():
                 continue
-            core = brush
-        mask[y0:y1, x0:x1] |= grow(core, 2) & grow(brush, 2)
+            if not heavy.all():  # too little clear film near: the middle of what is clear in the box
+                free = clear[..., i] > 0
+                around[..., i][~heavy] = np.median(level[..., i][free]) if free.any() else np.median(level[..., i])
+            off = level[..., i] - around[..., i]
+            inside = off[b]
+            if positive if m.get("ir") else -inside.min() > inside.max():  # darker than the film around: turn it over
+                off, inside = -off, -inside
+            least = max(STANDS_OUT, SHARE * float(inside.max()))
+            if long:
+                # a scratch is strong over one part of the picture and faint over another: one threshold for all of it left the
+                # faint parts standing (issue 5, 2026-12-23: a quarter to a third of a scratch along the film was replaced)
+                strongest = infrared._dilate(np.where(b, off, 0).astype(np.float32), LONG)
+                # (no clear film near the middle of a wide brush: the sums of blur leave a hair less than nothing there)
+                grain = np.sqrt(np.maximum(blur(off * off * clear[..., i], 10), 0) / np.maximum(weight[..., i], 1e-6))
+                least = np.maximum(np.clip(3 * grain, FAINT, STANDS_OUT), SHARE * strongest)
+            core[..., i] = b & (off > least)
+            if not m.get("ir") and not core[..., i].any():
+                core[..., i] = b
+        return (count(core, 2) > 0) & near
+
+    for ids, out in in_stacks(found, boxes):
+        for i, k in enumerate(ids):
+            y0, y1, x0, x1 = boxes[k]
+            mask[y0:y1, x0:x1] |= out[..., i]
     return mask
 
 
