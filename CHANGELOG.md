@@ -3,9 +3,9 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
-## Not released yet
+## 0.3.0 (2026-12-25)
 
-From what owners of an OpticFilm 8200i and a 135i sent. Nothing of this has run on a scanner yet.
+From what owners of an OpticFilm 8200i and a 135i sent. This version itself has not run on a scanner yet.
 
 - **OpticFilm 135i: the infrared lay beside the picture on dense frames**, so the marks fell beside the dust. Found by
   sipkewoudstra, with the repair.
