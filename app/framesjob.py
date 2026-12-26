@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from optiscan import frames, framescan, meter, models, session, stored  # noqa: E402
 from optiscan.picture import fill, wide  # noqa: E402
 import jsonfile  # noqa: E402  (app/jsonfile.py)
-from joins import (INFRARED_PART, across_window, cut_windows, infrared_parts, infrared_place, infrared_ways, join_frames, join_infrared,  # noqa: E402
+from joins import (INFRARED_PART, across_window, cut_windows, infrared_parts, infrared_place, infrared_ways, join_frames, join_infrared, slip_note,  # noqa: E402
                    join_passes, join_preview, made_at, model_of, own_fills, preview_place, scale_for, station_model, table_level)
 from livepicture import (ALIGN_REACH, ALIGN_ROWS, FINE, FINE_PIXELS, FINE_WIDTH, STRIP_PIXELS, STRIP_WIDTH, film_columns,  # noqa: E402
                          fine_step, strip_step, thin)
@@ -367,7 +367,10 @@ def put_together(job: FramesJob, scans: Path) -> dict:
     fills.update({n: said["fill"] for n, said in ahead.items() if said["fill"]})
     infrared_parts(out, job.passes, width)  # before the join too: to the join they are crossings
     joined = join_passes(out, job.passes, len(chosen), job.dpi, width, {n: said["said"] for n, said in ahead.items()})
-    infrared_late = infrared_place(out, len(chosen), width, job.dpi, infrared_ways(job.passes))
+    slip: dict = {}
+    infrared_late = infrared_place(out, len(chosen), width, job.dpi, infrared_ways(job.passes), slip)
+    if slip:
+        job.notes.append(slip_note(slip["found"], slip["lost"], [f["number"] for f in chosen]))
     if seen is not None:
         try:
             at = []

@@ -19,6 +19,14 @@ Settings › General › About and in `optiscan --version`.
 - **Dust: a fault of the sensor is no scratch.** Dirt on the sensor or a pixel gone bad after the calibration drew a line along the
   whole infrared picture, and Dust marked it as a scratch in every frame. Such a line stands in the same pixels all along the
   frame, where a scratch of the film wanders; it is now left out. Redo from infrared does it for frames marked before.
+- **135i: dust marked from the infrared of the next frame.** When the computer was busy during an infrared pass, the holder could
+  end up a frame off, and the marks of one frame were laid on another without a word. The program now compares the dust: it gives
+  each frame its own infrared where a neighbouring pass has it, leaves out what belongs to no frame, and names the frames to scan
+  again. The slip itself can still happen; Forward only, in Settings › General, seems to avoid it. Reported by sipkewoudstra.
+- **A strip changed with the scanner switched off**: Film chosen for the new strip still changed the scan of the old one when it was
+  open. Reported by sipkewoudstra.
+- **Windows: the end of a scan could stand still for five minutes** with Join frames during the scan switched on, when its helper
+  process had died. Reported by sipkewoudstra.
 - **Black and white film: no infrared pass** on the 135i and 8200i. Silver is as dark in infrared as dust, so nothing was marked
   from it, and the pass only took time. Set Film to B&W before the preview.
 - **Settings and calibration left behind in Documents/OptiScan**: when the program could not read them there while it moved to

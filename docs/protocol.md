@@ -4022,6 +4022,15 @@ frame, forward; the round with its preview took 80.8 s). The other resolutions h
   where they lie, of those whose infrared pass ran the same way against their first colour pass (`infrared_ways`: after one
   or three exposures it runs the other way and lies about 104 lines late, after two it does not). `infrared.json` says `"by": "dust"`.
   Marks with a speck under them went from 9-42 % to 90-100 %.
+- **An infrared pass read too slowly** (sipkewoudstra, issue 37, 2026-12-24): the computer took the lines of the first of six backward
+  infrared passes 2.4 s late, the holder turned back halfway in it, and the five passes after it each read the frame beyond their
+  own. The bars look alike at every frame, so `along_shift` saw nothing. `joins.infrared_slipped` (2026-12-26, not run on a
+  scanner) holds the part of a frame that does not lie by its own dust against the two frames beside it, up to 1000 lines off,
+  and gives it to the one whose dust it shows at 12 places or more; a part that then shows nobody's dust is removed, and the scan
+  says which frames to scan again. On eight real frames of alfonscarpio their own infrared had 31 to 224 places, that of another
+  frame no sure match at all. The slip made anew from four of them: 39 to 86 % of the marked area was false before, 1 to 3 % after,
+  also with the parts 300 and 600 lines off. A run with too little dust in every frame still tells nothing. That the
+  holder slips is not repaired; a slow pass forward kept its place (tsaijack, issue 26, one scan).
 - **The first frame after a turn swings aside** on one owner's 135i (tsaijack, issue 26, 2026-12-24): scanned backward right after the
   preview the window's edges lie 42 to 50 pixels aside from line 700 to 2700 of the pass, both alike, are back by 3300, and
   the far bar is turned by half a degree; seen on ten strips, not when that frame is scanned forward. On schabert68's scanner the

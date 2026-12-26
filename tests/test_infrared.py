@@ -524,6 +524,60 @@ class ByTheDust(unittest.TestCase):
             with mock.patch.object(infrared, "along_shift", return_value=0):
                 self.assertAlmostEqual(joins.infrared_place(out, 3, 512)[3], 104, delta=2)
 
+    def slipped(self, shows, clean=(), off=118):
+        """A run whose infrared pass of frame n shows the film of frame shows[n - 1], laid: (late, slip, {frame: its part or None}, json)."""
+        import joins
+
+        with tempfile.TemporaryDirectory() as t:
+            out = Path(t)
+            films = {n: self.film(late=off, dust=0 if n in clean else 60, seed=10 + n) for n in range(1, len(shows) + 1)}
+            for n, of in enumerate(shows, 1):
+                ir = films[of][0].copy() if isinstance(of, int) else of(films)
+                ir.tofile(out / (joins.INFRARED_PART % n))
+                films[n][1].tofile(out / f"part-{n}.raw")
+            slip = {}
+            late = joins.infrared_place(out, len(shows), 512, slip=slip)
+            self.assertFalse(list(out.glob("*.new")))
+            parts = {n: np.fromfile(p, "<u2").reshape(-1, 512) if (p := out / (joins.INFRARED_PART % n)).exists() else None for n in films}
+            on = {n: infrared.dust_place(p, films[n][1], red=24) for n, p in parts.items() if p is not None}
+            self.assertFalse(any((p == 65535).any() for p in parts.values() if p is not None))  # a step to it is marked as dust
+            return late, slip, on, json.loads((out / "infrared.json").read_text())
+
+    def test_the_infrared_of_the_frame_beyond_is_given_back_to_it(self):
+        """An owner's 135i: every infrared pass read the frame beyond its own, the first one its own only by half (issue 37)."""
+        def half(films):  # there and back again: the second half is the first one turned round
+            one = films[4][0].copy()
+            one[1200:] = one[:1200][::-1]
+            return one
+
+        late, slip, on, said = self.slipped([2, 3, 4, half])
+        self.assertEqual({n: f["of"] for n, f in slip["found"].items()}, {2: 1, 3: 2, 4: 3})
+        self.assertEqual(slip["lost"], [1])
+        self.assertEqual(said["lost"], [1])
+        self.assertEqual(sorted(on), [2, 3, 4])            # frame 1 has none: clear film in the scan, and no marks
+        for n, place in on.items():
+            self.assertLess(abs(place["late"][0]), 2, n)
+            self.assertEqual(late[n], 0)
+
+    def test_a_part_that_lies_far_off_is_laid_too(self):
+        late, slip, on, said = self.slipped([2, 3, 3], off=500)
+        self.assertEqual(({n: f["of"] for n, f in slip["found"].items()}, slip["lost"]), ({2: 1, 3: 2}, [1]))
+        self.assertLess(abs(on[2]["late"][0]), 2)
+
+    def test_a_run_that_kept_its_place_is_left_alone(self):
+        for clean in ((), (2,), (1, 2, 3)):                # nor is a clean frame's infrared taken for another's
+            with self.subTest(clean):
+                late, slip, on, said = self.slipped([1, 2, 3], clean)
+                self.assertEqual((slip, sorted(on), sorted(late)), ({}, [1, 2, 3], [1, 2, 3]))
+                self.assertNotIn("lost", said)
+
+    def test_what_is_said_of_a_slip(self):
+        import joins
+
+        self.assertEqual(joins.slip_note({2: {}, 1: {}}, [3], [4, 5, 6]),
+                         "The holder was not where the infrared passes were planned. Frames 4 and 5: the infrared was found in the pass of the "
+                         "frame beside and put in its place. Frame 6: no infrared, so no dust is marked from it. Scan again for that.")
+
     def test_the_editor_lays_every_frame_and_a_clean_one_as_its_neighbours(self):
         import joins
 

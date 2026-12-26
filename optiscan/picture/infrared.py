@@ -647,16 +647,18 @@ def _borne(a, b, dy: int, dx: int) -> float:
 
 
 def _believed(a, b, along: int, across: int, several: float):
-    """`_match`, or None where it is not sure or too few places of the film bear it out."""
+    """`_match` and how many places of the film bear it out, or None where it is not sure or they are too few."""
     dy, dx, sure = _match(a, b, along, across)
-    return (dy, dx, sure) if sure >= DUST_SURE and _borne(a, b, round(dy), round(dx)) >= several else None
+    if sure < DUST_SURE or (places := _borne(a, b, round(dy), round(dx))) < several:
+        return None
+    return dy, dx, sure, places
 
 
 def dust_place(infra, colour, red: int = 0, reach: int = 400):
     """How the infrared picture `infra` (lines x width) lies on the colour one `colour` (lines x width x 3, its red stored
     `red` lines later) by the dust both show, or None when too little of it agrees: {"late": (at line 0, more per line),
-    "path": how it leaves that line (_followed) or None, "shifts": as across_shifts gives them, "sure"}. infra[y + late(y)] is
-    the place of the picture's line y.
+    "path": how it leaves that line (_followed) or None, "shifts": as across_shifts gives them, "sure", "places": how many of
+    the film bear it out}. infra[y + late(y)] is the place of the picture's line y.
     Needs no bar of the holder in sight: a panorama holder has none between its frames, and there along_shift left the
     infrared 104 to 140 lines off (issue 5, 2026-12-23). The film drifts too, by ten lines within a frame, so the place is
     measured once for the frame and then in DUST_BLOCKS pieces each way, a straight line through what they say; from there it
@@ -668,7 +670,7 @@ def dust_place(infra, colour, red: int = 0, reach: int = 400):
     whole = _believed(a, b, reach // 2, 6, DUST_SEVERAL)
     if whole is None:
         return None
-    dy, dx, sure = whole
+    dy, dx, sure, places = whole
     k = round(dy)
     lo, hi = max(0, -k), min(len(b), len(a) - k)  # the lines of the picture the infrared has too
     a, b = a[lo + k:hi + k], b[lo:hi]
@@ -695,7 +697,7 @@ def dust_place(infra, colour, red: int = 0, reach: int = 400):
     (y_at, y_more), (x_at, x_more) = line(rows, dy, DRIFT_LINES / 2), line(cols, dx, ACROSS_REACH)
     path = _followed(a, b, left, right, lo, k, lambda y: y_at + y_more * y, lambda x: x_at + x_more * x)
     ends = [(2.0 * x, -2 * (x_at + x_more * x)) for x in (left, right)]  # pixels the colour lies after the infrared
-    return {"late": (2 * y_at, y_more), "path": path, "shifts": tuple(ends), "sure": round(sure, 2)}
+    return {"late": (2 * y_at, y_more), "path": path, "shifts": tuple(ends), "sure": round(sure, 2), "places": round(places, 1)}
 
 
 def _followed(a, b, left: int, right: int, lo: int, k: int, late, aside):

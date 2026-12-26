@@ -315,7 +315,7 @@ def infrared_by_dust(out: Path, count: int, width: int, dpi: int = frames.DPI, n
         path = place["path"]
         infrared.moved_across(infrared.moved_along(one, place["late"], path), place["shifts"]).tofile(out / (INFRARED_PART % n))
         middle = round(place["late"][0] + place["late"][1] * len(one) / 2)
-        seen[n] = {"shifts": place["shifts"], "late": middle, "drift": place["late"][1], "by": "dust", "sure": place["sure"],
+        seen[n] = {"shifts": place["shifts"], "late": middle, "drift": place["late"][1], "by": "dust", "sure": place["sure"], "places": place["places"],
                    **({"wander": round(max(float(np.abs(v).max()) for v in path["late"]), 1), "aside": round(float(np.abs(path["aside"]).max()), 1)} if path else {})}
     return seen
 
@@ -336,24 +336,84 @@ def infrared_ways(passes: list) -> dict:
     return {n: way == first[n] for n, way in light.items() if n in first}
 
 
-def infrared_place(out: Path, count: int, width: int, dpi: int = frames.DPI, ways: dict | None = None) -> dict:
+SLIP_REACH = 1000  # lines: how far off its place the dust of a frame is looked for in the infrared of the frame beside it
+SLIP_PLACES = 12   # ... and how many places of the film must bear it out: eight frames of an owner had 31 to 224 in their own
+                   # infrared, and nothing sure at all in that of another frame (alfonscarpio, 2026-12-23 and 25)
+
+SLIP_ENDS = 200    # lines at an end of a part whose middle value stands for the film past it
+
+
+def infrared_slipped(out: Path, count: int, width: int, dpi: int, own: dict) -> tuple:
+    """The infrared of a run whose holder was not where the passes were planned, put right: ({frame: what was found}, [frames
+    left without]), both empty for a run that kept its place. On an owner's 135i the computer took the lines of the first
+    infrared pass too slowly, the holder turned back halfway, and the five passes after it each read the frame beyond their own
+    (issue 37); the holder's bars look alike at every frame, so nothing told of it and the dust of one frame was marked on another.
+    `own`: the frames that lie by their own dust (infrared_by_dust). The part of any other is looked at beside the two frames next
+    to it: where it shows the dust of one of them surely, it is that frame's, laid on its lines, also in place of a part of its own that
+    shows less of it (the pass the holder turned in). Once one is found so, a part that shows nobody's dust is not believed
+    either, and removed: the frame then has clear film there, and no marks."""
+    red, found = frames.shift(dpi)[0], {}
+    free = [m for m in range(1, count + 1) if m not in own and (out / (INFRARED_PART % m)).exists()]
+    for m in free:
+        one = np.fromfile(out / (INFRARED_PART % m), dtype="<u2").reshape(-1, width)
+        for n in (m - 1, m + 1):
+            try:
+                part = stored.mapped(out / f"part-{n}.raw").reshape(-1, width, 3)
+            except (OSError, ValueError):
+                continue
+            place = infrared.dust_place(one, part, red, min(SLIP_REACH, min(len(one), len(part) - red) // 4))
+            before = max(own.get(n, {}).get("places", 0), found[n][1]["places"] if n in found else 0)
+            if place and place["places"] >= SLIP_PLACES and place["places"] > before:
+                found[n] = (m, place, len(part))
+    if not found:
+        return {}, []
+    for n, (m, place, lines) in found.items():  # beside the parts first: one frame's is where another's comes from
+        one = np.fromfile(out / (INFRARED_PART % m), dtype="<u2").reshape(-1, width)
+        # The part may lie far off. Past its ends goes the film near them without its dust: the last line over and over would draw
+        # a speck in it as a scratch, and a step to clear film (65535) is marked itself, 60 lines of the whole width
+        before, after = (np.median(end, axis=0).astype("<u2")[None] for end in (one[:SLIP_ENDS], one[-SLIP_ENDS:]))
+        one = np.concatenate([before, one, np.repeat(after, max(lines - len(one), 0) + 1, axis=0)])
+        late, more = place["late"]
+        infrared.moved_across(infrared.moved_along(one, (late + 1, more), place["path"]), place["shifts"])[:lines].tofile(out / (INFRARED_PART % n + ".new"))
+    lost = [m for m in free if m not in found]
+    for m in lost:
+        atomic.remove(out / (INFRARED_PART % m))
+    for n in found:
+        atomic.replace(out / (INFRARED_PART % n + ".new"), out / (INFRARED_PART % n))
+    return {n: {"shifts": p["shifts"], "late": round(p["late"][0] + p["late"][1] * lines / 2), "by": "dust", "of": m, "sure": p["sure"],
+                "places": p["places"]} for n, (m, p, lines) in found.items()}, lost
+
+
+def slip_note(found: dict, lost: list, numbers: list) -> str:
+    """What infrared_slipped did, for the person; `numbers`: the film numbers of the frames in order."""
+    named = lambda places: frames_text([numbers[n - 1] for n in places])  # noqa: E731
+    return " ".join(["The holder was not where the infrared passes were planned.",
+                     *([f"{named(found)}: the infrared was found in the pass of the frame beside and put in its place."] if found else []),
+                     *([f"{named(lost)}: no infrared, so no dust is marked from it. Scan again for that."] if lost else [])])
+
+
+def infrared_place(out: Path, count: int, width: int, dpi: int = frames.DPI, ways: dict | None = None, slip: dict | None = None) -> dict:
     """Every infrared part of `out` laid on its colour part: by the dust where it is sure (or sure near
     the place of the other frames of the run), else by the holder's bars
     (infrared_along, infrared_across). A holder without bars gives those nothing or something wrong: next to frames laid
     by their dust such a frame is laid as the middle one of them, of those that were scanned the same way (`ways`, infrared_ways;
-    all, when not said). Returns {frame: lines it still lies late by}, and keeps
-    what was done in infrared.json of `out`."""
+    all, when not said). Infrared of another frame is put right or left out (infrared_slipped), which `slip` is told: {"found", "lost"}.
+    Returns {frame: lines it still lies late by}, and keeps what was done in infrared.json of `out`."""
     dust = infrared_by_dust(out, count, width, dpi)
     way = lambda n: (ways or {}).get(n)  # noqa: E731
     usual = {w: round(float(np.median([d["late"] for n, d in dust.items() if way(n) == w]))) for w in {way(n) for n in dust}}
     for w, lines in usual.items():
         others = {n for n in range(1, count + 1) if way(n) != w}
         dust.update(infrared_by_dust(out, count, width, dpi, near=lines, skip=set(dust) | others))
+    found, lost = infrared_slipped(out, count, width, dpi, dust)
+    dust.update(found)
+    if slip is not None and found:
+        slip.update(found=found, lost=lost)
     late = infrared_along(out, count, width, dpi, skip=dust)
     late = {n: d if abs(d - usual.get(way(n), d)) <= NEIGHBOUR else usual[way(n)] for n, d in late.items()}
     seen = {**infrared_across(out, count, width, late), **dust}
     if seen:
-        atomic.write(out / "infrared.json", json.dumps({"frames": {n: seen[n] for n in sorted(seen)}}, indent=1))
+        atomic.write(out / "infrared.json", json.dumps({"frames": {n: seen[n] for n in sorted(seen)}, **({"lost": lost} if lost else {})}, indent=1))
     return {**late, **{n: 0 for n in dust}}
 
 
