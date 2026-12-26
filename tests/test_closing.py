@@ -94,6 +94,71 @@ class ScansFolder(unittest.TestCase):
         self.assertEqual(self.app.scans_folder(), own)
         self.assertFalse(self.new.exists())
 
+    def unreadable(self, *names):
+        """The files of these names in the former folder cannot be read, as when iCloud Drive keeps them and the Mac is offline."""
+        copy, read = shutil.copy2, Path.read_bytes
+
+        def refuse(path):
+            if Path(path).parent == self.former and Path(path).name in names:
+                raise TimeoutError(60, "Operation timed out")
+
+        return mock.patch.multiple(server.shutil, copy2=lambda a, b: refuse(a) or copy(a, b)), mock.patch.object(Path, "read_bytes", lambda p: refuse(p) or read(p))
+
+    def start(self, *unreadable):
+        copy, read = self.unreadable(*unreadable)
+        with copy, read, mock.patch("sys.stderr"):
+            return self.app.scans_folder()
+
+    def test_what_could_not_be_copied_is_noted_and_comes_with_a_later_start(self):
+        """The move was written down as done, and the calibration and the choices were never asked for again (issue 40)."""
+        self.used_before()
+        both = [scanner.PREFS_FILE, scanner.CALIBRATION_FILE]
+        for _ in range(2):  # the next start finds them as they were
+            self.assertEqual(self.start(*both), self.new)
+            self.assertEqual(json.loads(self.settings.read_text()), {"scans_before": str(self.former), "not_carried": both})
+            self.assertFalse((self.new / scanner.CALIBRATION_FILE).exists())
+        self.assertEqual(self.start(scanner.PREFS_FILE), self.new)  # one of them can be read again
+        self.assertTrue((self.new / scanner.CALIBRATION_FILE).is_file())
+        self.assertEqual(json.loads(self.settings.read_text())["not_carried"], [scanner.PREFS_FILE])
+        self.assertEqual(self.start(), self.new)
+        self.assertEqual(json.loads((self.new / scanner.PREFS_FILE).read_text()), {"step": 5})
+        self.assertEqual(json.loads(self.settings.read_text()), {"scans_before": str(self.former)})
+
+    def test_choices_that_come_late_do_not_undo_the_ones_made_since(self):
+        self.used_before()
+        (self.former / scanner.PREFS_FILE).write_text('{"step": 5, "look": "contrast"}')
+        self.start(scanner.PREFS_FILE, scanner.CALIBRATION_FILE)
+        (self.new / scanner.PREFS_FILE).write_text('{"step": 20}')
+        (self.new / scanner.CALIBRATION_FILE).write_text('{"new": 1}')  # calibrated again meanwhile
+        self.start()
+        self.assertEqual(json.loads((self.new / scanner.PREFS_FILE).read_text()), {"step": 20, "look": "contrast"})
+        self.assertEqual(json.loads((self.new / scanner.CALIBRATION_FILE).read_text()), {"new": 1})
+        self.assertEqual(json.loads(self.settings.read_text()), {"scans_before": str(self.former)})
+        (self.new / scanner.PREFS_FILE).write_text('{}')  # all of them brought: a reset stays a reset
+        self.start()
+        self.assertEqual((self.new / scanner.PREFS_FILE).read_text(), "{}")
+
+    def test_a_calibration_lost_in_a_move_made_before_comes_after_all(self):
+        """0.3.0 to 0.3.3 noted nothing: what the new folder still lacks is copied at the next start."""
+        self.used_before(scans_before=str(self.former))
+        self.new.mkdir()
+        (self.new / scanner.PREFS_FILE).write_text('{"step": 20}')
+        self.assertEqual(self.start(), self.new)
+        self.assertTrue((self.new / scanner.CALIBRATION_FILE).is_file())
+        self.assertEqual(json.loads((self.new / scanner.PREFS_FILE).read_text()), {"step": 20})
+
+    def test_broken_choices_and_a_former_folder_gone_are_not_waited_for(self):
+        self.used_before()
+        self.start(scanner.PREFS_FILE)
+        (self.new / scanner.PREFS_FILE).write_text('{"step": 20}')
+        (self.former / scanner.PREFS_FILE).write_text("{half")
+        self.start()
+        self.assertEqual(json.loads(self.settings.read_text()), {"scans_before": str(self.former)})
+        self.settings.write_text(json.dumps({"scans_before": str(self.former), "not_carried": [scanner.PREFS_FILE]}))
+        shutil.rmtree(self.former)
+        self.start()
+        self.assertEqual(json.loads(self.settings.read_text()), {"scans_before": str(self.former)})
+
     def test_the_new_folder_cannot_be_made(self):
         self.used_before(scans=str(self.former))
         self.new.write_text("a file of that name")

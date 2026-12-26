@@ -59,7 +59,10 @@ Written 2026-12-22, tried on the model of the scanner and in the simulation only
 - The default scans folder is `~/OptiScan`, in the home folder itself, which neither iCloud Drive nor OneDrive keeps (since
   2026-12-24; before `~/Documents/OptiScan`). At its first start with the new default the application takes the page's choices
   and the calibration along, leaves the scans where they are and says where that is, in Settings and once in the top bar
-  (`leave_documents`, `scans_before` of `settings.json`). A folder the person chose stays.
+  (`leave_documents`, `scans_before` of `settings.json`). A folder the person chose stays. Choices or a calibration that
+  could not be read there (a file iCloud Drive took off the disk, the Mac offline) are noted (`not_carried`), named in
+  Settings, and asked for again at every start; choices that come late go under those made since (issue 40). Until 0.3.3 they
+  were left behind without a word; a calibration the new folder still lacks comes with the next start.
 - Closing the window while the scanner works asks first: Stop and close, or Keep open. The window then stays until the
   scanner is at rest: the pass is stopped, the frames read whole are put together (for as long as it takes), the holder
   comes out (`Station.release`). With nothing at work but a holder inside the window stays too, until the holder is out.

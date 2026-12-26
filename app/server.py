@@ -87,18 +87,30 @@ DEFAULT_SCANS: Path | None = None  # the scans folder when none was chosen (the 
 PREFS_LIMIT = 65536
 
 
-def carry_choices(old: Path, new: Path) -> list:
+def carry_choices(old: Path, new: Path, late=()) -> list:
     """The page's choices and the scanner's calibration copied from one scans folder to another that has none of its own.
-    Returns the names that could not be copied."""
+    Returns the names that could not be copied. `late`: the names an earlier call returned. Choices that come late are
+    put under those made in the new folder since."""
     missed = []
     for name in (scanner.PREFS_FILE, scanner.CALIBRATION_FILE):
-        if (old / name).is_file() and not (new / name).exists():
-            tmp = new / (name + ".tmp")
-            try:
+        has = (new / name).exists()
+        if not (old / name).is_file() or has and not (name in late and name == scanner.PREFS_FILE):
+            continue
+        tmp = new / (name + ".tmp")
+        try:
+            if has:
+                text = (old / name).read_bytes()
+                try:
+                    former = json.loads(text)
+                except ValueError:  # no choices in it, now or later
+                    continue
+                if isinstance(former, dict):
+                    atomic.write(new / name, json.dumps({**former, **jsonfile.read(new / name)}, indent=1))
+            else:
                 shutil.copy2(old / name, tmp)
                 tmp.replace(new / name)
-            except OSError:
-                missed.append(name)
+        except OSError:
+            missed.append(name)
     return missed
 
 
@@ -242,10 +254,13 @@ class Handler(BaseHTTPRequestHandler):
         return self.json(infrared_offer(station.snapshot().get("model") if station else None, self.scan))
 
     def where_scans(self, query: dict):
-        before = jsonfile.read(SETTINGS_FILE).get("scans_before") if SETTINGS_FILE and DEFAULT_SCANS else None
+        settings = jsonfile.read(SETTINGS_FILE) if SETTINGS_FILE and DEFAULT_SCANS else {}
+        before, missed = settings.get("scans_before"), settings.get("not_carried")
         moved = isinstance(before, str) and before and scanner.SCANS.resolve() == DEFAULT_SCANS.resolve()
         return self.json({"path": folder_text(scanner.SCANS), "full": str(scanner.SCANS), "reveal": True,
-                          "before": folder_text(Path(before)) if moved else None, "manager": desktop.FILE_MANAGER,
+                          "before": folder_text(Path(before)) if moved else None,
+                          "not_carried": [n for n in (scanner.PREFS_FILE, scanner.CALIBRATION_FILE) if n in missed] if moved and isinstance(missed, list) else [],
+                          "manager": desktop.FILE_MANAGER,
                           "problem": scan_list(scanner.SCANS)[1], "cloud": desktop.cloud_of(scanner.SCANS),
                           "default": folder_text(DEFAULT_SCANS) if DEFAULT_SCANS else None, "kept": SETTINGS_FILE is not None})
 

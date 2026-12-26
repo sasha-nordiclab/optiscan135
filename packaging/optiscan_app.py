@@ -52,17 +52,30 @@ def leave_documents() -> None:
     """Once, at the first start with the new default: whoever kept the scans in the former default folder gets the new one,
     with the page's choices and the scanner's calibration. The scans stay where they are; the page says where that is
     ("scans_before" of the settings). A folder of the person's own stays chosen, and so does the former one when it is
-    chosen again later."""
+    chosen again later.
+    Choices or a calibration that could not be read (iCloud Drive had taken them off the disk, the Mac was offline, the
+    Documents folder was refused) are noted ("not_carried"), the page says so, and every later start in the new folder
+    tries again. The former folder is not used meanwhile: choices that cannot be read there would be written over."""
     doc = jsonfile.read(SETTINGS)
-    if "scans_before" in doc or doc.get("scans") not in (None, str(FORMER_SCANS), str(FORMER_SCANS.resolve())):
+    first, late = "scans_before" not in doc, doc.get("not_carried")
+    late = late if isinstance(late, list) else []
+    folder = FORMER_SCANS if first else DEFAULT_SCANS
+    if doc.get("scans") not in (None, str(folder), str(folder.resolve())) or not (first or doc["scans_before"]):
         return
     try:
         before = FORMER_SCANS.is_dir()
+        missed = []
         if before:
             DEFAULT_SCANS.mkdir(parents=True, exist_ok=True)
-            server.carry_choices(FORMER_SCANS, DEFAULT_SCANS)
+            missed = server.carry_choices(FORMER_SCANS, DEFAULT_SCANS, late)
+            if missed:
+                print(f"not copied from {FORMER_SCANS}, the next start tries again: {', '.join(missed)}", file=sys.stderr, flush=True)
         SETTINGS.parent.mkdir(parents=True, exist_ok=True)
-        jsonfile.change(SETTINGS, "scans", scans_before=str(FORMER_SCANS) if before else "")
+        noted = {"not_carried": missed} if missed else {}
+        if first:
+            jsonfile.change(SETTINGS, "scans", scans_before=str(FORMER_SCANS) if before else "", **noted)
+        elif missed != late:
+            jsonfile.change(SETTINGS, "not_carried", **noted)
     except OSError as e:  # the folder in use stays in use; the next start tries again
         print(f"the scans folder stays {FORMER_SCANS}: {e}", file=sys.stderr, flush=True)
 

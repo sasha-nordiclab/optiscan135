@@ -16,6 +16,10 @@ Settings › General › About and in `optiscan --version`.
   marks too where the film around them is even; the marks were counted as repaired and nothing was done. After a repair the page
   now says how many infrared marks changed nothing. Frames with infrared marks repaired before want Repair once more, or All
   frames. Reported by sipkewoudstra.
+- **Settings and calibration left behind in Documents/OptiScan**: when the program could not read them there while it moved to
+  the new scans folder (a file taken off the disk by iCloud Drive), it never tried again and said nothing. Now it tries at every
+  start until they are there, and Settings › General names what is missing. A calibration lost that way comes back by itself.
+  Reported by sipkewoudstra.
 - **Windows of the strip holder without film** are not ticked for Scan and not counted: "4 frames, 2 empty".
 
 ## 0.3.3 (2026-12-26)

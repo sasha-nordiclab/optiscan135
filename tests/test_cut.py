@@ -445,7 +445,10 @@ class Served(unittest.TestCase):
         self.assertEqual(self.j("/api/scans/folder", {"default": True})[1]["full"], str(default.resolve()))
         self.assertIsNone(self.j("/api/scans/folder")[1]["before"])
         settings.write_text(json.dumps({"scans_before": str(self.scans)}))  # moved by the application out of the former default
-        self.assertEqual(self.j("/api/scans/folder")[1]["before"], str(self.scans))
+        d = self.j("/api/scans/folder")[1]
+        self.assertEqual((d["before"], d["not_carried"]), (str(self.scans), []))
+        settings.write_text(json.dumps({"scans_before": str(self.scans), "not_carried": [scanner.CALIBRATION_FILE, "else"]}))
+        self.assertEqual(self.j("/api/scans/folder")[1]["not_carried"], [scanner.CALIBRATION_FILE])  # said by the page
         self.assertEqual(self.j("/api/scans/folder", {"path": "relative"})[0], 400)
         with mock.patch.object(server.desktop, "choose_folder", return_value=None):
             self.assertEqual(self.j("/api/scans/folder", {}), (200, {"cancelled": True}))

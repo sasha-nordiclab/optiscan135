@@ -187,6 +187,12 @@ function drawFolder() {
   $("set-folder-show").hidden = !f.reveal;
   drawCloud();
 }
+// What the move could not read in the former folder (packaging/optiscan_app.py leave_documents): the next start tries again.
+function notCarried(f) {
+  const names = { "editor.json": "your settings", "scanner-calibration.json": "the scanner's calibration" };
+  const missed = (f.not_carried || []).map((n) => names[n]).filter(Boolean).join(" and ");
+  return missed ? ` Not copied from there, because the files could not be read: ${missed}. If a cloud service keeps that folder, download it; the next start of the program tries again.` : "";
+}
 // A scans folder in iCloud Drive (desktop.py cloud_of): macOS may take files of a scan off the disk while it runs, and a
 // scan then waits for them or loses them. Said under the folder, and in the top bar until it is clicked once for this folder.
 function drawCloud() {
@@ -195,7 +201,7 @@ function drawCloud() {
   line.textContent = f.cloud ? `This folder is kept by ${f.cloud}, which may take scans off this disk to make room, also during a scan. Better choose a folder it does not keep. The scans made so far stay where they are.` : "";
   // the default folder was Documents/OptiScan up to 0.2.1: said the same way to whoever has scans there
   $("set-folder-before").hidden = !f.before;
-  $("set-folder-before").textContent = f.before ? `New scans are kept here, out of the reach of iCloud Drive and OneDrive. The scans made before are still in ${f.before}: open them with Folder… in Scan › Scans.` : "";
+  $("set-folder-before").textContent = f.before ? `New scans are kept here, out of the reach of iCloud Drive and OneDrive. The scans made before are still in ${f.before}: open them with Folder… in Scan › Scans.${notCarried(f)}` : "";
   bar.hidden = !(f.cloud || f.before) || pref("cloudseen", "") === f.full;
   bar.title = f.cloud ? "The scans folder is kept by a cloud service, which may take scans off this disk: open the settings" : `New scans go to ${f.path}, the earlier ones are still in ${f.before}: open the settings`;
   bar.textContent = f.cloud ? `Scans folder is in ${f.cloud}` : f.before ? `Scans folder is now ${f.path}` : "";
