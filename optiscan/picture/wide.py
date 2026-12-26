@@ -183,9 +183,8 @@ def halve(path: Path, width: int, lines: int | None = None) -> int:
     path = Path(path)
     src = stored.mapped(path)
     src = src[: len(src) // (width * 3) * width * 3].reshape(-1, width, 3)
-    tmp = path.with_name(path.name + ".half")
     n = 0
-    with open(tmp, "wb") as f:
+    with atomic.writing(path) as f:
         for y0 in range(0, len(src), 2 * CHUNK):
             block = src[y0 : y0 + 2 * CHUNK].astype(np.float32)
             if len(block) % 2:
@@ -196,8 +195,7 @@ def halve(path: Path, width: int, lines: int | None = None) -> int:
         if lines is not None and lines > n:
             f.write(bytes((lines - n) * width * 6))
             n = lines
-    del src
-    atomic.replace(tmp, path)
+        del src  # Windows does not rename over a file that is still mapped
     side = path.with_suffix(".json")
     if side.exists():
         about = json.loads(side.read_text())

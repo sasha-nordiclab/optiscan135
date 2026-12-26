@@ -325,7 +325,9 @@ def measure(samples, dpi: int | None = None, white_line=None, holder: str = "aut
         windows, about = frame_windows(samples, dpi, frames.WIDTH, holder, model=model)
     measured = [_lines(samples, *w, dpi) for w in windows]
     whole = [[_levels([v for line in lines for v in line]) for lines in m] for m in measured]
-    base = [max(w[c][2] for w in whole) for c in range(3)] if whole else None
+    marks = (about or {}).get("frames") or []
+    film = [i for i in range(len(windows)) if not (i < len(marks) and (marks[i] or {}).get("empty"))] or list(range(len(windows)))
+    base = [max(whole[i][c][2] for i in film) for c in range(3)] if whole else None  # the open light of a window without film is no film base
     span = (min(w[2] for w in windows), max(w[3] for w in windows)) if windows else None
     measured_light = open_light(white_line, span) if white_line and span else None
     open_unit = measured_light or OPEN_UNIT
@@ -360,7 +362,7 @@ def measure(samples, dpi: int | None = None, white_line=None, holder: str = "aut
         "dpi": dpi, "base": base, "frames": found, "found": about,
         "open_light": list(open_unit), "open_light_measured": bool(measured_light),
         "balance": channel_balance(base, level) if base else None,
-        "exposure": min((f["exposure"] for f in found), default=None),
+        "exposure": min((found[i]["exposure"] for i in film), default=None),
     }
     if model.product_id != models.OF135.product_id:  # what stands on the 135's numbers for want of the model's own
         missing = [name for name, is_there in (("open light", measured_light), ("well", well_of(model))) if not is_there]

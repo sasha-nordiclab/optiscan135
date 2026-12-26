@@ -204,6 +204,33 @@ def _clear_base(low, openings: list, empty, mm: float) -> tuple:
     return (film, kept) if film * STANDS_OUT < base else (base, openings)
 
 
+def _clear_lines(low, high, base: float, mm: float):
+    """Which lines of an opening are clear film, by their 5th and 95th percentiles."""
+    light = low >= CLEAR * base
+    if len(low) > FRAME * LONG * mm:
+        light |= (low >= EVEN * base) & (low >= EVEN * high)
+        for g0, g1 in _runs(~light):  # a hair or a scratch across clear film
+            if 0 < g0 and g1 < len(low) and g1 - g0 < JOIN * mm:
+                light[g0:g1] = True
+    return light
+
+
+def _mostly_blank(across, low, high, openings: list, base: float, mm: float) -> bool:
+    """Whether the usual line is as bright as clear film because blank film, longer than a gap, runs on to an end of an
+    opening: then there is a break of a gap's length elsewhere in it, and the rest is darker than clear film. (Without
+    such a break it may be the dark side of a long picture.)"""
+    for a, b in openings:
+        light = _clear_lines(low[a:b], high[a:b], base, mm)
+        runs = _runs(light)
+        blank = [(p, q) for p, q in runs if q - p > GAP[1] * mm and (p <= mm or q >= b - a - mm)]
+        breaks = [(p, q) for p, q in runs if GAP[0] * mm <= q - p <= GAP[1] * mm and mm < p and q < b - a - mm]
+        rest = low[a:b][~light]
+        if blank and rest.size and base >= STANDS_OUT * float(np.median(rest)) \
+                and any(_straight(across, (a + p, a + q), base, mm) >= STRAIGHT for p, q in breaks):
+            return True
+    return False
+
+
 def _straight(across, run: tuple, base: float, mm: float) -> float:
     """How straight the edges of the clear run are, 0..1: of the columns that have a picture within 3 mm beside it, the
     share that has it at once; the worse of its two edges. `across`: the lines of the map, the channel only."""
@@ -392,20 +419,14 @@ def find(m, along_dpi: float = MAP_DPI, across_dpi: float = MAP_ACROSS, negative
         result.notes.append("lines brighter than the film at its ends left out")
     seen = np.concatenate([low[a:b] for a, b in openings])
     seen = seen[seen < TOP]
-    if negative and seen.size and base < STANDS_OUT * float(np.median(seen)):
+    if negative and seen.size and base < STANDS_OUT * float(np.median(seen)) and not _mostly_blank(across, low, high, openings, base, mm):
         negative = False  # no line stands out as clear film: an even film would be cut anywhere
         result.notes.append("no clear film seen between frames")
     if not negative:
         openings = result.openings = _one_picture(openings, empty, mm)
     clear = {}
     for a, b in openings:
-        light = low[a:b] >= CLEAR * base
-        if b - a > FRAME * LONG * mm:
-            light |= (low[a:b] >= EVEN * base) & (low[a:b] >= EVEN * high[a:b])
-            for g0, g1 in _runs(~light):  # a hair or a scratch across clear film
-                if 0 < g0 and g1 < b - a and g1 - g0 < JOIN * mm:
-                    light[g0:g1] = True
-        runs = [(a + g0, a + g1) for g0, g1 in _runs(light)] if negative else []
+        runs = [(a + g0, a + g1) for g0, g1 in _runs(_clear_lines(low[a:b], high[a:b], base, mm))] if negative else []
         clear[(a, b)] = sorted(sorted(runs, key=lambda r: r[0] - r[1])[:MOST_RUNS])
 
     ragged = {r for o in openings for r in clear[o] if o[1] - o[0] > FRAME * LONG * mm and _straight(across, r, base, mm) < STRAIGHT}
@@ -553,7 +574,10 @@ def find_frames(samples, dpi: int = frames.DPI, width: int = frames.WIDTH, negat
         for f in found.frames:
             if f.start == "gap" or f.end == "gap":
                 continue
-            match = [i for i, w in enumerate(known) if abs(w[0] - f.first) <= near and abs(w[1] - f.last) <= near]
+            # an end where the film itself ends lies anywhere in the window
+            match = [i for i, w in enumerate(known)
+                     if (abs(w[0] - f.first) <= near or f.start == "light" and w[0] <= f.first < w[1])
+                     and (abs(w[1] - f.last) <= near or f.end == "light" and w[0] < f.last <= w[1])]
             if not match:
                 found.holder_confidence = min(found.holder_confidence, 0.3)
                 found.notes.append(f"lines {f.first}-{f.last} are not a window of the strip holder")

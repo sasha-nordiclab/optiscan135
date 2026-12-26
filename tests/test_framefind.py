@@ -173,6 +173,15 @@ class Drawn(unittest.TestCase):
         self.assertCut([36] * 4, picture(36), gap(), picture(36), gap(40), picture(36), gap(), picture(36))
         self.assertCut([65, 65], gap(14), picture(65), gap(), picture(65), gap(20))
 
+    def test_blank_film_longer_than_the_pictures_is_no_frame_either(self):
+        """The usual line was the blank film itself then, nothing stood out as clear, and all of it came out as one frame."""
+        for blank in (60, 90, 120):
+            with self.subTest(blank=blank):
+                self.assertCut([36, 36], picture(36), gap(), picture(36), gap(blank))
+                self.assertCut([36, 36], gap(blank), picture(36), gap(), picture(36))
+        self.assertCut([180], picture(80), gap(100))  # no break beside it: it may be the dark side of the picture
+        self.assertCut([200], gap(200))
+
     def test_a_piece_of_a_neighbour_at_the_end_is_left_out(self):
         self.assertCut([65, 65], picture(7), gap(), picture(65), gap(), picture(65), gap(), picture(9))
 
@@ -292,6 +301,31 @@ class APass(unittest.TestCase):
         self.assertEqual([f.start for f in found.frames].count("grid"), 1)
         self.assertEqual(found.frames[2].start, "grid")
         self.assertLess(found.frames[2].confidence, 0.5)
+
+    def test_a_dark_window_is_kept_on_a_strip_that_ends_inside_a_window(self):
+        for share in (0.25, 0.5, 0.8):
+            data = np.frombuffer(a_pass([0, 1, 3, 4, 5]), dtype="<u2").reshape(-1, frames.WIDTH, 3).copy()
+            a, b = (round(v * 300 / frames.DPI + frames.late(300)) for v in frames.WINDOWS[5])
+            ends = round(a + share * (b - a))
+            for c, lag in enumerate(frames.shift(300)):
+                data[ends + lag : b + lag, frames.ACROSS[0] : frames.ACROSS[1], c] = 65535
+            with self.subTest(share=share):
+                found = framefind.find_frames(frames.words(data.tobytes()), 300)
+                self.assertEqual(len(found.frames), 6)
+                self.assertEqual(found.frames[2].start, "grid")
+                self.assertAlmostEqual(found.frames[5].last, ends, delta=4)
+
+    def test_the_open_light_of_empty_windows_is_no_film_base(self):
+        data = np.frombuffer(a_pass(range(6)), dtype="<u2").reshape(-1, frames.WIDTH, 3).copy()
+        spans = [[round(v * 300 / frames.DPI + frames.late(300)) for v in w] for w in frames.WINDOWS]
+        whole = meter.measure(frames.words(data.tobytes()), 300)
+        for c, lag in enumerate(frames.shift(300)):
+            for a, b in spans[4:]:
+                data[a + lag : b + lag, frames.ACROSS[0] : frames.ACROSS[1], c] = 65535
+        got = meter.measure(frames.words(data.tobytes()), 300)
+        self.assertEqual([bool(m.get("empty")) for m in got["found"]["frames"]], [False] * 4 + [True] * 2)
+        self.assertLess(max(got["base"]), 13000)
+        self.assertEqual(got["exposure"], whole["exposure"])
 
     def test_nothing_found_gives_the_fixed_windows_and_says_so(self):
         samples = a_pass([])

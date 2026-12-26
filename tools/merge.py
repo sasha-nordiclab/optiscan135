@@ -437,9 +437,12 @@ def check(j: Joiner, merged: np.ndarray, n_passes: int, size: int = 32) -> dict:
         # every block counts, whatever passes are in range there: where only
         # the opaque bar of the holder leaves all passes unclipped, "the most
         # passes" picked the bar, not film (seen 2026-12-07)
-        every = np.ones(lvl.shape, bool)
+        # open light (a window without film, the film's end) stands at the top of the scale, every pixel the same: no film
+        film = lvl < FULL
+        if not film.any():
+            continue
         dark = np.percentile(s, 1)
-        cand = every & (lvl > dark + 0.15 * (np.percentile(lvl, 90) - dark))
+        cand = film & (lvl > dark + 0.15 * (np.percentile(lvl[film], 90) - dark))
         if not cand.any():
             continue
         g_blocks = blocks(gain).mean(axis=(1, 3))
@@ -451,7 +454,7 @@ def check(j: Joiner, merged: np.ndarray, n_passes: int, size: int = 32) -> dict:
             g = float(g_blocks[sel].mean())
             base, mer = noise(sb, sel, size), noise(mb, sel, size)
             bands.append({"band": name, "blocks": int(sel.sum()), "level": float(lvl[sel].mean()), "baseline": base,
-                          "merged": mer, "ratio": mer / base, "light_gain": g, "predicted_ratio": float(1 / np.sqrt(g))})
+                          "merged": mer, "ratio": mer / base if base > 0 else None, "light_gain": g, "predicted_ratio": float(1 / np.sqrt(g))})
         stats["noise"][NAMES[c]] = {**bands[0], "passes": int(round(float(blocks(j.any[c]).mean(axis=(1, 3))[cand & (lvl <= np.percentile(lvl[cand], 10))].mean()))),
                                     "bands": bands}
     return stats
@@ -522,8 +525,8 @@ def report(entry: dict) -> None:
         nz = st["noise"].get(NAMES[c])
         for b in (nz or {}).get("bands", []):
             print("        noise, %-6s film (level %5.0f, %d blocks): baseline %.1f, merged %.1f"
-                  " (x%.2f; the light alone, x%.2f for light x%.2f)"
-                  % (b["band"], b["level"], b["blocks"], b["baseline"], b["merged"], b["ratio"],
+                  " (x%s; the light alone, x%.2f for light x%.2f)"
+                  % (b["band"], b["level"], b["blocks"], b["baseline"], b["merged"], "-" if b["ratio"] is None else "%.2f" % b["ratio"],
                      b["predicted_ratio"], b["light_gain"]))
 
 

@@ -326,6 +326,31 @@ class NPassesTest(unittest.TestCase):
         self.assertTrue(e["passes"][1]["used"])
         self.assertAlmostEqual(e["stats"]["light_gain"]["green"], 4.0, delta=0.3)  # (2 + 6) / 2
 
+    def test_open_light_in_the_frame(self):
+        """The film's end, or a window without film: every pixel at the top of the scale, no noise to compare with."""
+        for name, part, sure, most in (("a side", np.s_[:, :600], np.s_[:, :590], 1.0),  # nothing is taken from a line after such a run (after_overflow)
+                                       ("the end", np.s_[-300:], np.s_[-190:], 0.99), ("all of it", np.s_[:], np.s_[:], 1.0)):
+            with self.subTest(name):
+                rng, scene = np.random.default_rng(5), self.scene.copy()
+                scene[part] = 102400  # open light on the table's scale
+                recs = [rec_n(1, pass_n(scene, rng, sd=300.0, moving=False), 2), rec_n(2, pass_n(scene, rng, 1.03, -10.0, sd=200.0), 4)]
+                merged, entry, _ = merge.join_group(1, recs, log=lambda *a: None)
+                self.assertTrue((merged[sure] == 65535).all())
+                noise = entry["stats"]["noise"]
+                self.assertEqual(len(noise), 0 if name == "all of it" else 3)
+                for said in noise.values():
+                    self.assertTrue(all(0 < b["ratio"] <= most and b["level"] < 60000 for b in said["bands"]), said["bands"])
+                with contextlib.redirect_stdout(io.StringIO()):
+                    merge.report(entry)
+
+    def test_a_flat_reference_has_no_ratio(self):
+        flat = np.full((N_LINES, N_WIDTH, 3), 20000, np.uint16)
+        flat[: N_LINES // 2] = 9000
+        merged, entry, _ = merge.join_group(1, [rec_n(1, flat, 2), rec_n(2, flat.copy(), 4)], log=lambda *a: None)
+        self.assertTrue(all(b["ratio"] is None for said in entry["stats"]["noise"].values() for b in said["bands"]))
+        with contextlib.redirect_stdout(io.StringIO()):
+            merge.report(entry)
+
     def test_sheet(self):
         try:
             import PIL  # noqa: F401
