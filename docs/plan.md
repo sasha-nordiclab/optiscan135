@@ -356,3 +356,32 @@ sensor rows of a backward pass as those of a forward one.
 
 A slide's contrast below 0.9 was the same in the file and on the page since 2026-12-19 already (`chain.Clean`); the grain
 for its sharpening and softening was still measured in a flatter picture, until 2026-12-22 (`Scan.grain_level`).
+
+## 6. Backlog
+
+Set aside by the author; nothing here is begun before the author says so.
+
+- **The exposures of OptiScan by the grain of the film** (set aside 2026-12-26). The sweep of a frame (`meter.frame_plan`)
+  goes to the longest exposure any colour can take, up to 12. The last pass takes over half of the time and buys little.
+  - Reckoned for a frame at 3.3, 5.5 and 12 from the noise of two repeated passes and the grain of one colour negative
+    ("Scanner noise against film grain", `docs/protocol.md`), the moves not counted. Noise is that of blue and of the
+    difference blue less green, in dense and thin places, against the first pass alone:
+
+    | passes | minutes | noise in blue | colour noise |
+    |---|---|---|---|
+    | 3.3 | 1.7 | 1 | 1 |
+    | 3.3, 5.5 | 4.5 | 0.88-0.92 | 0.84-0.87 |
+    | 3.3, 5.5, 8 | 8.7 | 0.84-0.89 | 0.80-0.83 |
+    | 3.3, 5.5, 12 | 10.7 | 0.83-0.89 | 0.80-0.83 |
+
+  - The sensor's noise does not come back at long exposures: in the dark it is the same from 1 to 2.5 (measured), and the
+    dark signal of 17 to 21 counts at 12 adds about 5 % to it (reckoned). What is left to see is grain.
+  - The rule to try: the longest exposure without cut-off, then a further pass only while the noise of the sensor is above half
+    of the grain. The preview gives the density (its dense places were within 1 to 13 % of the pass on six frames), not the
+    grain, which is smeared at 300 dpi: that comes from a measured film, or from the first pass of the frame less the
+    reckoned noise of the sensor. On the film above the rule ends at 3.3 and 5.5.
+  - First, on the scanner: one frame at 3.3, 5.5, 8 and 12 (about 15 minutes) and the joins compared. Done when the noise of
+    the joins is measured and the sweep stops where another pass no longer shows. The simpler way out is a limit of 8.
+  - Slides are another case: their highlights are clear in all three colours, so the sweep is likely one pass, and by
+    reckoning the deepest shadows (density 3.5 to 4) do not fit into it. They would need a long pass with the highlights cut
+    off. No slide has been scanned yet.
