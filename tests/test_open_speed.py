@@ -69,6 +69,16 @@ class Head(unittest.TestCase):
         self.assertEqual(json.dumps(self.one_by_one(pics, None, False)), json.dumps(whole))  # the order of the keys too: the meta is this text
         self.assertEqual(openscan.film_head(pics, None, False)["frames"], [])
 
+    def test_a_strip_that_ends_inside_a_window(self):
+        pics = pictures(3)
+        light = np.full_like(pics[0], 65535)
+        pics[2] = pics[2].copy()
+        pics[2][:, pics[2].shape[1] // 2 :] = 65535
+        pics += [light, light]
+        whole = develop.measure(pics, None, False, auto=True)
+        self.assertLess(max(whole["high"]), 0.9 * 65535)
+        self.assertEqual(json.dumps(self.one_by_one(pics, None, False)), json.dumps(whole))
+
     def test_a_negative_with_the_numbers_of_its_film(self):
         film = develop.measure(pictures(4, seed=8), None, False, auto=True)
         strip = {k: film[k] for k in ("auto", "low", "high", "balance", "exposure")}
@@ -87,6 +97,24 @@ class Head(unittest.TestCase):
         pics = pictures()
         with ThreadPoolExecutor(3) as pool:
             self.assertEqual(json.dumps(openscan.film_head(pics, None, False, pool.map)), json.dumps(openscan.film_head(pics, None, False)))
+
+
+class BaseOfAFilmPushedByHand(unittest.TestCase):
+    def test_the_light_past_the_end_of_the_film_is_no_base(self):
+        """A frame of an 8200i the film ends in, scanned at exposure 1, 2 and 8 and brought to the scale of 1: the clipped light
+        reads 65535, 32768 and 8192 there. Taken for the base it was kept in scan.json and changed every frame of the film."""
+        rng = np.random.default_rng(9)
+        film = (rng.uniform(0.1, 1.0, (300, 200, 1)) * [30000.0, 14000.0, 8000.0] * rng.normal(1, 0.003, (300, 200, 3))).astype(np.float32)
+        kept = joins.film_base(None, {1: film})
+        for level in (65535, 32768, 8192):
+            light, half = np.full_like(film, level), film.copy()
+            half[150:] = level  # turned: the light lies across
+            with self.subTest(level=level):
+                self.assertIsNone(joins.film_base(None, {2: light}))
+                self.assertEqual(joins.film_base(kept, {2: light}), kept)
+                got = joins.film_base(kept, {2: half})
+                self.assertEqual((got["low"], got["high"], got["frames"]), (kept["low"], kept["high"], [1, 2]))
+                np.testing.assert_allclose(joins.film_base(None, {2: half})["high"], kept["high"], rtol=0.01)
 
 
 class Lazy(unittest.TestCase):

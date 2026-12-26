@@ -103,17 +103,20 @@ def film_base(kept: dict | None, pictures: dict, positive: bool = False) -> dict
     """The ends of a film after the frames of `pictures` ({number on the film, or the folder's name of a preview:
     picture}, samples of the film only, either way round): {"low": densest, "high": base, both per channel, "frames":
     those that were asked, "positive" for a slide, "exposure" of `kept` while the ends stand}. `kept`: what was found
-    before; the frames named in it are not asked again, so a cut moved a little moves nothing. None when no picture
-    shows a base (open light in the window) and none is kept. The exposure is added by who shows the frames
+    before; the frames named in it are not asked again, so a cut moved a little moves nothing. Of a frame the film ends in
+    its film is asked, not the light. None when no picture shows a base (nothing but light in the window) and none is kept. The exposure is added by who shows the frames
     (openscan.Scan._hand_numbers)."""
     kept = kept if _sound_base(kept, positive) else None
     asked, ends = list(kept["frames"]) if kept else [], {}
     for name, picture in pictures.items():
         if name not in asked:
-            low, high = negative.levels([negative.film_only(picture)])
+            picture, share = negative.film_only(picture), 1.0
+            if not positive:
+                picture, share = negative.without_light(picture)  # the film ends in it: its film alone
+            low, high = negative.levels([picture])
             if positive:
                 high = np.full(3, float(high.max()))  # develop.measure_slide: one white for the three colours
-            elif (high >= OPEN_LIGHT * 65535).any():
+            elif not share or (high >= OPEN_LIGHT * 65535).any():
                 continue
             ends[name] = low, high
     if not ends:

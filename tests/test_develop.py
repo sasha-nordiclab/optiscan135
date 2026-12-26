@@ -108,6 +108,78 @@ class NumbersOfTheWholeFilm(unittest.TestCase):
 
 
 @unittest.skipIf(np is None, "numpy is not installed")
+class FilmEndsInAWindow(unittest.TestCase):
+    """The light past the end of a strip, in the window the film ends in (0.3.4 took it for the base of the film: blue)."""
+
+    def setUp(self):
+        self.film = negative.window(made_up(smooth=False), *WINDOW)  # 180 x 300
+        rows = np.random.default_rng(6).normal(1.0, 0.004, (len(self.film), 1, 1))  # each pixel of the line its own level
+        self.lights = {"top of the scale": np.full_like(self.film, 65535),
+                       "clipped in a longer pass": np.broadcast_to(np.rint(np.array([43344.0, 46275.0, 47531.0]) * rows), self.film.shape).astype(np.float32)}
+
+    def ends_at(self, line, light, slant=0):
+        """The frame with the light from `line` on, the end of the film cut `slant` lines askew, one line of it blurred."""
+        out, end = self.film.copy(), np.round(line + slant * np.linspace(-0.5, 0.5, len(self.film))).astype(int)
+        for row, at in enumerate(end):
+            out[row, at:] = light[row, at:]
+            out[row, at - 1] = (out[row, at - 1] + light[row, at]) / 2
+        return out
+
+    def test_the_numbers_are_of_the_film(self):
+        whole = {auto: develop.measure([self.film] * 2, auto=auto) for auto in (False, True)}
+        for name, light in self.lights.items():
+            for line, slant in ((295, 0), (270, 0), (200, 14), (160, 0), (100, -14), (30, 0)):
+                for auto in (False, True):
+                    with self.subTest(light=name, line=line, slant=slant, auto=auto):
+                        got = develop.measure([self.film] * 2 + [self.ends_at(line, light, slant)] + [light] * 3, auto=auto)
+                        for k in ("low", "high"):
+                            np.testing.assert_allclose(got[k], whole[auto][k], rtol=0.01)
+                        self.assertAlmostEqual(got["exposure"] / whole[auto]["exposure"], 1.0, delta=0.15)
+                        self.assertEqual(got["frames"][:2], develop.measure([self.film] * 2, got, auto=auto)["frames"])
+                        self.assertEqual(len(got["frames"]), 6)
+
+    def test_a_frame_is_as_light_as_its_film_alone(self):
+        strip = develop.measure([self.film] * 2, auto=True)
+        for name, light in self.lights.items():
+            for line in (250, 160, 90):
+                with self.subTest(light=name, line=line):
+                    alone, got = (develop.measure([p], strip, auto=True)["frames"][0] for p in (self.film[:, :line], self.ends_at(line, light)))
+                    self.assertAlmostEqual(got["shift"], alone["shift"], delta=0.02)
+                    self.assertAlmostEqual(got["pivot"], alone["pivot"], delta=0.03)
+
+    def test_one_window_with_little_film_is_all_there_is(self):
+        for name, light in self.lights.items():
+            with self.subTest(light=name):
+                got = develop.measure([self.ends_at(90, light), light], auto=True)
+                np.testing.assert_allclose(got["high"], develop.measure([self.film[:, :90]], auto=True)["high"], rtol=0.01)
+                self.assertEqual(develop.measure([light, light], auto=True)["high"], np.percentile(negative.inner(light).reshape(-1, 3), negative.HIGH, axis=0).tolist())
+
+    def test_light_of_the_longest_exposures(self):
+        """At exposure 8 clipped light reads 20480, 20992, 21888 on a 135i, less than the film's base in red."""
+        rows = np.random.default_rng(8).normal(1.0, 0.004, (len(self.film), 1, 1))
+        light = np.broadcast_to(np.rint(np.array([20480.0, 20992.0, 21888.0]) * rows), self.film.shape).astype(np.float32)
+        film = self.film * np.array([1.0, 0.45, 0.3], dtype=np.float32)  # the orange of a colour negative
+        half = film.copy()
+        half[:, 160:] = light[:, 160:]
+        whole = develop.measure([film] * 2, auto=True)
+        for got in (develop.measure([film, film, half, light], auto=True), develop.measure([film[:, :160], half], auto=True)):
+            np.testing.assert_allclose(got["high"], whole["high"], rtol=0.01)
+
+    def test_a_turned_frame(self):
+        """The frames of a holder pushed by hand are turned: the lines run the other way."""
+        turned = np.rot90(self.ends_at(160, self.lights["clipped in a longer pass"]))
+        self.assertAlmostEqual(negative.without_light(turned)[1], negative.without_light(np.rot90(turned, -1))[1], delta=0.01)
+        self.assertAlmostEqual(negative.without_light(turned)[1], 0.5, delta=0.05)
+
+    def test_film_is_no_light(self):
+        """The clear base of a black and white film reads as much as clipped light: it has grain, and is kept as it is."""
+        clear = np.random.default_rng(7).normal(47000.0, 60.0, self.film.shape).astype(np.float32)
+        for p in (self.film, clear):
+            self.assertIs(negative.without_light(p)[0], p)
+        self.assertFalse(negative.open_light(np.rint(clear / 20) * 20).any())  # the same sample twice by chance is not enough
+
+
+@unittest.skipIf(np is None, "numpy is not installed")
 class NumbersWhateverTheSize(unittest.TestCase):
     """A frame gives the same numbers however many pixels its picture has: a 300 dpi preview binned to 100 dpi once
     kept 64 samples a frame inside a margin of 40 pixels, and its strip numbers were the ends of those."""
@@ -387,6 +459,7 @@ class Slide(unittest.TestCase):
         n = develop.measure([p], positive=True)
         v = develop.render(develop.density(p, n), n, 1, chain.slide(chain.clean(None)))
         self.assertLess(v[150, 50].mean(), v[150, 200].mean())
+        p += np.random.default_rng(4).normal(0.0, 50.0, p.shape)  # film has grain: a clear place without any is the light itself (negative.open_light)
         negative_numbers = develop.measure([p])
         w = develop.render(develop.density(p, negative_numbers), negative_numbers, 1, chain.clean(None))
         self.assertGreater(w[150, 50].mean(), w[150, 200].mean())  # the same samples as a negative: the other way

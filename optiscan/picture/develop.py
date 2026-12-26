@@ -161,15 +161,15 @@ def measure_auto(pictures, strip: dict | None = None) -> dict:
 
     if strip and strip.get("auto"):
         out = {k: strip[k] for k in ("auto", "low", "high", "balance", "exposure")}
-        ds = [auto_density(p, out) for p in pics]
     else:
-        low, high = negative.levels(negative.with_film(pics))
+        film = negative.with_film(pics)
+        low, high = negative.levels(film)
         low = np.minimum(low, np.asarray(high) / 2.0)  # a strip with nothing on it: a span all the same
         out = {"auto": True, "low": np.asarray(low).tolist(), "high": np.asarray(high).tolist(), "balance": film_balance(low, high).tolist()}
-        ds = [auto_density(p, out) for p in pics]
-        out["exposure"] = exposure_of([auto_density(p, out) for p in negative.with_film(pics)])  # not of the windows without film
+        out["exposure"] = exposure_of([auto_density(p, out) for p in film])
     out["frames"] = []
-    for d in ds:
+    for p in pics:
+        d = auto_density(negative.without_light(p)[0], out)  # a frame's own numbers: of its film, not of the light past its end
         shift = float(np.log10(exposure_of([d]) / out["exposure"]) / chain.RANGE)
         x = negative.linear(as_picture(moved(d, shift)), _LOW, _HIGH, chain.RANGE, _ONE, out["exposure"], 0.0)
         black, white = negative.ends(x)
@@ -203,13 +203,14 @@ def measure(pictures, strip: dict | None = None, positive: bool = False, stock: 
         low, high, balance = (np.asarray(strip[k]) for k in ("low", "high", "balance"))
         exposure = float(strip["exposure"])
     else:
-        low, high = negative.levels(negative.with_film(pics))
-        balance, exposure = negative.look(negative.with_film(pics), low, high, chain.RANGE, 0.18, True, None, True)
+        film = negative.with_film(pics)
+        low, high = negative.levels(film)
+        balance, exposure = negative.look(film, low, high, chain.RANGE, 0.18, True, None, True)
         if stock:
             balance = negative.stock_balance(low, high, stock)
     per_frame = []
     for p in pics:
-        x = negative.linear(p, low, high, chain.RANGE, balance, exposure, chain.PURITY)
+        x = negative.linear(negative.without_light(p)[0], low, high, chain.RANGE, balance, exposure, chain.PURITY)
         black, white = negative.ends(x)
         pivot = negative.middle(negative.finish(x, black, white, chain.SATURATION, 1.0))
         per_frame.append({"black": black, "white": white, "pivot": pivot})

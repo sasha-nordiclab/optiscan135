@@ -41,7 +41,7 @@ TURNS_FILE = "turns.json"  # in the scan's folder: who turned each frame last, "
 SKY, SKY_SHARE, SKY_MORE = 0.85, 0.5, 0.4  # the upright guess: sky is above this share of the brightest; a side is the top when this share of it is sky, and this much more than of the side across
 TABLE_FINER = 4    # the picture of the pass on the cutting table: this many times finer than the strip
 FINE_SIDE = 2048   # pixels a side of a full-size part of the density sent to the page
-CACHE_VERSION = 9  # of the cached previews, strip and meta: 3 = streaks of the sensor taken out, the numbers of the strip kept in the meta; 4 = the width of the lines in the meta; 5 = a scan of some frames takes the numbers of its whole film; 6 = the numbers measured alike at any resolution (negative.inner, strip_numbers), without the lines of no pass, every scan of a preview takes its numbers; 8 = the shadows of a frame made darker kept (develop.moved); 9 = windows without film are not the film's base (negative.with_film)
+CACHE_VERSION = 10  # of the cached previews, strip and meta: 3 = streaks of the sensor taken out, the numbers of the strip kept in the meta; 4 = the width of the lines in the meta; 5 = a scan of some frames takes the numbers of its whole film; 6 = the numbers measured alike at any resolution (negative.inner, strip_numbers), without the lines of no pass, every scan of a preview takes its numbers; 8 = the shadows of a frame made darker kept (develop.moved); 9 = windows without film are not the film's base (negative.with_film); 10 = nor is the light past the end of the film in its last window
 UNREADABLE = (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, EOFError)  # what reading a file of the cache raises when it is empty, cut short or something else
 HOLDER = 0.15      # the grey of the holder in the strip, encoded
 MAX_FRAMES = 40
@@ -248,7 +248,7 @@ def film_head(pictures, strip: dict | None, positive: bool, each=map) -> dict | 
         return develop.measure([], strip, True, auto=True) if strip else None
     if strip and strip.get("auto"):
         return develop.measure([], strip, False, auto=True)
-    pics = negative.with_film(list(each(negative.film_only, pictures)))  # as measure_auto: not of the windows without film
+    pics = negative.with_film(list(each(negative.film_only, pictures)))  # as measure_auto: not of the light where no film is
     return head_of(*negative.levels(pics), pics, each)
 
 
@@ -965,7 +965,7 @@ class Scan(Exports):
         if self.positive:
             head = {**base, "exposure": 1.0}
         else:
-            head = head_of(np.asarray(base["low"]), np.asarray(base["high"]), [negative.film_only(p) for p in pictures.values()])
+            head = head_of(np.asarray(base["low"]), np.asarray(base["high"]), negative.with_film([negative.film_only(p) for p in pictures.values()]))
             before = base.get("exposure")
             if before and 1 / EXPOSURE_APART <= head["exposure"] / before <= EXPOSURE_APART:
                 head["exposure"] = before

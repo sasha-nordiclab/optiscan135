@@ -139,16 +139,69 @@ def binned(picture: np.ndarray, n: int) -> np.ndarray:
     return picture[:h, :w].reshape(h // n, n, w // n, n, 3).mean(axis=(1, 3))
 
 
-BARE = 0.97 * 65535  # the green of a window with no film in it: the light itself, at the top of the scale
+BARE = 0.97 * 65535   # the green of a place with no film in it: the light itself, at the top of the scale
+GREY = 0.8            # light reads alike in the three colours, the least this share of the most (0.91 to 0.94 on a 135i); a colour negative's base 0.25
+LIT = 0.1 * 65535     # what stands still under this is the holder or a line of no pass; light clipped at exposure 8 reads 20000 on a 135i, 8000 on an 8200i
+EDGE = 24             # pixels in a picture SIDE pixels high, 0.5 mm: so far beside the light nothing is measured, and so long it stands still
+LEAST = 0.02          # share of a window: less film than this at its end says nothing
+
+
+def _near(mask: np.ndarray, k: int, axes=(0, 1)) -> np.ndarray:
+    """`mask` grown by `k` pixels to both sides along `axes`."""
+    for axis in axes:
+        n, at = mask.shape[axis], np.arange(mask.shape[axis])
+        sums = np.concatenate([np.zeros_like(mask.take([0], axis), dtype=np.int32), np.cumsum(mask, axis=axis, dtype=np.int32)], axis=axis)
+        mask = sums.take(np.minimum(at + k + 1, n), axis) > sums.take(np.maximum(at - k, 0), axis)
+    return mask
+
+
+def _edge(p: np.ndarray) -> int:
+    """EDGE in the pixels of the picture `p`."""
+    return max(1, round(EDGE * min(p.shape[:2]) / SIDE))
+
+
+def open_light(p: np.ndarray) -> np.ndarray:
+    """Which pixels of a negative show no film but the light itself, True or False for each. Light at the top of the
+    scale is told by its green (BARE). In a pass longer than the preview's it is clipped by the converter and reads
+    less once the exposure is taken out (43300, 46300, 47500 at 3.6 on an owner's 135i, 2026-12-25), no more than the
+    base of a black and white film: there it is told by standing still. A clipped sample is grey and the same line after
+    line in the three colours, over EDGE and more, and film has grain and noise: in 17 passes of the author's and 4 of
+    owners' a sample of film was hardly ever the same twice running (one in a hundred thousand at the most). Asked along
+    both sides of the picture: the frames of a holder pushed by hand are turned."""
+    light, least = p[..., frames.GREEN] >= BARE, p.min(axis=-1)
+    grey, half = (least >= LIT) & (least >= GREY * p.max(axis=-1)), max(1, _edge(p) // 2)
+    if not grey.any():
+        return light
+    for axis, first, last in ((1, np.s_[:, :-1], np.s_[:, 1:]), (0, np.s_[:-1], np.s_[1:])):
+        still = (p[last] == p[first]).all(axis=-1) & grey[last]
+        if still.any():
+            still = _near(~_near(~still, half, (axis,)), half, (axis,))  # the runs of 2 * half + 1 and more
+            light[first] |= still
+            light[last] |= still
+    return light
+
+
+def without_light(p: np.ndarray) -> tuple[np.ndarray, float]:
+    """(what of the window `p` is measured, the share of it that is film). A window with no open light in it as it is.
+    One the film ends in: the samples `inner` takes of its film, EDGE away from the light, as a picture one pixel high
+    (inner gives that back whole). One with nothing but light, or less film than LEAST, as it is, with share 0."""
+    light = open_light(p)
+    if not light.any():
+        return p, 1.0
+    film = ~inner(_near(light, _edge(p))[..., None])[..., 0]
+    share = float(film.mean()) if film.size else 0.0
+    return (inner(p)[film][None], share) if share >= LEAST else (p, 0.0)
 
 
 def with_film(pictures) -> list:
-    """`pictures` without the windows that hold no film (a strip shorter than the holder: their median green is the bare
-    light). Taken for film they were its base, the top of the scale in every colour: the orange of the film stayed in
-    the pictures, which came out blue (a strip of two frames in the holder of six, 2026-12-26). All of them when none
-    holds film."""
+    """What the numbers of a film are measured on: `pictures` without the light beside a strip shorter than the holder,
+    whole windows of it or the rest of the window the film ends in (without_light). Taken for film the light was its
+    base, the top of the scale in every colour: the orange of the film stayed in the pictures, which came out blue (a
+    strip of two frames in the holder of six, 2026-12-26). A window with more light than film is asked only when there
+    is no better one, and all the pictures are taken as they are when none holds film."""
     pictures = list(pictures)
-    return [p for p in pictures if np.median(inner(p)[..., 1]) < BARE] or pictures
+    seen = [without_light(p) for p in pictures]
+    return [p for p, share in seen if share > 0.5] or [p for p, share in seen if share > 0] or pictures
 
 
 def levels(pictures) -> tuple[np.ndarray, np.ndarray]:

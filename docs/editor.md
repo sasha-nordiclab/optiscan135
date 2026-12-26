@@ -108,6 +108,10 @@ open holder), not on a scanner. The strip holder with film in it is cut as befor
   picture of no known length, and a break. Merge in Cut joins it again.
 - Clear film longer than a gap is no frame; a piece under 16 mm at the end of the film is left out and noted.
 - A window of the strip holder that is open light has no film: it keeps its number, is not ticked and not counted.
+- The base of the film, its densest place and its exposure are not measured on that light, nor on the light past the end of
+  the film in its last window; a frame's own black, white and middle are those of its film (`negative.without_light`,
+  2026-12-26; negatives only). Light at the top of the scale is told by its level. Clipped in a pass longer than the
+  preview's it reads less (43300, 46300, 47500 at 3.6 on a 135i) and is told by being the same line after line.
 - A scan opened before keeps its frames when it has settings; without any, and with Find again, they are found anew.
 
 ## Scan: a frame joined while the next one is scanned (off)
