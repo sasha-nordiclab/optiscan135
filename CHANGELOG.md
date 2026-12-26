@@ -3,7 +3,7 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
-## Not released yet
+## 0.3.5 (2026-12-26)
 
 - **OpticFilm 8300i, as an experiment**: the application scans with it as with an 8200i, a frame at a time, at 1200, 3600 and 7200 dpi,
   with infrared. Every step but 7200 has run on an owner's 8300i SE in the Scanner Tester; the application itself has not met one

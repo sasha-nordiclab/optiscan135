@@ -133,8 +133,8 @@ scanner reads the next one (`app/ahead.py`), and what is left at the end of a sc
 ## Scan: a scanner fed by hand (OpticFilm 8200i, 8300i)
 
 Written 2026-12-20 to 22, on the simulated scanner and owners' recorded passes; run by an owner on an 8200i Ai on
-2026-12-22 (`trial-3`). From 0.2.0 on the usual build scans with an 8200i, as an experiment. With an 8300i too, from the version
-after 0.3.4 on: its steps ran on an owner's scanner on 2026-12-26, one at a time in Scanner Tester; the editor has not met one
+2026-12-22 (`trial-3`). From 0.2.0 on the usual build scans with an 8200i, as an experiment. With an 8300i too, from
+0.3.5 on: its steps ran on an owner's scanner on 2026-12-26, one at a time in Scanner Tester; the editor has not met one
 yet. The steps: [plan.md](plan.md), 5.3.
 
 - **Connect** (`Driver8200i.prepare`): a scanner just switched on is started; an 8200i that another program or an earlier run

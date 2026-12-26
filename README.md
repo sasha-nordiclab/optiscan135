@@ -147,7 +147,7 @@ your own risk.** The project is not affiliated with Plustek.
 - Experimental, from 0.2.0 on: the **OpticFilm 135i** (`07b3:1436`) and the **OpticFilm 8200i**, SE and Ai
   (`07b3:1825`). The author has neither: the commands were written from owners' recordings and have run on two
   135i and two 8200i. Stay beside the scanner, and tell us how it went.
-- Experimental, from the next version on: the **OpticFilm 8300i** (`07b3:181f`). Scans at 1200 and 3600 dpi and in
+- Experimental, from 0.3.5 on: the **OpticFilm 8300i** (`07b3:181f`). Scans at 1200 and 3600 dpi and in
   infrared have run on one owner's 8300i SE through the Scanner Tester (release `tester-latest`, sources in
   [tools/tester](tools/tester)); the application itself has not met one yet, and 7200 dpi has not been tried.
 - macOS is where it is made and used. Linux and Windows builds are made automatically and start. On
