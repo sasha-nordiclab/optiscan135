@@ -3,7 +3,9 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
-## Not released yet
+## 0.3.4 (2026-12-26)
+
+What concerns the movements of a scanner has run on models of the scanners only, not on a scanner yet.
 
 - **Frames of any length are found better in an open holder**, their number too, without naming a format: by the breaks between the
   pictures and the lengths they leave. A clear band across a lone panorama no longer cuts it in two, two frames with a very narrow
