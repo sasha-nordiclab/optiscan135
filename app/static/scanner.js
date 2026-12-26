@@ -29,7 +29,7 @@ const tell = (name, detail) => window.dispatchEvent(new CustomEvent(name, { deta
 function dropPreview(s, before) {
   if (before && before.holder !== false && s.holder === false && !s.busy) {
     loadPlan();
-    if (!starter) resetLive();
+    if (!starter) clearLive();
   }
 }
 async function newStrip() {
@@ -834,13 +834,17 @@ function hideLive() {
   $("strip-box").classList.remove("living");
 }
 function resetLive() {
+  clearLive();
+  window.dispatchEvent(new CustomEvent("optiscan:pass-start"));  // a pass was asked for: what the snapshot still holds is the one before
+}
+function clearLive() {
   live.rows = [];
   live.shown = 0;
   live.height = 0;
   live.revision = 0;
   Object.assign(flow, { rate: 0, at: 0, acc: 0, batch: 0 });
   newJob();
-  window.dispatchEvent(new CustomEvent("optiscan:pass-start"));  // a pass was asked for: what the snapshot still holds is the one before
+  window.dispatchEvent(new CustomEvent("optiscan:live-reset"));  // for scanview.js: also after an Eject, when no pass was asked for
 }
 window.addEventListener("optiscan:reset-live", resetLive);
 

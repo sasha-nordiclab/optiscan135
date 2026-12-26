@@ -290,6 +290,7 @@ body:has(#tabs) #app.bare { height: 100vh; }
 .memory input { width: 180px; }
 .memory output { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
 /* the server is opening another scan: the frames still on the screen are of the one before, and take no corrections */
+#app.switching :is(#turn-left, #turn-right) { pointer-events: none; opacity: 0.55; }  /* the Cut tab: main.js takes no turn now */
 #app.switching.tab-edit :is(#controls, #editor, #filmstrip) { pointer-events: none; opacity: 0.55; transition: opacity 0.2s 0.15s; }
 #set-look { min-width: 122px; }  /* room for High Contrast */
 .row button { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -445,7 +446,7 @@ button.primary:hover:not(:disabled), #ex-go:hover:not(:disabled) { background: v
 #report-ask-text { margin: 8px 0; padding: 8px 8px 8px 24px; max-height: 40vh; overflow-y: auto; font-size: 12px; overflow-wrap: anywhere; background: var(--panel2); border: 1px solid var(--line); border-radius: 5px; user-select: text; -webkit-user-select: text; }
 #report-ask-text li + li { margin-top: 4px; }
 #project-ask .err { color: #e8a0a0; }
-#project-ask #project-delete, #closing-ask #closing-go { flex: none; }
+#project-ask #project-delete, #closing-ask :is(#closing-go, #closing-now) { flex: none; }
 #project-ask #project-keep, #closing-ask #closing-keep { flex: 1; }
 #closing-ask .row[hidden] { display: none; }
 #ex-delete[hidden] { display: none; }

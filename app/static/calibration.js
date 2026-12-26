@@ -70,5 +70,7 @@ window.addEventListener("optiscan:snapshot", (e) => {
   if (before?.busy === "calibrate" && !snap.busy) load();  // a new calibration was stored
   else show();
 });
-fetch("/api/scan").then((x) => x.json()).then((info) => { scanName = info.name || null; scanHand = !!info.by_hand; target = info.elsewhere ? { path: info.path } : { name: info.name }; show(); }).catch(() => {});
+const readScan = () => fetch("/api/scan").then((x) => x.json()).then((info) => { scanName = info.name || null; scanHand = !!info.by_hand; target = info.elsewhere ? { path: info.path } : { name: info.name }; show(); }).catch(() => {});
+readScan();
 load();
+window.addEventListener("optiscan:opened", () => { readScan().then(load); });  // another scan was opened in this page (scanner.js)

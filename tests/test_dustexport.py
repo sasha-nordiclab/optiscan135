@@ -724,7 +724,7 @@ class Page(unittest.TestCase):
         self.assertIn('if (now !== "dust") return;', tabs[wait:load])  # not for a page left meanwhile
         main = self.read("main.js")
         save = main[main.index("window.optiscanSave = "):]
-        self.assertLess(save.index("await saving;"), save.index("if (dirty.size && !between) await save();"))  # the save on its way, then what is left
+        self.assertLess(save.index("await saving;"), save.index("if (dirty.size && (last || !between)) await save();"))  # the save on its way, then what is left
         self.assertIn("saving = Promise.allSettled([saving, sent]);", main)
 
     def test_the_dust_page_says_what_it_shows_and_when_marks_do_not_fit(self):

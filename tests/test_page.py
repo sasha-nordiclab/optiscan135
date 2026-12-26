@@ -637,6 +637,41 @@ class EditAndExportControlsTests(unittest.TestCase):
             self.assertRegex(SCRIPTS["icons.js"], rf"\b{name}: `<")
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_closing_waits_for_an_export(self):
+        js = SCRIPTS["export.js"]
+        body = js[js.index("const leave = $("):js.index("window.optiscanLeaving = ")]
+        code = """
+const nodes = {}, log = [];
+const node = () => ({ open: false, addEventListener() {}, showModal() { this.open = true; }, close() { this.open = false; }, focus() {} });
+const $ = (id) => nodes[id] ??= node();
+const quit = () => log.push("quit"), askProject = (c) => log.push(`project ${c}`);
+globalThis.window = { pywebview: { api: { finish: () => log.push("finish") } } };
+let work = { export: true, dust: false }, busy = null;
+globalThis.fetch = async (url) => ({ json: async () => (url === "/api/work" ? work : { busy }) });
+const later = () => new Promise((r) => setTimeout(r, 5));
+""" + body + """
+const said = [], see = async () => { tellClosing(await scannerNow()); said.push([$("closing-ask-text").textContent, $("closing-go").hidden, $("closing-now").hidden]); };
+await askClosing(); await see();
+$("closing-go").onclick(); await later(); await see();
+work = {}; tellClosing(await scannerNow()); tellClosing(await scannerNow());
+const waited = [...log], shut = !leave.open; log.length = 0;
+await askClosing(); const plain = [...log]; log.length = 0;
+work = { dust: true }; await askClosing(); await see(); $("closing-now").onclick(); const last = [...log];
+log.length = 0; leave.open = false; work = { export: true }; await askClosing(); $("closing-go").onclick(); await later();
+$("closing-keep").onclick(); work = {}; await new Promise((r) => setTimeout(r, 1100)); const kept = [...log];  // no close event yet
+clearInterval(watch);
+console.log(JSON.stringify({ said, waited, shut, plain, last, kept }));
+"""
+        done = subprocess.run(["node", "--input-type=module", "-"], input=code, capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.stderr, "")
+        got = json.loads(done.stdout)
+        self.assertEqual(got["said"], [["Frames are being exported. Closing now leaves the frames not written yet out.", False, False],
+                                       ["Frames are being exported. OptiScan closes when this is done.", True, False],
+                                       ["Dust is being repaired. Closing now leaves the rest of the dust as it is.", False, False]])
+        self.assertEqual((got["waited"], got["shut"], got["plain"], got["last"]), (["project true"], True, ["project true"], ["quit"]))
+        self.assertEqual(got["kept"], [])  # Keep open is meant: the end of the export closes nothing
+
     def test_closing_promises_no_way_out_of_a_holder_moved_by_hand(self):
         """The question at closing (issue 25): only a scanner that moves the holder brings it out."""
         js = SCRIPTS["export.js"]
@@ -645,11 +680,14 @@ class EditAndExportControlsTests(unittest.TestCase):
 const nodes = {}, $ = (id) => nodes[id] ??= {};
 """ + body + """
 const said = (s) => { tellClosing(s); return nodes["closing-ask-text"].textContent; };
-console.log(JSON.stringify([true, false].map((by_hand) => ["scan", "prepare", "frames"].map((busy) => said({ by_hand, busy })))));
+console.log(JSON.stringify([true, false].map((by_hand) => ["scan", "prepare", "frames"].map((busy) => said({ by_hand, busy })))
+  .concat([[said({ busy: "scan", work: { export: true } }), said({ busy: "scan", work: { dust: true } })]])));
 """
         done = subprocess.run(["node", "--input-type=module", "-"], input=code, capture_output=True, text=True, timeout=60)
         self.assertEqual(done.stderr, "")
-        hand, driven = json.loads(done.stdout)
+        hand, driven, (export, dust) = json.loads(done.stdout)
+        self.assertTrue(export.endswith("The export is finished too."), export)
+        self.assertTrue(dust.endswith("The dust not repaired yet stays as it is."), dust)
         self.assertEqual(hand, ["The scanner is working. Closing stops it: the frames read to the end are kept.",
                                 "The scanner is working. Closing stops it.",
                                 "The scanner is working. OptiScan closes when this is done."])
@@ -738,6 +776,118 @@ console.log(JSON.stringify(out));
         body = scan[scan.index("async function openOnServer("):]
         self.assertLess(body.index("optiscanSave"), body.index("optiscan:opening"))
         self.assertLess(body.index("optiscan:opening"), body.index('post("/api/open"'))
+
+    def cut_run(self, steps: str) -> dict:
+        """cut.js's own code from commit() to setBoxes(), run in node over a server and a page made of a few lines: six frames,
+        `log` what is asked of either in its order."""
+        js = SCRIPTS["cut.js"]
+        part = js[js.index("let pending = false, sending = false"):js.index("function setBoxes(")]
+        run = """
+const log = [], notes = {}, answers = [];
+const $ = (id) => (notes[id] ??= { textContent: "" });
+let ready = true, page = 6, server = 6, selected = -1, cut = {}, layer = {};
+let boxes = Array.from({ length: 6 }, (_, i) => ({ x0: i * 100, x1: i * 100 + 90, y0: 0, y1: 9, from: i + 1 }));
+const problems = () => new Set(boxes.some((b) => b.bad) ? [0] : []);
+const numbers = () => boxes.map((b, i) => i + 1), draw = () => {}, setPref = () => {}, setBoxes = () => {};
+class CustomEvent { constructor(type, o) { this.type = type; this.detail = o?.detail; } }
+globalThis.Event = class { constructor(type) { this.type = type; } };
+globalThis.document = { querySelectorAll: () => ({ length: page }), querySelector: () => null };
+const heard = {};
+globalThis.window = { addEventListener: (name, f) => { heard[name] = f; }, dispatchEvent: (e) => { log.push(e.type); if (e.type === "optiscan:opened") page = server; heard[e.type]?.(e); },
+  optiscanSave: async (last) => { await new Promise((r) => setTimeout(r, 5)); log.push(`save ${last}`); } };
+globalThis.fetch = async (url, o) => {
+  if (url === "/api/scan") return { json: async () => ({ ready, frames: [] }) };
+  const status = answers.shift() || 200, body = JSON.parse(o.body);
+  log.push(`${status} ${body.origin}`);
+  if (status === 200) server = body.origin.length;
+  return { status, ok: status === 200, json: async () => (status === 200 ? {} : { error: "refused" }) };
+};
+const rest = async () => { do await new Promise((r) => setTimeout(r, 20)); while (sending || pending); };
+""" + part + steps + """
+console.log(JSON.stringify({ log, note: $("cut-note").textContent }));
+"""
+        out = subprocess.run(["node", "--input-type=module", "-e", run], capture_output=True, text=True, timeout=30)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return json.loads(out.stdout)
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_no_correction_is_taken_while_the_frames_get_other_numbers(self):
+        """A turn made while a frame was being taken out was written over the corrections of the next one: the server had
+        moved them, the page still counted the old way."""
+        apart, saved, there = "optiscan:opening", "save true", "optiscan:opened"
+        self.assertEqual(self.cut_run("boxes.splice(0, 1); commit(); await rest();")["log"], [apart, saved, "200 2,3,4,5,6", there])
+        # only moved: the numbers hold, and corrections go on being taken
+        self.assertEqual(self.cut_run("boxes[0].x1 -= 5; commit(); await rest();")["log"], ["200 1,2,3,4,5,6", "optiscan:cut"])
+        # as many as before, others: one taken out, one added
+        got = self.cut_run("boxes.splice(0, 1); boxes.push({ x0: 900, x1: 990, y0: 0, y1: 9, from: null }); commit(); await rest();")
+        self.assertEqual(got["log"], [apart, saved, "200 2,3,4,5,6,", there])
+        # a second change before the first is made: told once, and read again once, at the end
+        got = self.cut_run("boxes.splice(0, 1); commit(); await new Promise((r) => setTimeout(r, 2)); boxes.splice(0, 1); commit(); await rest();")
+        self.assertEqual((got["log"][:2], got["log"][-1], got["log"].count(apart), got["log"].count(there)), ([apart, saved], there, 1, 1))
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_frames_read_anew_between_two_changes_of_the_numbers_are_told_of_the_second(self):
+        """Going to Edit and back while the first cut was made let main.js take corrections during the second one."""
+        got = self.cut_run("""
+ready = false; boxes.splice(0, 1); commit(); await new Promise((r) => setTimeout(r, 30));  // accepted, being made
+log.push(`stale ${window.optiscanStale}`); window.dispatchEvent(new Event("optiscan:opened"));
+boxes.splice(0, 1); commit(); await new Promise((r) => setTimeout(r, 30)); ready = true; await rest();""")["log"]
+        apart, saved, there = "optiscan:opening", "save true", "optiscan:opened"
+        self.assertEqual(got, [apart, saved, "200 2,3,4,5,6", "stale undefined", there, apart, saved, "200 2,3,4,5", there])
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_the_page_takes_corrections_again_after_a_cut_that_was_refused(self):
+        got = self.cut_run("answers.push(409); boxes.splice(0, 1); commit(); await rest();")
+        self.assertEqual(got["log"], ["optiscan:opening", "save true", "409 2,3,4,5,6", "optiscan:opened"])
+        self.assertEqual(got["note"], "refused")
+        # the first change made, the next one of overlapping boxes: not sent, and the page still reads the frames again
+        got = self.cut_run("boxes.splice(0, 1); commit(); await new Promise((r) => setTimeout(r, 2)); boxes[0].bad = true; commit(); await rest();")
+        self.assertEqual(got["log"][-1], "optiscan:opened")
+
+    def test_an_opening_overtaken_by_the_next_change_does_not_end_the_waiting(self):
+        self.assertIn('window.addEventListener("optiscan:opening", () => { opening++;', SCRIPTS["main.js"])
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_delete_belongs_to_the_dialog_that_is_open(self):
+        js = SCRIPTS["cut.js"]
+        part = js[js.index("function key(e)"):js.index("// The boxes are kept as they are changed")]
+        run = """
+let open = true; const gone = [], layer = {}, selected = 2, remove = (i) => gone.push(i);
+globalThis.document = { activeElement: { tagName: "BUTTON" }, querySelector: (s) => (s === "dialog[open]" && open ? {} : null) };
+""" + part + """
+const press = (k) => key({ key: k, preventDefault() {} });
+press("Delete"); press("Backspace"); const during = gone.length; open = false; press("Delete");
+console.log(JSON.stringify([during, gone]));
+"""
+        out = subprocess.run(["node", "--input-type=module", "-e", run], capture_output=True, text=True, timeout=30)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(json.loads(out.stdout), [0, [2]])
+
+    def test_a_change_names_the_scan_it_was_made_on(self):
+        dust = (STATIC / "dust.html").read_text()
+        self.assertEqual(re.findall(r"fetch\(API[^)]*method: '(?:PUT|POST)'", dust), ["fetch(API + 'stop', { method: 'POST'"])
+        self.assertIn("`${url}?scan=${encodeURIComponent(scanName)}`", SCRIPTS["cut.js"])
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_an_eject_clears_the_live_picture_and_asks_for_no_pass(self):
+        js = SCRIPTS["scanner.js"]
+        code = """
+const told = [], live = {}, flow = {}, newJob = () => {}, loadPlan = () => {}; let starter = null;
+globalThis.CustomEvent = class { constructor(type) { this.type = type; } };
+globalThis.window = { dispatchEvent: (e) => told.push(e.type) };
+""" + js[js.index("function dropPreview("):js.index("async function newStrip(")] + js[js.index("function resetLive("):js.index('window.addEventListener("optiscan:reset-live"')] + """
+dropPreview({ holder: false, busy: null }, { holder: true });
+const ejected = told.splice(0); resetLive();
+console.log(JSON.stringify([ejected, told]));
+"""
+        out = subprocess.run(["node", "--input-type=module", "-e", code], capture_output=True, text=True, timeout=30)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(json.loads(out.stdout), [["optiscan:live-reset"], ["optiscan:live-reset", "optiscan:pass-start"]])
+        self.assertIn('addEventListener("optiscan:live-reset"', SCRIPTS["scanview.js"])
+        self.assertNotIn("live-reset", SCRIPTS["quality.js"])
+
+    def test_the_calibration_is_of_the_scan_that_is_open(self):
+        self.assertIn('window.addEventListener("optiscan:opened", () => { readScan().then(load); });', SCRIPTS["calibration.js"])
 
     def test_the_dust_window_stays_loaded(self):
         tabs = SCRIPTS["tabs.js"]

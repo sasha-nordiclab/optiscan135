@@ -449,38 +449,66 @@ $("ex-delete").onclick = () => askProject(false);
 // ---------- closing the app while the scanner works ----------
 // The window stays open till the scanner is at rest: Api.finish (packaging/optiscan_app.py) stops the job, waits for the
 // frames to be put together and brings the holder out, and what it does is shown here meanwhile.
+// The same with an export or a dust repair at work (/api/work): the app ends with its window, and what is not made yet
+// would be missing. "Close when done" waits for it here, then closes as ever.
 const leave = $("closing-ask");
 const STOPS = ["load", "prepare", "scan", "calibrate"];  // the jobs a Stop ends (Station.cancel); the others run to their end
 let finishing = false, watch = 0;
+let whenDone = false, asked = "";  // closes when the work is done; what the question is about: "scanner" or "work"
+const WORK = { export: "Frames are being exported.", dust: "Dust is being repaired." };
+const working = (s) => (s.work?.export ? WORK.export : s.work?.dust ? WORK.dust : "");
+function tellWork(s) {
+  const on = working(s);
+  if (!on && whenDone) { whenDone = false; leave.close(); askProject(true); return; }
+  $("closing-ask-text").textContent = !on ? "It is done." : whenDone ? `${on} OptiScan closes when this is done.`
+    : `${on} Closing now leaves ${s.work.export ? "the frames not written yet out" : "the rest of the dust as it is"}.`;
+  $("closing-go").textContent = on ? "Close when done" : "Close";
+  $("closing-go").hidden = whenDone;
+  $("closing-now").hidden = !on;
+}
 function tellClosing(s) {
+  if (asked === "work" && !finishing) { tellWork(s); return; }
   const now = s.activity?.text ? `: ${s.activity.text}` : "";
   const out = !s.by_hand;  // the holder of an 8200i or an 8300i is moved by hand
   const stops = STOPS.includes(s.busy) && s.activity?.stage !== "joining";
-  $("closing-ask-text").textContent = finishing ? `Closing${now}. The window closes by itself.`
+  $("closing-ask-text").textContent = finishing ? `Closing${now || (s.work?.export ? ": the export is being finished" : "")}. The window closes by itself.`
     : !s.busy ? "The scanner has finished."
     : stops ? `The scanner is working${now}. Closing stops it${s.busy === "scan" ? ": the frames read to the end are kept" : ""}${out ? ", and the holder comes out" : ""}.`
     : `The scanner is working${now}. OptiScan closes when this is done${out ? " and the holder is out" : ""}.`;
+  if (!finishing && s.work?.export) $("closing-ask-text").textContent += " The export is finished too.";
+  if (!finishing && !s.work?.export && s.work?.dust) $("closing-ask-text").textContent += " The dust not repaired yet stays as it is.";
   $("closing-go").textContent = !s.busy ? "Close" : stops ? "Stop and close" : "Close when done";
 }
-const scannerNow = async () => (await fetch("/api/scanner")).json();
+const scannerNow = async () => {
+  const [s, work] = await Promise.all([fetch("/api/scanner").then((r) => r.json()), fetch("/api/work").then((r) => r.json()).catch(() => ({}))]);
+  return { ...s, work };
+};
+// An answer that comes after Keep open (or Esc) is of a question no longer asked: the close event may be half a second late.
+const tellNow = () => scannerNow().then((s) => { if (leave.open) tellClosing(s); }, () => {});
 async function askClosing() {
   if (leave.open) return;
   let s;
   try { s = await scannerNow(); } catch { quit(); return; }  // no server to ask: the app closes, and waits for the scanner as it does
-  if (!s.busy) { askProject(true); return; }
+  if (!s.busy && !working(s)) { askProject(true); return; }
+  asked = s.busy ? "scanner" : "work";
+  whenDone = false;
+  $("closing-go").hidden = false;
+  $("closing-now").hidden = true;
   tellClosing(s);
   leave.showModal();
   $("closing-keep").focus();
   clearInterval(watch);
-  watch = setInterval(() => scannerNow().then(tellClosing, () => {}), 500);
+  watch = setInterval(tellNow, 500);
 }
 leave.addEventListener("cancel", (e) => { if (finishing) e.preventDefault(); });
 leave.addEventListener("close", () => clearInterval(watch));
 $("closing-keep").onclick = () => leave.close();
+$("closing-now").onclick = () => quit();
 $("closing-go").onclick = () => {
+  if (asked === "work") { whenDone = true; tellNow(); return; }
   finishing = true;
   $("closing-ask-row").hidden = true;
-  scannerNow().then(tellClosing, () => {});
+  tellNow();
   window.pywebview?.api?.finish?.();
 };
 window.optiscanLeaving = () => {  // the app is closing with only a holder in the scanner: nothing to ask, only to say
@@ -489,7 +517,7 @@ window.optiscanLeaving = () => {  // the app is closing with only a holder in th
   $("closing-ask-text").textContent = "The holder is coming out. The window closes by itself.";
   if (!leave.open) leave.showModal();
   clearInterval(watch);
-  watch = setInterval(() => scannerNow().then(tellClosing, () => {}), 500);
+  watch = setInterval(tellNow, 500);
 };
 window.optiscanClosing = () => { askClosing(); return true; };  // the app's window is closing with a scan open or the scanner at work
 $("ex-go").onclick = () => run(scan ? scan.frames.filter((f) => ticked.has(f.number)).map((f) => f.number) : []);

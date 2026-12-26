@@ -182,7 +182,7 @@ class Page(unittest.TestCase):
         page = (ROOT / "app" / "static" / "dust.html").read_text()
         body = re.search(r"async function repairAll\(\) \{(.*?)\n(?://|async)", page, re.S).group(1)
         self.assertLess(body.index("lock(true)"), body.index("await sending"))
-        self.assertLess(body.index("await sending"), body.index("fetch(API + 'repair', { method: 'POST' })"))
+        self.assertLess(body.index("await sending"), body.index("fetch(ours('repair'), { method: 'POST' })"))
         self.assertIn("$('repair').disabled = $('repair-all').disabled = $('redo-ir').disabled = v", page)
         refresh = page[page.index("async function refresh()"):page.index("const lab = ")]
         self.assertNotIn("'keys'", refresh)  # by them the page sees that a frame was developed anew

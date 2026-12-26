@@ -66,6 +66,8 @@ Written 2026-12-22, tried on the model of the scanner and in the simulation only
 - Closing the window while the scanner works asks first: Stop and close, or Keep open. The window then stays until the
   scanner is at rest: the pass is stopped, the frames read whole are put together (for as long as it takes), the holder
   comes out (`Station.release`). With nothing at work but a holder inside the window stays too, until the holder is out.
+  An export or a dust repair at work (`GET /api/work`) is asked about as well: Close when done, Close now, or Keep open; and a
+  scan it works on is not deleted (409). Stop and close waits for the export too.
 
 ## The step of the quick moves
 
@@ -86,7 +88,7 @@ Written 2026-12-25, tried on the models of the scanners only. "Passes of the fra
   degree). The editor moves a colour pass along the film only, so it cannot put such a frame right.
 - By the reckoning it takes 15 to 41 s more for six frames: 378 s for 363 at one exposure, 1421 for 1385 at three with infrared.
 - When it does not fit from where the holder stands (`framescan.forward_fits`; many scans of one strip without a new
-  Preview), the scan runs there and back and says so. 7200 is always forward; a preview and an 8200i are not touched.
+  Preview) or a pass would run past the end (`framescan.within_the_pass`), the scan runs there and back and says so. 7200 is always forward; a preview and an 8200i are not touched.
 - How the passes are laid: `docs/protocol.md`, "Where the pictures of a strip lie".
 
 ## Scan: how the frames of a preview are found

@@ -224,6 +224,28 @@ class Shell(unittest.TestCase):
         self.app.Api().finish()
         self.assertEqual(len(seen), 1)
 
+    def test_an_export_holds_the_close_back_also_with_no_scan_open(self):
+        """The program ends with its window: the frames not written yet were missing, without a word."""
+        with mock.patch.object(server.exports, "_running", [Path("scan")]):
+            self.assertFalse(self.app.on_closing())
+        self.window.evaluate_js.assert_called_once()
+        self.window.destroy.assert_not_called()
+        with mock.patch.object(server.dust, "repairing", return_value=True):
+            self.assertFalse(self.app.on_closing())
+
+    def test_stop_and_close_waits_for_the_export(self):
+        running, seen = [Path("scan")], []
+
+        def sleep(seconds):
+            seen.append(self.window.destroy.called)
+            if len(seen) == 3:
+                running.clear()
+
+        with mock.patch.object(server.exports, "_running", running), mock.patch.object(self.app, "time", SimpleNamespace(sleep=sleep)):
+            self.app.Api().finish()
+        self.assertEqual(seen, [False] * 3)
+        self.window.destroy.assert_called_once()
+
     def test_a_scanner_that_fails_on_the_way_does_not_keep_the_window(self):
         self.station.release = mock.Mock(side_effect=OSError("gone"))
         with mock.patch("sys.stderr"):

@@ -34,6 +34,18 @@ Settings › General › About and in `optiscan --version`.
   start until they are there, and Settings › General names what is missing. A calibration lost that way comes back by itself.
   Reported by sipkewoudstra.
 - **Windows of the strip holder without film** are not ticked for Scan and not counted: "4 frames, 2 empty".
+- **Closing during an export** cut it off without a word. The program now asks: Close when done, Close now or Keep open; the same
+  while dust is being repaired. A scan that is being exported or repaired cannot be deleted.
+- **Cut: a turn or a correction made while frames were being taken out or added** could land on the neighbouring frame. The page now
+  waits until the frames have their new numbers. The Delete key in an open dialog no longer removes a frame behind it.
+- **Forward only near the end of the holder**: a pass that would run past the end is noticed before the scan, which then goes there
+  and back and says so.
+- **A scanner switched off and on** while the program ran was still taken to have its holder loaded.
+- **Joined passes with open light in the frame** (the end of the film, a hole) could stop the join of the frame.
+- **A dust file that cannot be read** for the moment is no longer taken for an empty one and written over.
+- **Command line**: a full disk during `scan --plan` or `speedtest` lets the scanner bring the holder home, and too little room is
+  said before anything moves; `oneway` brings the holder home whatever goes wrong after its preview; a missing numpy is said before
+  the pass; `--infrared` on a 135 is refused; VueScan and SilverFast running are noticed as in the editor.
 
 ## 0.3.3 (2026-12-26)
 

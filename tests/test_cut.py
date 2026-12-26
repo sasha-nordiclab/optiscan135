@@ -491,6 +491,120 @@ class Served(unittest.TestCase):
         self.ready()
         self.assertFalse(self.j("/api/project")[1]["earlier"])
 
+    def two(self):
+        mine, other = self.scans / "20261201-100000", self.scans / "20261202-100000"
+        for folder in (mine, other):
+            shutil.copytree(self.folder, folder)
+        self.addCleanup(setattr, server.Handler, "earlier", None)
+        self.j("/api/open", {"name": mine.name})
+        self.ready()
+        return mine, other
+
+    def test_a_change_made_on_the_scan_that_was_open_before_is_refused(self):
+        mine, other = self.two()
+        self.j("/api/open", {"name": other.name})
+        self.ready()
+        window = self.j("/api/cut")[1]["windows"][0]
+        for path, body in (("cut", {"windows": [window], "origin": [1]}), ("cut/auto", {"trim": 0}), ("cut/reset", {}),
+                           ("dust/repair/1", {}), ("dust/repair", {}), ("dust/infrared/1", {})):
+            with self.subTest(path):
+                code, said = self.j(f"/api/{path}?scan={mine.name}", body)
+                self.assertEqual((code, said.get("error")), (409, f"another scan is open: {other.name}"))
+        self.assertFalse((other / "cut.json").exists())
+        self.assertEqual(self.j(f"/api/cut?scan={other.name}", {"windows": [window], "origin": [1]})[0], 200)
+        self.ready()
+
+    def test_a_scan_opened_while_auto_crop_worked_stays_open(self):
+        mine, other = self.two()
+        scan, inside, go, said = server.Handler.scan, threading.Event(), threading.Event(), []
+        self.addCleanup(go.set)
+
+        def held(trim=0):
+            inside.set()
+            go.wait(30)
+            return {}
+
+        with mock.patch.object(scan, "auto_cut", held):
+            worker = threading.Thread(target=lambda: said.append(self.j("/api/cut/auto", {"trim": 0})))
+            worker.start()
+            self.assertTrue(inside.wait(30))
+            self.assertEqual(self.j("/api/open", {"name": other.name})[0], 200)  # does not wait for the search
+            go.set()
+            worker.join(30)
+        self.assertEqual(said[0][0], 200)
+        self.assertEqual(self.ready()["name"], other.name)
+
+    def test_the_same_scan_turned_over_while_auto_crop_worked_gets_the_crop(self):
+        mine, _ = self.two()
+        scan, w = server.Handler.scan, [int(v) for v in self.j("/api/cut")[1]["windows"][0]]
+        want = [w[0] + 20, w[1] - 20, w[2], w[3]]
+
+        def held(trim=0):  # opened again before the crop is kept
+            self.assertEqual(self.j("/api/open", {"name": mine.name, "mirror": True})[0], 200)
+            self.ready()
+            scan.put_cut([want], [1])
+            return {}
+
+        with mock.patch.object(scan, "auto_cut", held):
+            self.assertEqual(self.j("/api/cut/auto", {"trim": 0})[0], 200)
+        self.assertTrue(self.ready()["mirror"])
+        self.assertEqual(self.j("/api/cut")[1]["windows"], [want])
+
+    def test_a_scan_handed_on_is_opened_again_after_another_calibration_or_holder(self):
+        handler = server.Handler.__new__(server.Handler)
+        self.addCleanup(setattr, server.Handler, "handed", None)
+        with mock.patch.object(server.Handler, "scan", None):
+            first = handler.handed_scan(self.folder)
+            self.assertIs(handler.handed_scan(self.folder), first)
+            with mock.patch.object(scanner, "holder_choice", return_value="panorama"):
+                self.assertIsNot(second := handler.handed_scan(self.folder), first)
+            self.assertIsNot(handler.handed_scan(self.folder), second)
+            third = handler.handed_scan(self.folder)
+            (self.scans / scanner.CALIBRATION_FILE).write_text("{}")
+            self.assertIsNot(handler.handed_scan(self.folder), third)
+
+    def test_a_preview_of_a_strip_that_left_gives_no_frame_of_the_one_inside(self):
+        folder = self.scans / "20261201-100000"
+        shutil.copytree(self.folder, folder)
+        (folder / "scan.json").write_text(json.dumps({"dpi": 300, "exposure": 1}))
+        plan = {"name": "20261202-100000", "kept": True, "frames": []}
+        with mock.patch.object(server.Handler.station, "plan", return_value=plan):
+            code, said = self.j(f"/api/scanner/negative?scan={folder.name}&frame=1")
+        self.assertEqual(code, 409)
+        self.assertIn("loaded after this preview", said["error"])
+
+    def test_a_scan_being_exported_is_not_deleted(self):
+        mine = self.scans / "20261201-100000"
+        shutil.copytree(self.folder, mine)
+        self.addCleanup(setattr, server.Handler, "earlier", None)
+        self.j("/api/open", {"name": mine.name, "earlier": True})
+        self.ready()
+        scan, inside, go = server.Handler.scan, threading.Event(), threading.Event()
+        self.addCleanup(go.set)
+
+        def held(work):  # the export stands at its first frame
+            inside.set()
+            go.wait(30)
+            raise OSError("ended by the test")
+
+        with mock.patch.object(scan, "with_pass", held):
+            worker = threading.Thread(target=lambda: self.assertRaises(OSError, scan.export_many, [1], [{"format": "jpeg", "border": "white"}]))
+            worker.start()
+            self.assertTrue(inside.wait(30))
+            self.assertEqual(self.j("/api/work"), (200, {"export": True, "dust": False}))
+            code, said = self.j("/api/project/delete", {"confirm": mine.name})
+            self.assertEqual(code, 409, said)
+            self.assertTrue((mine / "pass.raw").exists())
+            go.set()
+            worker.join(30)
+        self.assertEqual(self.j("/api/work"), (200, {"export": False, "dust": False}))
+        marks = server.dust.marks_of(scan)
+        with marks.mending:
+            self.assertEqual(self.j("/api/work"), (200, {"export": False, "dust": True}))
+            self.assertEqual(self.j("/api/project/delete", {"confirm": mine.name})[0], 409)
+        self.assertEqual(self.j("/api/project/delete", {"confirm": mine.name})[0], 200)
+        self.assertFalse(mine.exists())
+
     def test_deleting_an_earlier_scan_forgets_no_strip(self):
         mine, strip = self.scans / "20261201-100000", self.scans / "20261202-100000"
         for folder in (mine, strip):

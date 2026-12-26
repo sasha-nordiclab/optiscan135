@@ -74,6 +74,9 @@ class Project(unittest.TestCase):
         self.assertEqual((mine / "note.txt").read_text(), "KEEP")
 
     def test_a_busy_scanner_is_refused(self):
+        status, doc = projects.delete_project(self.open, self.open.name, self.scans, None, True)  # an export or a repair of it
+        self.assertEqual(status, 409, doc)
+        self.assertTrue(self.open.is_dir())
         status, doc = projects.delete_project(self.open, self.open.name, self.scans, "scan")
         self.assertEqual(status, 409)
         self.assertIn("busy", doc["error"])

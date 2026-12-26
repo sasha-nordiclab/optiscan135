@@ -15,7 +15,7 @@
 // Its contacts with the rest of the page: the boxes of the frames in #strip-box (where the frames are, which is
 // chosen; a frame is chosen by clicking its box, as everywhere), the class of #app (which window is shown, black
 // and white film), the class "living" of #strip-box and the canvas #live, #strip-img, the events "optiscan:frame",
-// "optiscan:live", "optiscan:snapshot" and "optiscan:pass-start", /api/scan (and /api/cut) for the size of the
+// "optiscan:live", "optiscan:snapshot" and "optiscan:live-reset", /api/scan (and /api/cut) for the size of the
 // pass, and the prefs.
 import { pref, setPref } from "./prefs.js";
 import { zoomButtons, percentText, markZoomButtons, loupeSpot, loupeStepper } from "./viewbar.js";
@@ -475,7 +475,7 @@ window.addEventListener("optiscan:sensor", (e) => {  // scanner.js: the row of t
   if (src?.live && sensor && !sensor.dim && sensor.row > 0 && snapPass?.frames_total && jobAt === null) jobAt = sensor.row / src.H;
   if (src?.live && shown() && (sensor || was)) draw();
 });
-window.addEventListener("optiscan:pass-start", () => { passes += 1; rows = 0; if (src?.live) findSource(); });
+window.addEventListener("optiscan:live-reset", () => { passes += 1; rows = 0; if (src?.live) findSource(); });
 
 // ---------- the mouse, the wheel, the keys ----------
 for (const b of bar.querySelectorAll("#sv-zoom button")) b.onclick = () => zoomTo(+b.dataset.v || b.dataset.v);

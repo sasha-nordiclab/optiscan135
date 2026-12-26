@@ -68,18 +68,21 @@ def unblock(folder: Path) -> None:
             pass
 
 
-def in_browser(url: str, busy) -> None:
+def in_browser(url: str, busy, exporting=lambda: False) -> None:
     """For a Windows where the window cannot open: the page in the person's browser, and a small message that closes the
-    application, but not while busy() says that the scanner is at work."""
+    application, but not while busy() says that the scanner is at work or exporting() that files are being written."""
     import ctypes
 
     _start(url)
     text = f"{NAME} is open in your browser.\n\nKeep this message open while you work. Press OK when you have finished: it closes {NAME}."
     while True:
         ctypes.windll.user32.MessageBoxW(None, text, NAME, 0x40)
-        if not busy():
+        if busy():
+            text = "The scanner is still working. Wait until it has finished, or stop it in your browser, then press OK."
+        elif exporting():
+            text = "Frames are still being exported. Wait until the export has finished, then press OK."
+        else:
             return
-        text = "The scanner is still working. Wait until it has finished, or stop it in your browser, then press OK."
 
 
 class Awake:

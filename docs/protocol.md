@@ -4662,6 +4662,9 @@ What was changed after it (not run on the scanner):
 
 ### Same film or a new strip after Eject (the editor, written 2026-12-10, not run on the scanner)
 
+(No longer so: the question was taken out on 2026-12-12. After an Eject the preview is dropped, the scan stays open and the next
+scans add to it until New strip is pressed. What follows is kept as it was written.)
+
 Until now every load made the editor forget the frames of the preview before
 (other film may be in the holder): the next Preview was a whole pass. When
 the holder comes out (the page's Eject or the scanner's) and the page has

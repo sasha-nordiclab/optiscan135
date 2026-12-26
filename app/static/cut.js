@@ -192,6 +192,7 @@ function choose(n) { if (sameAsPage()) document.querySelector(`#strip-box .win[d
 
 function key(e) {
   if (!layer || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName || "")) return;
+  if (document.querySelector("dialog[open]")) return;  // the key is the dialog's: a shortcut recorded in the settings, a button in it
   if ((e.key === "Delete" || e.key === "Backspace") && selected >= 0) { e.preventDefault(); remove(selected); }
 }
 
@@ -199,7 +200,8 @@ function key(e) {
 // behind (seconds), and the thumbnails and the view on the right follow, each frame as soon as the server has made
 // it (the moved one first), the pictures of before staying on the screen until then. A change made meanwhile is sent
 // at once and takes the place of the one being cut (the server gives that one up); only the last one is sent.
-// After another count of frames main.js makes the row of frames below again (inPlace).
+// After a change that numbers the frames anew (one more, one less, two that changed places) main.js makes the row of
+// frames below again (inPlace); from before such a change is sent until then it takes no correction (leaveNumbers).
 let pending = false, sending = false, auto = null;
 const POLL = 150;  // ms between two looks at the scan being cut (the answer is small)
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -219,7 +221,7 @@ const untilReady = async (each) => {
 // A change sent to the server; while it cannot take one yet (503: the scan is only just being opened) asked again.
 const post = async (url, body) => {
   for (;;) {
-    const res = await fetch(url, { method: "POST", body: JSON.stringify(body) });
+    const res = await fetch(`${url}?scan=${encodeURIComponent(scanName)}`, { method: "POST", body: JSON.stringify(body) });  // refused when another scan is open by now
     if (res.status !== 503) return res;
     await wait(POLL);
   }
@@ -230,6 +232,17 @@ let scanName = "";
 const autoMark = (windows) => `${scanName}|${JSON.stringify(windows)}`;
 let edited = false;  // the boxes were changed by hand since the table opened: no longer what the program found
 function commit() { pending = true; edited = true; send(); }
+// The server moves the corrections with the frames when these get other numbers. main.js knows the frames by their old
+// numbers until it has read them again: a turn made meanwhile would be written over another frame's corrections. So what
+// it has is saved under the old numbers first, and then it takes no more ("optiscan:opening") until inPlace.
+let renumbered = false;
+async function leaveNumbers() {
+  if (renumbered) return;
+  renumbered = true;
+  window.dispatchEvent(new Event("optiscan:opening"));
+  await window.optiscanSave?.(true);
+}
+window.addEventListener("optiscan:opened", () => { renumbered = false; });  // main.js reads the frames anew, whoever asked for it: the next change begins from there
 async function send() {
   if (sending) return;
   sending = true;
@@ -244,6 +257,7 @@ async function send() {
       if (job === true) {
         const order = boxes.map((b, i) => i).sort((a, b) => boxes[a].x0 - boxes[b].x0).map((i) => boxes[i]);
         count ??= document.querySelectorAll("#strip-box .win").length;
+        if (order.length !== count || order.some((b, i) => b.from !== i + 1)) await leaveNumbers();
         res = await post("/api/cut", { windows: order.map((b) => [b.x0, b.x1, b.y0, b.y1]), origin: order.map((b) => b.from) });
         data = await res.json();
         if (res.ok) { order.forEach((b, i) => (b.from = i + 1)); summary = ""; }
@@ -263,10 +277,10 @@ async function send() {
         }
       }
       if (!res.ok) { $("cut-note").textContent = data.error || "Could not cut"; return; }
-      window.optiscanStale = true;
+      if (!renumbered) window.optiscanStale = true;  // else inPlace follows, and until then no other window reads the frames (tabs.js)
     }
     if (count === null) return;
-    const same = boxes.length === count, v = Date.now(), shown = new Set();
+    const same = boxes.length === count && !renumbered, v = Date.now(), shown = new Set();
     // cutview.js shows the chosen frame as it is cut now, as soon as the server has made it; so does the row of frames
     if (same) window.dispatchEvent(new Event("optiscan:cut"));
     const whole = await untilReady((scan) => {
@@ -287,12 +301,14 @@ async function send() {
   } finally {
     sending = false;
     if (pending) send();
+    else if (renumbered) inPlace();  // refused, or not opened again: the page must not wait for it for ever
   }
 }
 // The page takes the frames as they are cut now (another count of them) without loading anew: main.js makes the row of
 // frames and the boxes of the pass again and shows the frame chosen here.
 function inPlace() {
   window.optiscanStale = null;
+  renumbered = false;
   const n = selected >= 0 ? numbers()[selected] : Math.min(+(document.querySelector("#strip-box .win.on")?.dataset.n || 1), Math.max(1, boxes.length));
   window.dispatchEvent(new CustomEvent("optiscan:opened", { detail: { frame: n } }));
 }

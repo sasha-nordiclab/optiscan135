@@ -973,7 +973,7 @@ class Marks:
                     and all(isinstance(e, dict) for e in self.data.get("frames", {}).values())
                     and isinstance(self.data.get("aside", []), list) and all(isinstance(e, dict) for e in self.data.get("aside", []))):
                 raise ValueError("not a record of marks")
-        except OSError:
+        except FileNotFoundError:  # another OSError goes on: marks that are there but could not be read would be written over
             self.data = {"frames": {}}
         except ValueError:  # a damaged file, or one that is not a record of marks: keep it aside, not overwritten by the next save
             try:
@@ -1818,6 +1818,12 @@ def marks_of(scan) -> Marks:
         _open = {k: v for k, v in _open.items() if v.job["running"] or v.mending.locked()}
         _open[key] = m.shared["latest"]
         return m
+
+
+def repairing(folder: Path | None = None) -> bool:
+    """Whether a dust job runs, or a patch is being filled, on the scan in `folder` or on any."""
+    with _open_lock:
+        return any(m.job["running"] or m.mending.locked() for key, m in (_open or {}).items() if folder is None or key == Path(folder).resolve())
 
 
 def route(h, method: str, parts: list, scan) -> None:

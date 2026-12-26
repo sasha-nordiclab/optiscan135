@@ -27,7 +27,7 @@ agreement at the scanner, as every scanner command does.
   to 226 mm of the 255 mm pass); a slide holder, if one is in the box, to see whether its tab has one hole. Done when:
   the preview names the holder right, the long frame passes and joins, and the strip holder cuts as before.
 - Left from before (CLAUDE.md, the list of what has not run on the scanner): `scan --dpi` 600 to 1800, `scan --strip`, Eject in the
-  editor without waiting for the chip and the load after it, the question New strip / Same film, moves above 80 %.
+  editor without waiting for the chip and the load after it, moves above 80 %.
 
 ## 2. The edits
 

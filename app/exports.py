@@ -19,11 +19,17 @@ from optiscan.picture import chain, develop, negative  # noqa: E402
 import dust  # noqa: E402  (app/dust.py)
 
 PREVIEW = 720  # the longest side of the export preview
+_running: list = []  # the folders of the scans whose frames are being exported now: the scan may not be the one open any more
 # OptiSave: a TIFF no larger than the detail of its frame needs. The frame's own sharpness (optiscan/picture/sharpness.py)
 # says up to which pitch the scanner gave detail; the file keeps that with a margin and no less than a share of the size.
 OPTISAVE_MARGIN = 1.15  # pixels per inch written for each one the sharper axis of the frame holds
 OPTISAVE_LEAST = 0.25  # never smaller than this share of the full size
 OPTISAVE_WORTH = 0.9  # a reduction to more than this is not made: it saves little and resamples the picture
+
+
+def exporting(folder: Path | None = None) -> bool:
+    """Whether frames are being exported, of the scan in `folder` or of any."""
+    return folder in _running if folder is not None else bool(_running)
 
 
 def export_options(source: dict) -> dict:
@@ -116,6 +122,7 @@ class Exports:
         something to say}; None when another export is running. export_state follows the rows of the frame."""
         if not self.export_lock.acquire(blocking=False):
             return None
+        _running.append(self.dir)
         try:
             from optiscan import tiff
 
@@ -234,6 +241,7 @@ class Exports:
             return [j["out"] for j in jobs]
         finally:
             self.export_state = {"running": False}
+            _running.remove(self.dir)
             self.export_lock.release()
 
     def _to_mend(self, n: int, s: dict) -> bool:

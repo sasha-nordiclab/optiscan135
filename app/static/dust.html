@@ -120,6 +120,7 @@ let mended = [], mendedOf = 0, mendedMarks = new Set();  // what the pieces of a
 let marks = [], checked = [], review = [], kind = 'dust', erase = false, r = 6, mode = 'whole', ti = 0, note = '';
 let zoom = 1, ox = 0, oy = 0, mouse = null, stroke = null, pan = null, space = false, hDown = false, aDown = false, alt = false, saving = 0, job = null, opening = 0, openedAt = 0, finding = false;
 const get = async path => (await fetch(API + path)).json();
+const ours = path => API + path + '?scan=' + encodeURIComponent(info.name);  // for a change: refused when another scan is open by now
 
 // ---- the view ----
 function resize() { const b = c.getBoundingClientRect(); if (!b.width) return;  // another window of the editor is shown
@@ -257,7 +258,7 @@ const waiting = new Map(); let sending = null;
 function save(more) { waiting.set(frame, { body: JSON.stringify({ marks, checked, review, ...more }), m: marks.length, k: checked.length });  // of this frame: another may be open when it is sent
   saving = 1; draw(); return sending ??= send(); }
 async function send() { while (waiting.size) { const [n, w] = waiting.entries().next().value; waiting.delete(n);
-    const r = await fetch(API + 'marks/' + n, { method: 'PUT', body: w.body }).catch(() => null);  // null: no answer at all
+    const r = await fetch(ours('marks/' + n), { method: 'PUT', body: w.body }).catch(() => null);  // null: no answer at all
     const ok = !!r && r.ok, said = unsaved, why = r ? 'the editor answered ' + r.status : 'the editor did not answer';
     if (ok) { info.marked[n] = w.m; info.checked[n] = w.k; cards(); }  // a card counts the marks that are kept
     if (ok) { const a = await r.json().catch(() => null); if (a && 'waits' in a) { wait(n, a.waits); cards(); } }
@@ -320,7 +321,7 @@ async function open(n) { const turn = ++opening; openedAt = performance.now(); s
 
 // ---- dust from the infrared picture (a scan of an OpticFilm 135i): put in by the server when the frame is first opened; here only anew ----
 async function redoInfrared() { if (!picture || (job && job.running)) return;
-  const n = frame, a = await (await fetch(API + 'infrared/' + n, { method: 'POST' })).json(); if (a.error) { note = a.error; draw(); return; }
+  const n = frame, a = await (await fetch(ours('infrared/' + n), { method: 'POST' })).json(); if (a.error) { note = a.error; draw(); return; }
   note = ''; lock(true); job = { what: 'infrared', running: true, done: 0, total: 0 }; draw();
   while (job.running) { await new Promise(f => setTimeout(f, 400)); job = await get('repair'); draw(); }
   lock(false);
@@ -336,11 +337,11 @@ async function stop() { $('stop').disabled = true; await fetch(API + 'stop', { m
 async function repair() { if (job && job.running) return; if (!marks.length) { note = 'Nothing is marked in this frame.'; draw(); return; }
   const n = frame; lock(true);  // before the answer: a second press starts nothing
   await sending;  // the repair is of the marks the editor keeps: the last change is there first
-  const a = await fetch(API + 'repair/' + n, { method: 'POST' }).then(r => r.json()).catch(() => ({ error: 'The editor did not answer.' }));
+  const a = await fetch(ours('repair/' + n), { method: 'POST' }).then(r => r.json()).catch(() => ({ error: 'The editor did not answer.' }));
   if (a.error) { lock(false); note = a.error; draw(); return; }
   note = ''; job = { what: 'repair', frame: n, running: true, done: 0, total: 0, step: '', got: performance.now() }; follow(n); }
 async function repairAll() { if (job && job.running) return; lock(true); await sending;
-  const a = await fetch(API + 'repair', { method: 'POST' }).then(r => r.json()).catch(() => ({ error: 'The editor did not answer.' }));
+  const a = await fetch(ours('repair'), { method: 'POST' }).then(r => r.json()).catch(() => ({ error: 'The editor did not answer.' }));
   if (a.error) { lock(false); note = a.error[0].toUpperCase() + a.error.slice(1) + '.'; draw(); return; }
   note = ''; job = { what: 'repair', frame: a.started[0], queue: a.started, turn: 0, repaired: [], running: true, done: 0, total: 0, step: '', got: performance.now() }; follow(a.started[0]); }
 // The repair to its end, of frame n or of all frames from n on: one just started, or one found on its way when the page is loaded.

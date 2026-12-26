@@ -939,7 +939,8 @@ async function takeTurn(n) {
 // The line at the top that says the page is at work: while a scan is read into the page, and when the page loads anew.
 const busy = (text) => { $("busy").textContent = text; $("busy").hidden = !text; };
 window.addEventListener("optiscan:opened", (e) => { busy("Loading the scan…"); openScan(e.detail?.frame).catch((e) => { console.error(e); location.reload(); }).finally(() => busy("")); });
-window.addEventListener("optiscan:opening", () => { busy("Loading the scan…"); apart(true); });  // the server is about to open another one
+// The server is about to open another one. An openScan still at work is of the one before: it must not end the waiting.
+window.addEventListener("optiscan:opening", () => { opening++; busy("Loading the scan…"); apart(true); });
 window.addEventListener("beforeunload", () => busy("Loading…"));
 
 showBw();
@@ -950,10 +951,10 @@ start()
 
 // ---------- export: the formats, folders and the work are export.js's; the corrections are saved first ----------
 window.optiscanVersion = () => version;  // when the small pictures changed last (export.js shows the same ones)
-window.optiscanSave = async () => {
+window.optiscanSave = async (last = false) => {  // last: also after "optiscan:opening", while the server still has the scan of before (cut.js)
   clearTimeout(saveTimer);
   await saving;  // a save already sent: the server may not have it yet
-  if (dirty.size && !between) await save();  // the server develops with the saved settings
+  if (dirty.size && (last || !between)) await save();  // the server develops with the saved settings
 };
 
 // ---------- the check of the shader against the server's numpy render ----------

@@ -19,6 +19,7 @@ import multiprocessing
 import os
 import sys
 import threading
+import time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
@@ -126,7 +127,6 @@ def selftest(window) -> None:
 
 def check(window) -> None:
     """What selftest does."""
-    import time
     import urllib.request
 
     base = window.get_current_url().split("?")[0]
@@ -185,13 +185,20 @@ class Api:
             threading.Thread(target=finish, daemon=True).start()
 
 
+def exported() -> None:
+    """Waits for an export that runs: the program ends with its window, and the frames not written yet would be missing."""
+    while server.exports.exporting():
+        time.sleep(0.2)
+
+
 def finish() -> None:
     """The scanner brought to rest (Station.release: the job stopped, the frames read whole put together, the holder
-    out), then the window closed."""
+    out), an export that runs waited for, then the window closed."""
     try:
         server.Handler.station.release()
     except Exception as e:
         print(f"closing: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+    exported()
     Api().quit()
 
 
@@ -204,7 +211,7 @@ def leaving() -> None:
 
 
 def on_closing() -> bool:
-    """The window is being closed. With the scanner at work or a scan open the close is held back and the page asks what
+    """The window is being closed. With the scanner, an export or a dust repair at work or a scan open the close is held back and the page asks what
     is to become of them; its answer closes the window (Api.finish, Api.quit). With only a holder in the scanner the
     window closes when it is out. Else the window closes at once."""
     if Closing.allowed:
@@ -212,10 +219,10 @@ def on_closing() -> bool:
     if Closing.finishing:  # the close button pressed again meanwhile
         return False
     try:
-        scan, now = server.Handler.scan, server.Handler.station.snapshot()
+        scan, now, work = server.Handler.scan, server.Handler.station.snapshot(), any(server.Handler.work().values())
     except Exception:
         return True
-    if scan is None and not now.get("busy"):
+    if scan is None and not now.get("busy") and not work:
         if not (now.get("connected") and now.get("holder")) or now.get("by_hand"):
             return True
         # Cmd+Q ends the program as soon as this says yes, and what main does after the window would never run: the holder
@@ -408,7 +415,7 @@ def main() -> int:
             if not desktop.WINDOWS or window.events.shown.is_set():
                 raise
             desktop.CHOOSER = None  # there is no window to show its dialog
-            desktop.in_browser(url, lambda: server.Handler.station.snapshot()["busy"] is not None)
+            desktop.in_browser(url, lambda: server.Handler.station.snapshot()["busy"] is not None, server.exports.exporting)
     try:
         server.Handler.station.release()  # a job stopped, the holder home, then out all the way (Station.release)
     except Exception:

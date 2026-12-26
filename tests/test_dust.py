@@ -186,6 +186,18 @@ class MarksFile(unittest.TestCase):
             self.assertEqual(again.data, {"frames": {}})
             self.assertEqual((marks.out / "marks.json.bak").read_text(), "{broken")
 
+    def test_marks_that_could_not_be_read_are_not_written_over(self):
+        with tempfile.TemporaryDirectory() as t:
+            scan = self.Scan(t)
+            marks = dust.Marks(scan)
+            marks.save()
+            marks.file.write_text('{"frames": {"2": {"marks": [1]}}}')
+            with mock.patch.object(Path, "read_text", side_effect=PermissionError(13, "Permission denied")), \
+                    mock.patch.object(dust, "_open", None), self.assertRaises(PermissionError):
+                dust.marks_of(scan)
+            self.assertIsNone(getattr(scan, "dust_marks", None))
+            self.assertEqual(dust.Marks(scan).data["frames"]["2"]["marks"], [1])
+
 
 class Together(unittest.TestCase):
     """Small places given to the model side by side in one picture (dust.together, dust.side_by_side)."""
