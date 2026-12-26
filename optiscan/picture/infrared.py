@@ -840,6 +840,66 @@ def stored(folder, width: int, lines: int):
         return None
 
 
+# sensor_columns: how many pieces of the frame are compared, the lines read of each, the widest fault in pixels; how far a
+# column lies below its neighbours to be one, how much noisier than they it is
+PIECES, PIECE_LINES, FAULT = 8, 160, 16
+FAULT_DIP, FAULT_NOISE = 0.025, 2.0
+
+
+def _beside(a, reach=20):
+    """The middle one of the `reach` columns to either side, for every column of `a` (pieces x width)."""
+    wide = np.lib.stride_tricks.sliding_window_view(np.pad(a, ((0, 0), (reach, reach)), mode="edge"), 2 * reach + 1, axis=1)
+    return np.median(wide, axis=2)
+
+
+def sensor_columns(ir) -> list:
+    """Columns of a frame's infrared (lines x width) that a fault of the sensor made, not the film: [(first, after)]. Dirt
+    on the sensor or a pixel gone bad after the white lines were taken is a dark line along the whole frame, which would be
+    taken for a scratch; one that flickers, for a row of specks.
+    A fault stands in the same pixels in every piece of the frame, its sides too; a scratch wanders. On ten frames of a
+    135i and an 8200i (2026-12-26) the steadiest scratch changed by 0.62 of its depth (0.087) from piece to piece, faults put in by
+    hand by 0.09 of theirs (the middle one of 200); no column of the film was steadily noisier than 1.45 times its neighbours."""
+    n, width = ir.shape
+    if n < PIECES * 100 or width < 100:
+        return []
+    level, noise = [], []
+    for k in range(PIECES):
+        a, b = n * k // PIECES, n * (k + 1) // PIECES
+        part = np.asarray(ir[a:b:max(1, (b - a) // PIECE_LINES)]).astype(np.float32)
+        level.append(np.median(part, axis=0))
+        low, high = np.percentile(part / np.maximum(_box(part, 21, 1), 1), [16, 84], axis=0)
+        noise.append(high - low)
+    level, noise = np.array(level), np.array(noise)
+    level /= np.maximum(_beside(level), 1)
+    out = []
+    for a, b in _spans(level.min(axis=0) < 1 - FAULT_DIP / 2):
+        part = level[:, a:b]
+        depth, change = 1 - float(part.mean(axis=0).min()), float(np.ptp(part, axis=0).max())
+        if 0 < a and b < width and b - a <= FAULT and depth >= FAULT_DIP and change <= min(depth / 2, max(0.025, 0.15 * depth)):
+            out.append((a, b))
+    flickers = noise.min(axis=0) > FAULT_NOISE * np.maximum(_beside(noise).max(axis=0), 1e-4)
+    return sorted(out + [(a, b) for a, b in _spans(flickers) if 0 < a and b < width and b - a <= FAULT])
+
+
+def _spans(on) -> list:
+    """[(first, after)] of the runs of True in a row."""
+    ends = np.flatnonzero(np.diff(np.concatenate([[0], np.asarray(on, dtype=np.int8), [0]])))
+    return [(int(a), int(b)) for a, b in ends.reshape(-1, 2)]
+
+
+def without_columns(ir, spans: list) -> np.ndarray:
+    """A copy of `ir` with the columns of `spans`, and one more on either side, drawn from the good ones beside them."""
+    ir = np.array(ir)
+    bad = np.zeros(ir.shape[1], dtype=bool)
+    for a, b in spans:
+        bad[max(0, a - 1):b + 1] = True
+    for a, b in _spans(bad):
+        left, right = ir[:, a - 1 if a else b].astype(np.float32), ir[:, b if b < len(bad) else a - 1].astype(np.float32)
+        share = (np.arange(1, b - a + 1, dtype=np.float32) / (b - a + 1))[None]
+        ir[:, a:b] = np.rint(left[:, None] * (1 - share) + right[:, None] * share)
+    return ir
+
+
 def window_mask(data, ir, window, shift=SHIFT, margin=64, band=None, levels=(0.93, 0.97)):
     """The dust mask (dust_mask) of one frame window of a stored scan: `data` the pass (lines x width x 3), `ir` its
     infrared.raw (lines x width), `window` = (first line, line after, first pixel, pixel after) as the frames are
@@ -847,7 +907,8 @@ def window_mask(data, ir, window, shift=SHIFT, margin=64, band=None, levels=(0.9
     The infrared is taken as stored, on the lines of the picture: `aligned` is not asked, on the real frame its
     search wandered by several pixels along a hair. `data` and `ir` may be mapped files: they are read a band of
     lines at a time (mask_in_bands; `band` as there), so a frame of any size takes little memory. `levels`: (sure,
-    maybe) of dust_mask, LOW_LEVELS for a pass of a lower resolution. Returns the mask
+    maybe) of dust_mask, LOW_LEVELS for a pass of a lower resolution. What a fault of the sensor drew along the frame
+    (sensor_columns) is taken out first, in a copy of the window. Returns the mask
     of the window (lines x pixels)."""
     l0, l1, p0, p1 = (int(v) for v in window)
     size = (max(0, l1 - l0), max(0, p1 - p0))
@@ -855,7 +916,10 @@ def window_mask(data, ir, window, shift=SHIFT, margin=64, band=None, levels=(0.9
     pa, pb = max(0, p0 - margin), min(data.shape[1], p1 + margin)
     if lb - la < 8 or pb - pa < 8 or not size[0] * size[1]:
         return np.zeros(size, np.uint8)
-    mask = mask_in_bands(ir[la:lb, pa:pb], [data[la + s:lb + s, pa:pb, c] for c, s in enumerate(shift)],
+    infra = ir[la:lb, pa:pb]
+    if faults := sensor_columns(ir[max(0, l0):min(lb, l1), pa:pb]):
+        infra = without_columns(infra, faults)
+    mask = mask_in_bands(infra, [data[la + s:lb + s, pa:pb, c] for c, s in enumerate(shift)],
                          *levels, band=band)
     part = mask[l0 - la:l1 - la, p0 - pa:p1 - pa]
     if part.shape == size:

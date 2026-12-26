@@ -359,6 +359,11 @@ and their mean probability is at least `SURE`.
   outside every frame wait in marks.json and come back when a frame reaches them; the infrared picture is looked through only
   where it was not before. Frames added to the scan take them along, and nothing of the old pass comes into a frame scanned again
   (`joins.carry_settings`).
+- A line along the whole frame that the sensor drew, not the film, is taken out of a copy of the infrared before dust is looked
+  for (`picture.infrared.sensor_columns`, since 2026-12-26): dirt or a pixel gone bad after the white lines were taken. The frame
+  is compared in 8 pieces; a fault is at least 2.5 % dark, or twice as noisy as its neighbours, in the same pixels in each of
+  them. Ten real frames (135i, 8200i) have none, their scratch along the strip stays marked, and of 420 faults put into
+  them 412 were found. Before, 5 % of dark made a scratch of the whole length.
 - What is replaced under a mark (`dust.defects`): for a mark made by hand, whatever differs most from the film around, lighter
   or darker, and the whole brush where nothing stands out. For a mark from the infrared picture (`"ir"`), only the side dust
   lies on (lighter in the picture of a negative, darker in a slide). Where nothing stands out there, the other side is taken for a damage of the emulsion only (`dust.damage`,

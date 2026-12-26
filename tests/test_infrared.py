@@ -238,6 +238,56 @@ class Stored(unittest.TestCase):
         self.assertLess((mask > 0).sum(), 3 * dust[300:900, 100:500].sum() + 200)
 
 
+class SensorColumns(unittest.TestCase):
+    """What a fault of the sensor draws along the infrared of a frame is no scratch of the film (infrared.sensor_columns)."""
+
+    LINES, WIDTH = 1600, 400
+
+    def film(self):
+        rng = np.random.default_rng(5)
+        ir = 46000 * (1 + rng.normal(0, 0.008, (self.LINES, self.WIDTH)))
+        for _ in range(25):
+            y, x = int(rng.integers(20, self.LINES - 20)), int(rng.integers(20, self.WIDTH - 20))
+            ir[y - 3:y + 3, x - 3:x + 3] *= 0.5
+        return ir.astype("<u2"), rng
+
+    def mask(self, ir):
+        rgb = np.full((self.LINES, self.WIDTH, 3), 20000, "<u2")
+        return infrared.window_mask(rgb, ir, (0, self.LINES, 0, self.WIDTH), shift=(0, 0, 0)) > 0
+
+    def test_dirt_and_bad_pixels_are_no_scratch(self):
+        clean, rng = self.film()
+        self.assertEqual(infrared.sensor_columns(clean), [])
+        without = self.mask(clean)
+        noise = 1 + rng.normal(0, 0.08, (self.LINES, 1))
+        for name, wide, factor in (("dirt", 3, 0.92), ("wide dirt", 9, 0.9), ("dead in one colour", 1, 0.667), ("flickers", 1, noise)):
+            with self.subTest(name):
+                ir = clean.copy()
+                ir[:, 200:200 + wide] = np.clip(ir[:, 200:200 + wide] * factor, 0, 65535)
+                self.assertEqual(infrared.sensor_columns(ir), [(200, 200 + wide)])
+                before = ir.copy()
+                mask = self.mask(ir)
+                self.assertTrue(np.array_equal(ir, before))  # the picture of the scan is not touched
+                self.assertLess(mask[:, 195:215].mean(), without[:, 195:215].mean() + 0.02)
+                self.assertTrue(np.array_equal(mask[:, :150], without[:, :150]))
+
+    def test_a_scratch_along_the_film_stays_a_scratch(self):
+        """The one of an owner's strips (issue 5): 12 pixels wide, 11 % dark, wandering 6 pixels in a frame."""
+        ir, _ = self.film()
+        for y in range(self.LINES):
+            x = 200 + round(6 * y / self.LINES)
+            ir[y, x:x + 12] = ir[y, x:x + 12] * 0.89
+        self.assertEqual(infrared.sensor_columns(ir), [])
+        self.assertGreater(self.mask(ir)[:, 200:220].any(axis=1).mean(), 0.95)
+
+    def test_a_short_piece_and_the_side_of_the_holder_are_left_alone(self):
+        ir, _ = self.film()
+        ir[:, :12] = ir[:, :12] * 0.3  # up to the side of the window: the holder, not a pixel
+        self.assertEqual(infrared.sensor_columns(ir), [])
+        ir[:, 200] = ir[:, 200] * 0.5
+        self.assertEqual(infrared.sensor_columns(ir[:700]), [])
+
+
 class Shapes(unittest.TestCase):
     """infrared.shapes: what a brush would paint over each defect."""
 

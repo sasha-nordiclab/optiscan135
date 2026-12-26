@@ -16,6 +16,9 @@ Settings › General › About and in `optiscan --version`.
   marks too where the film around them is even; the marks were counted as repaired and nothing was done. After a repair the page
   now says how many infrared marks changed nothing. Frames with infrared marks repaired before want Repair once more, or All
   frames. Reported by sipkewoudstra.
+- **Dust: a fault of the sensor is no scratch.** Dirt on the sensor or a pixel gone bad after the calibration drew a line along the
+  whole infrared picture, and Dust marked it as a scratch in every frame. Such a line stands in the same pixels all along the
+  frame, where a scratch of the film wanders; it is now left out. Redo from infrared does it for frames marked before.
 - **Settings and calibration left behind in Documents/OptiScan**: when the program could not read them there while it moved to
   the new scans folder (a file taken off the disk by iCloud Drive), it never tried again and said nothing. Now it tries at every
   start until they are there, and Settings › General names what is missing. A calibration lost that way comes back by itself.
