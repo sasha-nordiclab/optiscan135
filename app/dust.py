@@ -14,7 +14,7 @@ Everything marked goes to <scan>/dust-marks/marks.json after every change:
                       "infrared": {"places": 722, "window": [x0, x1, y0, y1]},  # the infrared marks were put in for this cut (below)
                       "checked": [[x0, y0, x1, y1], ...],
                       "review": [{"box": [x0, y0, x1, y1], "verdict": "good"}],
-                      "repaired": {"marks": 67, "pixels": 12402, "frame": "<key>"}}},
+                      "repaired": {"marks": 67, "idle": 3, "pixels": 12402, "frame": "<key>"}}},
      "aside": [{"frame": 1, ...}]}
 
 in pixels of the exported frame; a mark is a dot (one point) or a stroke, `r`
@@ -127,7 +127,9 @@ STANDS_OUT = 0.04  # of the scale: the least a pixel under a mark differs from t
 LONG = 32         # pixels: a mark longer than twice this is judged piece by piece, against what stands out this near
 FAINT = 0.01      # ... and there down to this, where the film is even enough for a scratch so faint to be seen
 SHARE = 0.3       # ... and of the most any pixel under that mark differs
+DAMAGE = 4        # times what the film around differs (95 of 100 pixels): from there a dark place under an infrared mark is a damage
 REPAIR = 3        # the version of the repair: another number, and the kept patches are made again
+INFRARED = 2      # ... and of what is taken under an infrared mark: only the patches of frames with such marks are made again
 GEOMETRY = ("size", "mirror", "rotation", "window")  # of a frame, in its record: what the places of its marks hang on
 DEVELOPING = 2    # frames developed at a time: the one wanted now beside one that was begun for a frame left since
 FILLS = 2         # the version of fills-N.npz
@@ -488,13 +490,41 @@ def brushed(m: dict, x0: int, y0: int, w: int, h: int) -> np.ndarray:
     return np.asarray(picture) > 0
 
 
+def damage(off: np.ndarray, brush: np.ndarray, clear: np.ndarray, stroke: bool) -> bool:
+    """Whether what stands out under an infrared mark on the side dust does not lie on (`off`, turned so that it is above 0)
+    is a hole or a scratch in the emulsion, which lets more light through: on film so even that nothing of the picture comes
+    near it, and whole under the brush, where a line or an edge of the picture runs on over its rim. (A stroke follows a
+    scratch and may end before it does.) By the strength alone, 0.08 of the scale, 169 places of nine frames of two owners
+    were taken, nearly all of them picture; by this 18, every one a damage (issue 39, 2026-12-26)."""
+    most = float(off[brush].max())
+    if most < STANDS_OUT or not clear.any() or most < DAMAGE * float(np.quantile(np.abs(off[clear]), 0.95)):
+        return False
+    rim = brush & (count(~brush, 1) > 0)
+    return stroke or not rim.any() or float(off[rim].max()) <= most / 2
+
+
+def idle(marks: list, rows: np.ndarray, cols: np.ndarray) -> int:
+    """How many of the infrared marks the repair changed nothing under; `rows`, `cols`: the pixels it replaced."""
+    mask = np.zeros((int(rows.max()) + 1, int(cols.max()) + 1) if len(rows) else (0, 0), dtype=bool)
+    mask[rows, cols] = True
+    n = 0
+    for m in marks:
+        if m.get("ir"):
+            xs, ys, r = [p[0] for p in m["points"]], [p[1] for p in m["points"]], int(m["r"]) + 2
+            x0, y0 = max(0, int(min(xs)) - r), max(0, int(min(ys)) - r)
+            part = mask[y0:int(max(ys)) + r + 1, x0:int(max(xs)) + r + 1] if max(xs) + r >= 0 and max(ys) + r >= 0 else mask[:0]
+            n += not (part.any() and (part & brushed(m, x0, y0, part.shape[1], part.shape[0])).any())
+    return n
+
+
 def defects(picture: np.ndarray, marks: list, positive: bool = False) -> np.ndarray:
     """What to replace: under each mark, the pixels that stand out from the film next to the mark.
     A mark made by hand: lighter or darker, whichever differs most there, and the whole brush when nothing stands out
     (a person pointed at the place). A mark from the infrared picture ("ir"): only on the side dust lies on, lighter in
     the picture of a negative and darker in a slide (`positive`), because what the infrared saw holds light back; a
-    dark bar of the picture under the same brush is not taken for it. Where nothing stands out on that side the
-    infrared saw something the picture does not show, and the picture stays as it is."""
+    dark bar of the picture under the same brush is not taken for it. Where nothing stands out on that side, the other
+    is taken for a damage of the emulsion only (`damage`); else the infrared saw something the picture does not show,
+    and the picture stays as it is."""
     h, w = picture.shape[:2]
     mask = np.zeros((h, w), dtype=bool)
     under, boxes = [], []
@@ -528,6 +558,8 @@ def defects(picture: np.ndarray, marks: list, positive: bool = False) -> np.ndar
             off = level[..., i] - around[..., i]
             inside = off[b]
             if positive if m.get("ir") else -inside.min() > inside.max():  # darker than the film around: turn it over
+                off, inside = -off, -inside
+            if m.get("ir") and inside.max() < STANDS_OUT and damage(-off, b, clear[..., i] > 0, len(m["points"]) > 1):
                 off, inside = -off, -inside
             least = max(STANDS_OUT, SHARE * float(inside.max()))
             if long:
@@ -1523,7 +1555,7 @@ class Marks:
     @staticmethod
     def signed(frame: str, marks: list) -> str:
         """The key of the patch of `marks` (to_repair) in a frame developed under the key `frame`."""
-        return hashlib.sha1(json.dumps([REPAIR, frame, [[m["r"], m["points"], bool(m.get("ir"))] for m in marks]]).encode()).hexdigest()
+        return hashlib.sha1(json.dumps([REPAIR, frame, [[m["r"], m["points"], INFRARED if m.get("ir") else False] for m in marks]]).encode()).hexdigest()
 
     def kept_patch(self, n: int, s: dict) -> dict | None:
         """The patch kept for frame n as it is now ({"rows", "cols", "words"} as `patch` gives), or None when there is
@@ -1588,8 +1620,8 @@ class Marks:
 
     def patch(self, n: int, s: dict, frame, progress=None, piece=None, step=None, waiting=None) -> dict | None:
         """What the repair replaces in frame n developed with the settings `s`: {"rows", "cols": the places,
-        "words": their 16-bit sRGB values, "marks": how many marks, "made": whether it was made just now, "key": the
-        key it is kept under}; None when
+        "words": their 16-bit sRGB values, "marks": how many marks, "idle": how many of the
+        infrared ones changed nothing, "made": whether it was made just now, "key": the key it is kept under}; None when
         nothing is marked. Kept in patch-N.npz under a key of the frame, the marks and REPAIR: asked for again, it is
         read back, and neither the model nor `frame` is touched. `frame()` gives the frame developed with `s`, 16 bit,
         sRGB, mirrored and turned; it is called only when the repair has to be made. `progress(done, total)` as in
@@ -1602,7 +1634,8 @@ class Marks:
             try:
                 with np.load(path) as kept:
                     if str(kept["key"]) == key:
-                        return {"rows": kept["rows"], "cols": kept["cols"], "words": kept["words"], "marks": len(marks), "made": False, "key": key}
+                        rows, cols = kept["rows"], kept["cols"]
+                        return {"rows": rows, "cols": cols, "words": kept["words"], "marks": len(marks), "idle": idle(marks, rows, cols), "made": False, "key": key}
             except Exception:  # missing, cut short or damaged: made again
                 return None
 
@@ -1653,7 +1686,7 @@ class Marks:
             self.out.mkdir(exist_ok=True)
             with atomic.writing(path) as f:
                 np.savez(f, key=np.array(key), rows=rows.astype(np.int32), cols=cols.astype(np.int32), words=words)
-            return {"rows": rows, "cols": cols, "words": words, "marks": len(marks), "made": True, "key": key}
+            return {"rows": rows, "cols": cols, "words": words, "marks": len(marks), "idle": idle(marks, rows, cols), "made": True, "key": key}
         finally:
             self.mending.release()
 
@@ -1716,7 +1749,7 @@ class Marks:
         with self.lock:
             same()
             entry = self.data["frames"].setdefault(str(n), {})
-            entry["repaired"] = {"marks": p["marks"], "pixels": int(len(p["rows"])), "frame": self.scan.frame_key(n, s), "of": p["key"]}
+            entry["repaired"] = {"marks": p["marks"], "idle": p["idle"], "pixels": int(len(p["rows"])), "frame": self.scan.frame_key(n, s), "of": p["key"]}
             entry["review"] = [v for v in entry.get("review", []) if v["verdict"] == "good"]  # what was bad is to be looked at again
             self.save()
 

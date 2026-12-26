@@ -85,10 +85,50 @@ class Defects(unittest.TestCase):
         all that was replaced in an owner's 1800 dpi frame). A person who marks even film still gets the whole brush."""
         picture = np.full((120, 120, 3), 0.3, dtype=np.float32)
         self.assertFalse(dust.defects(picture, [{"kind": "dust", "ir": True, "r": 5, "points": [[60, 60]]}]).any())
-        picture[56:64, 62:66] = 0.05  # only something dark under it, on a negative: not what the infrared saw
+        picture[30:90, 62:66] = 0.2  # only a dark bar of the picture under it, on a negative: not what the infrared saw
         self.assertFalse(dust.defects(picture, [{"kind": "dust", "ir": True, "r": 12, "points": [[60, 60]]}]).any())
         self.assertTrue(dust.defects(picture, [{"kind": "dust", "r": 12, "points": [[60, 60]]}])[60, 64])  # by hand it is replaced
         self.assertTrue(dust.defects(picture, [{"kind": "dust", "r": 5, "points": [[30, 30]]}])[30, 30])
+
+    def test_an_infrared_mark_takes_a_damage_of_the_emulsion_which_is_dark_on_a_negative(self):
+        """A hole or a scratch in the emulsion lets more light through: dark in the picture of a negative. The infrared marked
+        it, nothing was replaced, and the page called it repaired (issue 39)."""
+        rng = np.random.default_rng(1)
+        film = np.clip(0.6 + rng.normal(0, 0.01, (200, 200, 3)), 0, 1).astype(np.float32)
+        dot, stroke = {"ir": True, "r": 10, "points": [[60, 60]]}, {"ir": True, "r": 8, "points": [[100, 20], [100, 180]]}
+        hole = film.copy()
+        hole[57:63, 58:63] -= 0.15
+        hole[10:190, 99:102] -= 0.12  # the scratch runs on past both ends of its stroke
+        for positive, picture in ((False, hole), (True, 1 - hole)):  # on a slide it is light
+            with self.subTest(positive=positive):
+                mask = dust.defects(picture, [dot, stroke], positive)
+                self.assertTrue(mask[58:62, 59:62].all())
+                self.assertTrue(mask[30:170, 100].all())
+                self.assertLess(int(mask.sum()), 2500)  # not the whole of the brushes
+
+        edge, line, busy = film.copy(), film.copy(), film.copy()
+        edge[:, 64:] -= 0.3   # the picture under the brush: an edge, a line that runs on over the rim, a dark place on uneven film
+        line[59:62] -= 0.15
+        busy[::12, :] -= 0.2
+        busy[57:63, 58:63] -= 0.15
+        for name, picture in (("line", line), ("busy", busy)):
+            with self.subTest(name):
+                self.assertFalse(dust.defects(picture, [dot]).any())
+        self.assertFalse(dust.defects(edge, [dot])[:, 68:].any())  # its dark side stays
+
+    def test_marks_that_changed_nothing_are_counted(self):
+        marks = [{"ir": True, "r": 5, "points": [[20, 20]]}, {"ir": True, "r": 5, "points": [[60, 20]]}, {"r": 5, "points": [[90, 90]]},
+                 {"ir": True, "r": 5, "points": [[-40, 20]]}, {"ir": True, "r": 3, "points": [[60, 60], [90, 60]]}]
+        self.assertEqual(dust.idle(marks, np.array([21, 60]), np.array([22, 75])), 2)  # one by hand is none of them
+        self.assertEqual(dust.idle(marks, np.array([], int), np.array([], int)), 4)
+
+    def test_only_the_repairs_of_infrared_marks_are_made_again(self):
+        """The rule for infrared marks has a version of its own: a frame marked by hand keeps its repair."""
+        by_hand, infrared = [{"r": 5, "points": [[1, 2]]}], [{"r": 5, "points": [[1, 2]], "ir": True}]
+        before = [dust.Marks.signed("frame", m) for m in (by_hand, infrared)]
+        with mock.patch.object(dust, "INFRARED", dust.INFRARED + 1):
+            after = [dust.Marks.signed("frame", m) for m in (by_hand, infrared)]
+        self.assertEqual([a == b for a, b in zip(before, after)], [True, False])
 
     def test_the_pieces_are_those_of_the_plain_walk(self):
         """pieces() no longer looks through the whole frame for every piece: the same pieces in the same order."""

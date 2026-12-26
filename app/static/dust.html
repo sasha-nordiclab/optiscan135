@@ -217,7 +217,8 @@ function draw() {
   $('repair-note').textContent = job && job.running && job.what == 'infrared' ? 'Waiting for the infrared picture…' : job && job.running ? going()[1]
     : !marks.length ? 'Nothing is marked in this frame yet.' : !repairedInfo ? `${some(marks.length)}, not repaired yet.`
     : st.unknown ? 'The marks were changed after the repair: press Repair again.'
-    : st.stale ? `Repaired with ${some(repairedInfo.marks)}; since then ${[st.fresh ? st.fresh + ' made' : '', st.gone ? st.gone + ' rubbed out' : ''].filter(Boolean).join(' and ')}: press Repair again.` : `Repaired with ${some(repairedInfo.marks)}.`;
+    : st.stale ? `Repaired with ${some(repairedInfo.marks)}; since then ${[st.fresh ? st.fresh + ' made' : '', st.gone ? st.gone + ' rubbed out' : ''].filter(Boolean).join(' and ')}: press Repair again.` : `Repaired with ${some(repairedInfo.marks)}.`
+      + (repairedInfo.idle ? ` ${repairedInfo.idle} of them, from the infrared picture, changed nothing: the picture shows no dust there. Mark by hand what you still see.` : '');
   clearTimeout(keeping); keeping = setTimeout(remember, 250);
   $('good').classList.toggle('on', !!b && verdict(b) == 'good'); $('bad').classList.toggle('on', !!b && verdict(b) == 'bad');
 }

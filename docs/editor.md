@@ -358,7 +358,10 @@ and their mean probability is at least `SURE`.
   (`joins.carry_settings`).
 - What is replaced under a mark (`dust.defects`): for a mark made by hand, whatever differs most from the film around, lighter
   or darker, and the whole brush where nothing stands out. For a mark from the infrared picture (`"ir"`), only the side dust
-  lies on (lighter in the picture of a negative, darker in a slide), and nothing where nothing stands out there. Measured
+  lies on (lighter in the picture of a negative, darker in a slide). Where nothing stands out there, the other side is taken for a damage of the emulsion only (`dust.damage`,
+  since 2026-12-26, issue 39): `DAMAGE` = 4 times what the film around differs, and not at the rim of a dot. By a threshold alone
+  (0.08) 169 of 6343 marks of nine owners' frames took that side, nearly all of them picture; by this rule 18, all damage. The
+  marks that changed nothing are counted (`idle`), and the page says how many. Measured
   2026-12-24 on a 3600 dpi frame (754 marks: 145,013 -> 136,154 pixels replaced, no speck left beside a repainted bar) and on an
   owner's 1800 dpi frame (1259 marks: 359,558 -> 217,106, pieces for the model 85 -> 69).
 - A place on even film is filled without the model (`dust.fill_even`, since 2026-12-24). Every connected place of what is

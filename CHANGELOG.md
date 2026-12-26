@@ -12,6 +12,10 @@ Settings › General › About and in `optiscan --version`.
 - **Dust: All frames** repairs every marked frame of the scan in one go. On scans with an infrared picture it first finds the dust in
   frames not opened in Dust yet. Stop keeps the frames that are done, and other frames can be looked at meanwhile. Asked for by
   alfonscarpio.
+- **Dust: holes and scratches in the emulsion** that show dark on a negative (light on a slide) are repaired under their infrared
+  marks too where the film around them is even; the marks were counted as repaired and nothing was done. After a repair the page
+  now says how many infrared marks changed nothing. Frames with infrared marks repaired before want Repair once more, or All
+  frames. Reported by sipkewoudstra.
 - **Windows of the strip holder without film** are not ticked for Scan and not counted: "4 frames, 2 empty".
 
 ## 0.3.3 (2026-12-26)
