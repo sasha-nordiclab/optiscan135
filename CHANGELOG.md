@@ -5,7 +5,7 @@ Settings › General › About and in `optiscan --version`.
 
 ## 0.3.2 (2026-12-25)
 
-This version has not run on a scanner yet, like 0.3.0 and 0.3.1.
+This version has not run on a scanner yet. 0.3.0 has: an owner of a 135i scanned colour and black and white film with it.
 
 - **Dust repair is quicker on very dirty frames**, where 0.3.0 had become slower than before: marks and small specks are worked on many
   at a time. A 3600 dpi frame with about 17,700 marks took 29 seconds instead of 43 on an M3. The picture is the same. Found by tsaijack.
