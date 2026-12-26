@@ -156,6 +156,22 @@ class SameFile(unittest.TestCase):
         self.assertEqual(json.dumps(said, default=sorted), json.dumps(self.plain[0], default=sorted))
         self.assertFalse(any(k.startswith("ahead") or "sensor.raw" in k for k in there), sorted(there))
 
+    def test_a_process_that_is_gone_is_noticed_where_the_pipe_does_not_tell(self):
+        """Windows: the wait at the pipe of a process that is gone goes on (issue 41)."""
+        a = object.__new__(ahead.Ahead)
+        a._conn, a._process = mock.Mock(), mock.Mock()
+        a._conn.poll.return_value, a._process.is_alive.side_effect = False, [True, True, False]
+        with self.assertRaisesRegex(RuntimeError, "frame 2 is gone"):
+            a._answer(2)
+        self.assertLessEqual(max(call.args[0] for call in a._conn.poll.call_args_list), ahead.LOOK_SECONDS)
+        # it answered and went between two looks: the answer counts
+        a._conn.poll.side_effect, a._process.is_alive.side_effect, a._conn.recv.return_value = [False, True, True], [False], {"said": 1}
+        self.assertEqual(a._answer(2), {"said": 1})
+        # alive and silent: given up in the end
+        a._conn.poll.side_effect, a._process.is_alive.side_effect = None, None
+        with mock.patch.object(ahead, "FRAME_SECONDS", 0), self.assertRaises(TimeoutError):
+            a._answer(2)
+
     def test_other_still_lines_at_the_end_of_the_run_and_the_frames_are_made_anew(self):
         def other(r, a):
             a._queue.put(lambda folder: (folder / driver_file("white")).write_bytes(b"\0" * 6 * PIXELS))

@@ -16,6 +16,7 @@ import queue
 import shutil
 import signal
 import threading
+import time
 from pathlib import Path
 
 import jsonfile
@@ -26,6 +27,7 @@ from optiscan.picture import wide
 
 FOLDER = "ahead"
 FRAME_SECONDS = 300  # a frame of eight passes takes about a minute; a process that says nothing for so long is given up
+LOOK_SECONDS = 1.0   # so often the process is looked at while a frame is waited for
 RUN = ("line_pixels", "dpi", "dark_white", "white", "by_exposure")  # what wide.develop goes by in sensor.json, for a pass of a known exposure
 
 
@@ -111,14 +113,23 @@ class Ahead:
                     raise RuntimeError("the still lines are not known")
                 passes = [(n, self.job.passes[n - 1]) for n in self.numbers[what]]
                 self._conn.send({**self._task, "frame": what, "passes": passes, "chosen": self.job.chosen[what - 1]})
-                if not self._conn.poll(FRAME_SECONDS):
-                    raise TimeoutError(f"frame {what} took more than {FRAME_SECONDS} s")
-                said = self._conn.recv()
+                said = self._answer(what)
                 if "error" in said:
                     raise RuntimeError(said["error"])
                 self.made[what] = said
             except Exception as e:
                 self.problem = self.problem or f"{type(e).__name__}: {e}"
+
+    def _answer(self, frame: int) -> dict:
+        """What the process says of the frame it was given. On a Mac the wait is over when the process is gone; on Windows
+        the pipe says nothing of it, and the end of the scan stood still for all of FRAME_SECONDS (issue 41)."""
+        until = time.monotonic() + FRAME_SECONDS
+        while not self._conn.poll(LOOK_SECONDS):
+            if not self._process.is_alive() and not self._conn.poll(0):  # its last word may still be in the pipe
+                raise RuntimeError(f"the process making frame {frame} is gone")
+            if time.monotonic() > until:
+                raise TimeoutError(f"frame {frame} took more than {FRAME_SECONDS} s")
+        return self._conn.recv()
 
     def _end(self) -> None:
         """The thread and the process over; the process is given a moment to go by itself."""
