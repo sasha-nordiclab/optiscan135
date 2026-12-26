@@ -163,11 +163,11 @@ def measure_auto(pictures, strip: dict | None = None) -> dict:
         out = {k: strip[k] for k in ("auto", "low", "high", "balance", "exposure")}
         ds = [auto_density(p, out) for p in pics]
     else:
-        low, high = negative.levels(pics)
+        low, high = negative.levels(negative.with_film(pics))
         low = np.minimum(low, np.asarray(high) / 2.0)  # a strip with nothing on it: a span all the same
         out = {"auto": True, "low": np.asarray(low).tolist(), "high": np.asarray(high).tolist(), "balance": film_balance(low, high).tolist()}
         ds = [auto_density(p, out) for p in pics]
-        out["exposure"] = exposure_of(ds)
+        out["exposure"] = exposure_of([auto_density(p, out) for p in negative.with_film(pics)])  # not of the windows without film
     out["frames"] = []
     for d in ds:
         shift = float(np.log10(exposure_of([d]) / out["exposure"]) / chain.RANGE)
@@ -203,8 +203,8 @@ def measure(pictures, strip: dict | None = None, positive: bool = False, stock: 
         low, high, balance = (np.asarray(strip[k]) for k in ("low", "high", "balance"))
         exposure = float(strip["exposure"])
     else:
-        low, high = negative.levels(pics)
-        balance, exposure = negative.look(pics, low, high, chain.RANGE, 0.18, True, None, True)
+        low, high = negative.levels(negative.with_film(pics))
+        balance, exposure = negative.look(negative.with_film(pics), low, high, chain.RANGE, 0.18, True, None, True)
         if stock:
             balance = negative.stock_balance(low, high, stock)
     per_frame = []

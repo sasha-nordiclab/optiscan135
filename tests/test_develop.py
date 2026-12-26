@@ -93,6 +93,19 @@ class NumbersOfTheWholeFilm(unittest.TestCase):
         self.assertEqual(within["frames"], film["frames"][:1])  # the frame comes out as it does in the scan of the whole film
         self.assertEqual(len(within["frames"]), 1)
 
+    def test_windows_without_film_are_not_the_film(self):
+        """A strip shorter than the holder: the bare light of the empty windows is not the base of the film, nor its
+        exposure (a strip of two frames in the holder of six had 65535 as its base in the three colours, and came out blue)."""
+        frame = negative.window(made_up(smooth=True), *WINDOW)
+        bare = np.full_like(frame, 65535)
+        for auto in (False, True):
+            film, short = develop.measure([frame, frame], auto=auto), develop.measure([frame, frame, bare, bare, bare, bare], auto=auto)
+            for k in ("low", "high", "balance", "exposure"):
+                self.assertEqual(short[k], film[k], (auto, k))
+            self.assertEqual(short["frames"][:2], film["frames"])
+            self.assertEqual(len(short["frames"]), 6)  # a window stays a frame of the scan, whatever is in it
+        self.assertEqual(develop.measure([bare], auto=True)["high"], [65535.0] * 3)  # nothing but light: measured as it is
+
 
 @unittest.skipIf(np is None, "numpy is not installed")
 class NumbersWhateverTheSize(unittest.TestCase):
