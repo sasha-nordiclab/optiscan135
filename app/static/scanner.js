@@ -220,7 +220,7 @@ function handNote() {
   if (e === null) text = "No preview of this frame: a quick pass finds its exposure first.";
   else {
     const passes = [e, ...(colours && a ? a.sweep.filter((x) => x >= 1.3 * e) : [])];
-    const infrared = pref("infrared", true) !== false;
+    const infrared = pref("infrared", true) !== false && !$("app").classList.contains("next-bw");  // as scanner.infrared_wanted
     const seconds = passes.reduce((s, x) => s + offers.seconds[dpi] * x + AROUND, 0) + (infrared && !snap.infrared_ready ? offers.infrared_seconds + AROUND : 0);
     text = `${passes.length > 1 ? `Passes at ${passes.join(", ")}` : `Exposure ${e}`}: about ${seconds < 90 ? `${Math.round(seconds / 5) * 5} s` : `${(seconds / 60).toFixed(1)} min`}${!infrared ? "" : snap?.infrared_ready ? ", infrared is there from the preview" : " with infrared"}.`;
     if (a && e > a.advised) text += ` Above ${a.advised} the thinnest places are cut off.`;

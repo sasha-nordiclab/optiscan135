@@ -93,6 +93,14 @@ def film_choice(scans: Path) -> str:
     return film_said(jsonfile.read(Path(scans) / PREFS_FILE)) or "colour"
 
 
+def infrared_wanted(scans: Path, model: str | None = None) -> dict:
+    """infrared_choice for the film in the scanner: "capture" is off for black and white film too (the author, 2026-12-26).
+    Its silver is as dark in infrared as dust, so the pass took its time and nothing was marked from it. The choice itself,
+    which a stored scan goes by, stays as it was made."""
+    choice = infrared_choice(scans, model)
+    return {**choice, "capture": choice["capture"] and film_choice(scans) != "bw"}
+
+
 def holder_choice(scans: Path) -> str:
     """The holder the person named in the settings (editor.json "holder" of the scans folder `scans`), one of
     framefind.CHOICES: "auto" (found in the preview: optiscan/framefind.py) unless it says "strip", "panorama" or
@@ -1293,7 +1301,7 @@ class Station(LivePicture):
     def _frame(self, dpi: int, exposure, mirror: bool, colours: bool = False) -> None:
         driver, preview = self._driver, dpi == editor8200i.PREVIEW_DPI
         of, said = driver.of, {}
-        capture = infrared_choice(self.scans, driver.name)["capture"]  # Settings, "Infrared capture"
+        capture = infrared_wanted(self.scans, driver.name)["capture"]  # Settings, "Infrared capture", and the film
         lost, stopped = [], None  # what of the frame a failure or a Stop left out, and what the person was told of that
         infra, infra_from = None, "scan"
         if preview:
@@ -1841,24 +1849,25 @@ class Station(LivePicture):
 
     def _infrared_dpi(self) -> int | None:
         """The lines per inch of the infrared pass of its own that a scan of frames is to make, or None: the scanner
-        has no infrared light, the person switched it off or chose the other way, or the driver makes no such pass.
+        has no infrared light, the person switched it off or chose the other way, the film is black and white, or the
+        driver makes no such pass.
         Tells the driver, so that the calibration of its next run takes the white lines of that light."""
         driver = self._driver
         if driver is None or not hasattr(driver, "infrared_separate"):
             return None
-        choice = infrared_choice(self.scans, self.snapshot().get("model") or "")
+        choice = infrared_wanted(self.scans, self.snapshot().get("model") or "")
         wanted = choice["capture"] and choice["mode"] == "separate"
         driver.infrared_separate = wanted
         return choice["dpi"] if wanted else None
 
     def _infrared_for(self, strip: bool) -> tuple:
         """(the lines per inch of the infrared pass of a scan of frames to come, or None; why there is none although the
-        person has infrared capture on, a sentence, or None). `strip`: the scan goes on in the run a preview opened, which
+        person has infrared capture on and the film is not black and white, a sentence, or None). `strip`: the scan goes on in the run a preview opened, which
         has infrared only when its calibration took the white lines of that light."""
         dpi, driver = self._infrared_dpi(), self._driver
         if dpi:
             return (dpi, None) if not strip or getattr(driver, "strip_infrared", False) else (None, NO_WHITE)
-        asked = hasattr(driver, "infrared_separate") and infrared_choice(self.scans, self.snapshot().get("model") or "")["capture"]
+        asked = hasattr(driver, "infrared_separate") and infrared_wanted(self.scans, self.snapshot().get("model") or "")["capture"]
         return None, NO_TOGGLE if asked else None
 
     def _strip_of(self, name: str) -> str:

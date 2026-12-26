@@ -150,6 +150,25 @@ class HttpTest(unittest.TestCase):
         self.assertEqual(server.infrared_offer("OpticFilm 135", None)["offered"], False)
         self.assertEqual(server.infrared_offer("OpticFilm 135i", None)["offered"], True)
 
+    def test_a_135i_makes_no_infrared_pass_of_black_and_white_film(self):
+        """Neither the pass nor the white lines for it; the setting itself stays on for the next colour film."""
+        with tempfile.TemporaryDirectory() as t:
+            scans = Path(t)
+            station = scanner.Station(scans=scans)
+            station._driver = driver = SimpleNamespace(infrared_separate=False, strip_infrared=True)
+            prefs = scans / scanner.PREFS_FILE
+            with mock.patch.object(station, "snapshot", return_value={"model": models.OF135I.name}):
+                for kept, dpi in (({}, 1800), ({"film": "bw"}, None), ({"bw": True}, None), ({"film": "positive"}, 1800), ({"film": "colour", "infrared": False}, None)):
+                    with self.subTest(kept):
+                        prefs.write_text(json.dumps(kept))
+                        self.assertEqual(station._infrared_for(False), (dpi, None))
+                        self.assertEqual(driver.infrared_separate, dpi is not None)
+                prefs.write_text('{"film": "bw"}')
+                self.assertTrue(scanner.infrared_choice(scans, models.OF135I.name)["capture"])
+                driver.strip_infrared = False  # the preview was made as of black and white film: colour now wants another
+                prefs.write_text('{"film": "colour"}')
+                self.assertEqual(station._infrared_for(True), (None, scanner.NO_WHITE))
+
     def test_a_scan_with_an_infrared_picture_offers_the_setting_without_a_scanner(self):
         folder = Path(self.tmp.name) / "scan"
         folder.mkdir()

@@ -218,7 +218,7 @@ In a scan's folder:
   the `Station` makes `infrared.raw` of it (`infrared_parts`, `join_infrared` in `app/joins.py`).
 - A 135i with the vendor's Toggle pass (colour and infrared lines in turn), from the command line
   (`optiscan scan --infrared`): `picture.infrared.write_toggle` splits the lines into `pass.raw` and `infrared.raw`.
-- An 8200i or 8300i in the editor, with infrared capture chosen: `Station._frame` makes a second pass of the same window and
+- An 8200i or 8300i in the editor, with infrared capture chosen and the film not black and white: `Station._frame` makes a second pass of the same window and
   appends it (`editor8200i.infrared_layer`, `as_infrared`).
 
 The lines of a frame that has no infrared are 65535 there, clear film without marks: frames added to a scan without

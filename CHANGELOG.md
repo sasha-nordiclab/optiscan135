@@ -19,6 +19,8 @@ Settings › General › About and in `optiscan --version`.
 - **Dust: a fault of the sensor is no scratch.** Dirt on the sensor or a pixel gone bad after the calibration drew a line along the
   whole infrared picture, and Dust marked it as a scratch in every frame. Such a line stands in the same pixels all along the
   frame, where a scratch of the film wanders; it is now left out. Redo from infrared does it for frames marked before.
+- **Black and white film: no infrared pass** on the 135i and 8200i. Silver is as dark in infrared as dust, so nothing was marked
+  from it, and the pass only took time. Set Film to B&W before the preview.
 - **Settings and calibration left behind in Documents/OptiScan**: when the program could not read them there while it moved to
   the new scans folder (a file taken off the disk by iCloud Drive), it never tried again and said nothing. Now it tries at every
   start until they are there, and Settings › General names what is missing. A calibration lost that way comes back by itself.

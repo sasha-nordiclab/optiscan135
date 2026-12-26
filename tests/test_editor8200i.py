@@ -807,6 +807,23 @@ class AFilmThroughTheStation(unittest.TestCase):
         second = json.loads((out / "cut.json").read_text())["windows"][1]
         self.assertTrue((stored[second[0]:second[1]] == 65535).all())
 
+    def test_black_and_white_film_gets_no_infrared_pass(self):
+        """Neither after the preview nor with the scan, and the infrared of a preview made before Film was set is not used."""
+        _, asked = self.infrared_asked()
+        prefs = self.dir / "scans" / scanner.PREFS_FILE
+        prefs.parent.mkdir(exist_ok=True)
+        self.assertTrue(self.scan(600)["infrared_ready"])
+        prefs.write_text(json.dumps({"film": "bw"}))
+        s = self.scan(1200)
+        self.assertFalse((Path(s["last_scan"]) / "infrared.raw").exists())
+        self.assertNotIn("infrared", self.entry(s))  # not "missing": none was wanted
+        self.assertNotIn("without infrared", s["message"] or "")
+        self.assertFalse(self.scan(600)["infrared_ready"])
+        self.assertEqual(asked, [(600, False), (1200, True), (1200, False), (600, False)])
+        prefs.write_text(json.dumps({"film": "positive"}))  # a slide is dyes, as a colour negative
+        self.scan(1200)
+        self.assertEqual(asked[-2:], [(1200, False), (1200, True)])
+
     def test_the_infrared_pass_is_at_1200_whatever_the_frame(self):
         self.station.prepare()
         wait(self.station)

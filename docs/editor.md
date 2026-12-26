@@ -364,6 +364,9 @@ and their mean probability is at least `SURE`.
   is compared in 8 pieces; a fault is at least 2.5 % dark, or twice as noisy as its neighbours, in the same pixels in each of
   them. Ten real frames (135i, 8200i) have none, their scratch along the strip stays marked, and of 420 faults put into
   them 412 were found. Before, 5 % of dark made a scratch of the whole length.
+- Black and white film gets no infrared pass (`scanner.infrared_wanted`, since 2026-12-26), after an 8200i's preview neither, and
+  a 135i's calibration takes no white lines for it. Colour chosen after such a preview: the scan says that the preview is to be
+  made again.
 - What is replaced under a mark (`dust.defects`): for a mark made by hand, whatever differs most from the film around, lighter
   or darker, and the whole brush where nothing stands out. For a mark from the infrared picture (`"ir"`), only the side dust
   lies on (lighter in the picture of a negative, darker in a slide). Where nothing stands out there, the other side is taken for a damage of the emulsion only (`dust.damage`,
