@@ -9,6 +9,9 @@ Settings › General › About and in `optiscan --version`.
   pictures and the lengths they leave. A clear band across a lone panorama no longer cuts it in two, two frames with a very narrow
   gap are no longer one, blank film is no frame, and one picture as long as the holder stays whole. Where the picture leaves it
   open, Split and Merge in Cut are still there.
+- **Dust: All frames** repairs every marked frame of the scan in one go. On scans with an infrared picture it first finds the dust in
+  frames not opened in Dust yet. Stop keeps the frames that are done, and other frames can be looked at meanwhile. Asked for by
+  alfonscarpio.
 - **Windows of the strip holder without film** are not ticked for Scan and not counted: "4 frames, 2 empty".
 
 ## 0.3.3 (2026-12-26)

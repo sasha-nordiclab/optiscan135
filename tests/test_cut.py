@@ -371,7 +371,7 @@ class Served(unittest.TestCase):
         code, d = self.j("/api/export", {"format": "tiff", "frames": [1]})
         self.assertEqual(code, 200)
         self.assertNotIn("dust", d)  # nothing is marked: nothing to say
-        self.assertEqual(self.j("/api/dust/marks/1", {"marks": [{"kind": "dust", "r": 6, "points": [[200, 100]]}]}, method="PUT"), (200, {"kept": 1}))
+        self.assertEqual(self.j("/api/dust/marks/1", {"marks": [{"kind": "dust", "r": 6, "points": [[200, 100]]}]}, method="PUT"), (200, {"kept": 1, "waits": True}))
         code, shown = self.call("/api/dust/frame/1.jpg")
         self.assertEqual((code, shown[:2]), (200, b"\xff\xd8"))
         marks = dust.marks_of(server.Handler.scan)

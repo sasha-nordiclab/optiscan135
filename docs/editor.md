@@ -332,6 +332,14 @@ and their mean probability is at least `SURE`.
   fetched the developed frame again (12 MB, 2 s).
 - A repair goes on while another window is shown, and its bar is found again. Stop (in the place of Repair while it runs) ends
   it after the piece in work: the frame stays as it was, and the pieces already made are kept for the next Repair.
+- All frames (beside Repair, since 2026-12-26; `Marks.repair_all`, POST `/api/dust/repair`) repairs every frame that waits for it, one
+  after another: marks that are not repaired as they are now, or an infrared picture nobody has looked through yet (its marks are
+  put in first, by the same rule as when the frame is opened; not for black and white film). The frame's own Repair is what runs,
+  so the result is the same. A frame that fails is named at the end with the reason and the others go on; Stop ends the run and
+  leaves what is repaired. Other frames can be opened, marked and checked meanwhile; the cut cannot change until it ends. The
+  count on a card turns green when the repair is of the marks of now. Tried 2026-12-26 on a copy of a six-frame 3600 dpi pass with
+  a drawn infrared picture, on an M3: 13.5 s for the strip (5 frames of 80 to 200 marks, one without any). Not tried on a scan of
+  an owner. Each repaired frame leaves about 210 MB in `dust-marks` (`frame-N.npy`, `repaired-N.tif`), as before.
 - The model of the repair is `lama_lean.onnx`, made from `lama_fp32.onnx` by `tools/lean_lama.py` (needs `onnx`; without the file
   the original is taken, on the processor). On a Mac with an Apple chip it runs on the graphics chip (`session_of` in
   `app/dust.py`), small places sixteen in one picture (`together`). Measured 2026-12-25 on an M3 only: 0.56 to 0.8 s a piece, 2.8 s

@@ -82,6 +82,12 @@ is what lies in box K of the frame, 8 bit, for the page to show until the whole 
 gave for a piece is kept in fills-N.npz under a hash of the piece and of what was hidden in it (`remembered`):
 the model gives the same for the same piece, so a repair after one more mark asks the model for the pieces that
 changed and takes the others from there, value for value.
+
+"All frames" of the page (POST repair without a number, `Marks.repair_all`) is the same job over every frame that has
+something to repair (`waits`), one after another: the infrared marks are put in where nobody has opened the frame yet, then
+the frame is repaired as by its own Repair. `job` has "queue" (the frames), "turn" (which of them is at work) and what became
+of those before it: "repaired", "empty" (nothing to mark was found) and "failed" (with the reason; the others go on). Stop ends
+the whole run, and what is repaired by then stays.
 """
 
 from __future__ import annotations
@@ -898,6 +904,7 @@ def parted(points: list, within) -> tuple[list, list]:
 
 
 IDLE = {"step": "", "pieces": 0, "of": 0, "boxes": [], "at": 0.0, "piece_s": None}  # of a job that has not said more yet
+ALONE = {"queue": [], "turn": 0, "repaired": [], "empty": [], "failed": []}  # of a job of one frame; of all frames: see the module's docstring
 
 
 class Marks:
@@ -924,7 +931,7 @@ class Marks:
         # held in this order when more than one is: mending, making(n), lock (the module's docstring says what each is for)
         self.lock, self.makings, self.mending = threading.Lock(), {}, threading.Lock()
         self.rooms = threading.BoundedSemaphore(DEVELOPING)
-        self.job = {"what": "repair", "frame": 0, "running": False, "done": 0, "total": 0, "error": None, **IDLE}  # never another dict: shared
+        self.job = {"what": "repair", "frame": 0, "running": False, "done": 0, "total": 0, "error": None, **IDLE, **ALONE}  # never another dict: shared
         # of the folder: the Marks of the scan made last (a scan keeps its own Marks itself, marks_of), the frame the page
         # asked for last (`want`) and what the pieces of the running repair put in (`crops`: piece -> PNG)
         self.shared = {"latest": self, "wanted": None, "crops": {}}
@@ -1279,6 +1286,20 @@ class Marks:
         key = (self.entry(n).get("repaired") or {}).get("frame")
         return bool(key) and (self.out / f"repaired-{n}.jpg").exists() and key == self.scan.frame_key(n, self.settings(n) if s is None else s)
 
+    def is_current(self, n: int, s: dict) -> bool:
+        """Whether the repair of frame n (`is_repaired`) is of the marks of now: "of" is their key; a record from before it
+        was kept: the kept patch says."""
+        done = self.entry(n)["repaired"]
+        return done["of"] == self.patch_key(n, s)[1] if "of" in done else self.kept_patch(n, s) is not None
+
+    def waits(self, n: int, s: dict | None = None) -> bool:
+        """Whether "All frames" has something to do in frame n: marks that are not repaired as they are now, or an
+        infrared picture nobody has looked through yet."""
+        s = self.settings(n) if s is None else s
+        if self.infrared_due(n, s):
+            return True
+        return self.marked(n) and not (self.is_repaired(n, s) and self.is_current(n, s))
+
     def kept(self, n: int) -> dict:
         s = self.settings(n)
         try:
@@ -1301,8 +1322,8 @@ class Marks:
             note["infrared_bw"] = True
         e = self.entry(n)
         done = e.get("repaired") if self.is_repaired(n, s) else None
-        if done:  # "current": the repair is of the marks of now ("of" is their key; a record from before it was kept: the kept patch says)
-            done = {**done, "current": done["of"] == self.patch_key(n, s)[1] if "of" in done else self.kept_patch(n, s) is not None}
+        if done:
+            done = {**done, "current": self.is_current(n, s)}
         return {"marks": e.get("marks", []), "checked": e.get("checked", []), "review": e.get("review", []), "repaired": done, **note}
 
     # ---- dust from the infrared picture of a 135i scan ----
@@ -1350,17 +1371,20 @@ class Marks:
         """Whether the infrared marks of frame n are held back only because the film is black and white."""
         return bool(getattr(self.scan, "bw", False)) and not self.infrared_done(n) and self.has_infrared() and self.infrared_on()
 
+    def infrared_due(self, n: int, s: dict | None = None) -> bool:
+        """Whether the infrared marks are still to be put in for frame n as it is cut now (`infrared_once`)."""
+        return not (self.infrared_done(n, s) or getattr(self.scan, "bw", False) or not self.has_infrared() or not self.infrared_on())
+
     def infrared_once(self, n: int, s: dict | None = None) -> int | None:
         """Puts the infrared marks into the record of frame n if that was never done for the frame as it is cut
         now, and returns how many; None when there is nothing to do: done for this cut before (whatever the person
         has made of the marks since), no infrared picture, switched off in the settings, or black and white film
         (silver is as dark in infrared as dust; see the module's docstring). A record of another cut that has marks
         goes to "aside" (`fresh`)."""
-        nothing = lambda: self.infrared_done(n, s) or getattr(self.scan, "bw", False) or not self.has_infrared() or not self.infrared_on()  # noqa: E731
-        if nothing():  # asked before the lock: the marks of a frame that is being developed do not wait for it
+        if not self.infrared_due(n, s):  # asked before the lock: the marks of a frame that is being developed do not wait for it
             return None
         with self.making(n):
-            if nothing():
+            if not self.infrared_due(n, s):
                 return None
             found = self.infrared_found(n, s)
             self.fresh(n, s)
@@ -1433,11 +1457,12 @@ class Marks:
         return np.ascontiguousarray(develop.orient(picture, self.scan.mirror, self.geometry(n)["rotation"]))
 
     # ---- the jobs: one at a time, the page polls `job` ----
-    def start(self, what: str, n: int) -> bool:
+    def start(self, what: str, n: int, queue: list | None = None) -> bool:
+        """`queue`: the frames of "All frames", n the first of them."""
         with self.lock:
             if self.job["running"]:
                 return False
-            self.job.update({"what": what, "frame": n, "running": True, "done": 0, "total": 0, "error": None, **IDLE, "boxes": [], "stop": False, "stopped": False, "at": time.monotonic()})
+            self.job.update({"what": what, "frame": n, "running": True, "done": 0, "total": 0, "error": None, **IDLE, **ALONE, "queue": queue or [], "stop": False, "stopped": False, "at": time.monotonic()})
             if what == "repair":
                 self.shared["crops"] = {}  # those of the repair before were for the page to show until that repair was there
         threading.Thread(target=self._run, args=(what, n), daemon=True).start()
@@ -1459,10 +1484,17 @@ class Marks:
     def start_repair(self, n: int) -> bool:
         return self.start("repair", n)
 
+    def start_all(self) -> bool | None:
+        """Repair of every frame that waits for one, in their order. None when none does, False when a job runs."""
+        queue = [n for n in range(1, self.count + 1) if self.waits(n)]
+        return self.start("repair", queue[0], queue) if queue else None
+
     def _run(self, what: str, n: int) -> None:
         import traceback
         try:
-            if what == "repair":
+            if self.job["queue"]:
+                self.repair_all(self.job["queue"])
+            elif what == "repair":
                 self.repair(n)
             else:
                 self.infrared_redo(n)
@@ -1688,6 +1720,49 @@ class Marks:
             entry["review"] = [v for v in entry.get("review", []) if v["verdict"] == "good"]  # what was bad is to be looked at again
             self.save()
 
+    def repair_all(self, queue: list) -> None:
+        """The job of "All frames": the frames of `queue` one after another. A frame that cannot be repaired is noted with
+        its reason and the next one begun; without the model nothing is, and the job ends there. The editor may open the
+        folder again meanwhile: a frame is known by its window, and the scan made last is the one that is repaired."""
+        window = lambda w: tuple(int(v) for v in w)  # noqa: E731
+        windows, ready = [window(self.scan.windows[n - 1]) for n in queue], False
+        for turn, (n, at) in enumerate(zip(queue, windows)):
+            self.go_on()
+            m = self.shared["latest"]
+            now = [window(w) for w in m.scan.windows]
+            if at not in now:
+                self.job["failed"] = self.job["failed"] + [{"frame": n, "why": "it was cut anew meanwhile"}]
+                continue
+            n = n if n <= len(now) and now[n - 1] == at else now.index(at) + 1
+            with self.lock:
+                self.shared["crops"] = {}
+                self.job.update({"frame": n, "turn": turn, "done": 0, "total": 0, **IDLE, "at": time.monotonic()})
+            try:
+                if m.infrared_due(n):
+                    m.step("infrared")
+                    m.infrared_once(n)
+                    m.go_on()
+                if not m.marked(n):
+                    self.job["empty"] = self.job["empty"] + [n]
+                    continue
+            except Stopped:
+                raise
+            except Exception as e:
+                self.job["failed"] = self.job["failed"] + [{"frame": n, "why": f"its infrared picture could not be read ({type(e).__name__}: {e})"}]
+                continue
+            if not ready:  # before a frame is developed for it: without the model it would be the same with every frame
+                m.step("model")
+                m.fill or lama()
+                ready = True
+            try:
+                m.repair(n)
+            except Stopped:
+                raise
+            except Exception as e:
+                self.job["failed"] = self.job["failed"] + [{"frame": n, "why": str(e) or type(e).__name__}]
+            else:
+                self.job["repaired"] = self.job["repaired"] + [n]
+
 
 _open: dict | None = None  # the folder of a scan -> the Marks of the scan the editor made of it last
 _open_lock = threading.Lock()
@@ -1729,6 +1804,7 @@ def route(h, method: str, parts: list, scan) -> None:
                        "marked": {n: len(f.get("marks", [])) for n, f in frames.items()},
                        "checked": {n: len(f.get("checked", [])) for n, f in frames.items()},
                        "repaired": [n for n, s in now.items() if m.is_repaired(n, s)],
+                       "waiting": [n for n, s in now.items() if m.waits(n, s)],  # what "All frames" would go through
                        # for the page to lay a quick picture out before the frame is developed, and to know a frame it has shown before
                        "sizes": {n: m.geometry(n, s)["size"] for n, s in now.items()},
                        "keys": {n: hashlib.sha1(str(scan.frame_key(n, s)).encode()).hexdigest()[:16] for n, s in now.items()},
@@ -1737,6 +1813,11 @@ def route(h, method: str, parts: list, scan) -> None:
         job = dict(m.job)
         job["since"] = round(max(0.0, time.monotonic() - job.pop("at")), 2)  # in the step or the piece it is at
         return h.json(job)
+    if method == "POST" and parts == ["repair"]:
+        started = m.start_all()
+        if started is None:
+            return h.json({"error": "nothing is left to repair: every marked frame is repaired already"}, 400)
+        return h.json({"started": m.job["queue"]} if started else {"error": "a repair or a search is running"}, 200 if started else 409)
     if method == "POST" and parts == ["stop"]:
         return h.json({"stopping": m.stop()})
     if len(parts) != 2:
@@ -1771,7 +1852,7 @@ def route(h, method: str, parts: list, scan) -> None:
         return h.json(m.kept(n))
     if method == "PUT" and what == "marks":
         m.put(n, h.body())  # marks of another cut of the frame go aside first (Marks.fresh)
-        return h.json({"kept": len(m.entry(n).get("marks", []))})
+        return h.json({"kept": len(m.entry(n).get("marks", [])), "waits": m.waits(n)})
     if method == "POST" and what == "repair":
         try:
             m.fit(n)
