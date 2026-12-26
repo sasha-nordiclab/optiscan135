@@ -42,4 +42,5 @@
 #app.tab-scan #sv-patch:not([hidden]) { display: block; }
 #sv-patch.held { cursor: grabbing; }
 
-#app.bw :is(#sv-pass, #sv-loupe canvas) { filter: grayscale(1); }
+/* a pass under way is of the film in the scanner, whatever scan is open */
+#app.bw:not(:has(#strip-box.living)) :is(#sv-pass, #sv-loupe canvas), #app.next-bw:has(#strip-box.living) :is(#sv-pass, #sv-loupe canvas) { filter: grayscale(1); }

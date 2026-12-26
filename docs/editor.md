@@ -200,8 +200,18 @@ are measured on the frame's own picture. A scan with no preview measures its own
 
 ## The kind of film: Colour, B&W, Positive
 
-Scan, "How the next pass is made", Film. The choice is kept with the open scan (`scan.json`, `"film"`: `colour`, `bw`,
-`positive`; scans made before 2026-12-13 say `"bw": true/false`) and is the one a new scan starts with.
+Every scan says in its `scan.json` what its film is (`"film"`: `colour`, `bw`, `positive`; scans made before 2026-12-13
+say `"bw": true/false`). There are two choices since 2026-12-26:
+
+- **Scan, Film**: the film in the scanner. The scans to come take it (`editor.json`, `film`), and so does the open scan
+  while it is of that film (`Station.in_scanner`: until the holder comes out, with a scanner fed by hand until New
+  strip). A scan made before is left alone.
+- **Edit, Film**: the open scan, whatever is in the scanner. When it is of the film in the scanner, the choice for the
+  scans to come goes along.
+
+Before, one choice did both, and a scan named its film only when it had been changed by hand: an owner's colour scan came
+up black and white while black and white film was scanned (issue 5). A scan that still does not name its film is taken for
+the choice in the Scan window when it is first opened, and keeps it from then on (`Scan.keep_film`).
 
 - Colour and B&W are the same negative with the same numbers; B&W only takes the colour and the colour corrections out
   of the settings (`chain.mono`).

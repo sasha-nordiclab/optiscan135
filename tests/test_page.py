@@ -221,6 +221,15 @@ class ScannerPanelTests(unittest.TestCase):
         self.assertIn('setPref("passorder", $("set-passorder").value)', settings)
         self.assertIn('pref("passorder", "both") === "forward"', settings)
 
+    def test_the_film_of_the_open_scan_and_of_the_next_are_two_choices(self):
+        edit = need(self, "scan-film")
+        self.assertTrue(edit.inside(need(self, "frame-section")))  # shown in the Edit window only
+        self.assertEqual([b.attrs.get("data-v") for b in under(edit, "button")], ["colour", "bw", "positive"])
+        main = SCRIPTS["main.js"]
+        self.assertIn('"#film button").forEach((b) => (b.onclick = () => setFilm(b.dataset.v, true)))', main)
+        self.assertIn('"#scan-film button").forEach((b) => (b.onclick = () => setFilm(b.dataset.v)))', main)
+        self.assertIn('b.dataset.v === nextFilm)', main)
+
     def test_the_graphics_card_can_be_switched_off(self):
         """General: read by app/dust.py as "graphics", on unless switched off, shown only where there is something to switch."""
         box = need(self, "set-graphics")

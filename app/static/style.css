@@ -174,7 +174,7 @@ button[data-icon] { padding: 4px 8px; }
 .q-num.good { color: #7fc77f; }
 .q-num.under { color: #e0c070; }
 .q-num.over { color: #e8a0a0; }
-#app.bw #strip-img, #app.bw #live, #app.bw .card img, #app.bw #nav-img { filter: grayscale(1); }
+#app.bw #strip-img, #app.next-bw #live, #app.bw .card img, #app.bw #nav-img { filter: grayscale(1); }
 #app.bw #pack, #app.bw .slider:has(#saturation), #app.bw .tool:has(#mode), #app.bw #curve-which { display: none; }
 
 /* the windows of the editor: Scan and Dust (tabs.js) */

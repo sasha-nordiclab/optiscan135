@@ -161,7 +161,7 @@ class Served(Base):
         (self.scans / scanner.PREFS_FILE).write_text(json.dumps({"bw": True}))
         self.assertTrue(openscan.Scan(d, False).bw)  # a scan that says nothing takes the last choice of the page
         server.Handler.scan = scan = openscan.Scan(d, False)
-        self.assertEqual(self.call("/api/film", {"film": "colour"}), (200, {"film": "colour", "anew": False}))
+        self.assertEqual(self.call("/api/film", {"film": "colour"}), (200, {"film": "colour", "scan": True, "same": False, "anew": False}))
         self.assertFalse(scan.bw)
         self.assertEqual(json.loads((d / "scan.json").read_text())["film"], "colour")
         self.assertFalse(openscan.Scan(d, False).bw)  # what the scan says wins
@@ -171,11 +171,38 @@ class Served(Base):
         (d / "scan.json").write_text(json.dumps({"bw": True}))  # a scan made before the positive film
         self.assertEqual(openscan.Scan(d, False).film, "bw")
 
+    def test_the_film_of_the_next_scan_leaves_a_scan_made_before_alone(self):
+        """An owner's colour scan came up black and white while black and white film was scanned (issue 5, 2026-12-25)."""
+        d = self.make_scan()
+        (d / "scan.json").write_text(json.dumps({"dpi": 300, "film": "colour"}))
+        server.Handler.scan = scan = openscan.Scan(d, False)
+        about = (d / "scan.json").read_text()
+        nothing = {"film": "bw", "scan": False, "same": False, "anew": False}
+        self.assertEqual(self.call("/api/film", {"film": "bw", "next": True}), (200, nothing))
+        self.assertEqual(((d / "scan.json").read_text(), scan.film), (about, "colour"))
+        self.assertEqual(self.call("/api/film", {"film": "positive", "next": True}), (200, {**nothing, "film": "positive"}))
+        self.assertIs(server.Handler.scan, scan)  # not opened anew either
+        with mock.patch.object(server.Handler.station, "in_scanner", return_value=True):  # of the film in the scanner: both
+            self.assertEqual(self.call("/api/film", {"film": "bw", "next": True}), (200, {"film": "bw", "scan": True, "same": True, "anew": False}))
+        self.assertEqual((json.loads((d / "scan.json").read_text())["film"], scan.film), ("bw", "bw"))
+
+    def test_a_scan_that_does_not_name_its_film_keeps_the_one_it_was_opened_with(self):
+        d = self.make_scan()
+        about = {"dpi": 300, "exposure": 1, "mirror": False}
+        (d / "scan.json").write_text(json.dumps(about))
+        self.assertEqual(self.call("/api/open", {"name": d.name})[0], 200)
+        self.assertEqual(json.loads((d / "scan.json").read_text()), {**about, "film": "colour"})
+        (self.scans / scanner.PREFS_FILE).write_text(json.dumps({"film": "bw"}))
+        self.assertEqual(openscan.Scan(d, False).film, "colour")
+        (d / "scan.json").unlink()
+        openscan.Scan(d, False).keep_film()  # none is made where there is none: it would answer for the side of the film too
+        self.assertFalse((d / "scan.json").exists())
+
     def test_a_positive_film_is_kept_with_the_scan_and_opens_it_anew(self):
         d = self.make_scan()
         server.Handler.scan = scan = openscan.Scan(d, False)
         self.assertEqual(self.call("/api/film", {"film": "slide"})[0], 400)
-        self.assertEqual(self.call("/api/film", {"film": "positive"}), (200, {"film": "positive", "anew": True}))
+        self.assertEqual(self.call("/api/film", {"film": "positive"}), (200, {"film": "positive", "scan": True, "same": False, "anew": True}))
         self.assertIsNot(server.Handler.scan, scan)  # another Scan: its numbers are measured as a positive's
         self.assertTrue(server.Handler.scan.positive)
         self.assertEqual(server.Handler.scan.ktag(), server.Handler.scan.tag() + "-pos")

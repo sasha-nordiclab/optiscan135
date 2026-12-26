@@ -272,14 +272,20 @@ class Handler(BaseHTTPRequestHandler):
         return self.json({"written": support.page_error(said)})
 
     def film(self, query: dict):
-        film = self.body().get("film")
+        """What the film is. {"film"}: of the open scan. With "next": the choice in the Scan window, for the film in the
+        scanner; the open scan takes it only when it was made of that film. Answers whether the open scan took it ("scan"),
+        whether it is of the film in the scanner ("same"), and whether it is opened anew."""
+        body = self.body()
+        film, scan = body.get("film"), Handler.scan
         if film not in FILMS:
             return self.json({"error": "film: one of " + ", ".join(FILMS)}, 400)
-        anew = Handler.scan is not None and Handler.scan.set_film(film)
+        same = scan is not None and Handler.station.in_scanner(scan.dir.name)
+        takes = scan is not None and (same or not body.get("next"))
+        anew = takes and scan.set_film(film)
         if anew:  # the numbers of a positive are not those of a negative: the scan is opened anew with them
             Handler.scan = Scan(Handler.scan.dir, Handler.scan.mirror)
             threading.Thread(target=Handler.scan.load, daemon=True).start()
-        return self.json({"film": film, "anew": anew})
+        return self.json({"film": film, "scan": takes, "same": same, "anew": anew})
 
     # ---- what it asks of the scan open ----
     def scan_route(self, method: str, parts: list, query: dict):
@@ -853,10 +859,11 @@ class Handler(BaseHTTPRequestHandler):
         elif Handler.earlier != d.resolve():
             Handler.earlier = None
         early, Handler.early = Handler.early, None
-        if early is not None and early.dir == d.resolve() and early.mirror == bool(mirror) and not early.error:
+        if early is not None and early.dir == d.resolve() and early.mirror == bool(mirror) and early.film == early._film() and not early.error:
             Handler.scan = early  # made while the holder was on its way back: ready, or nearly
         else:
             scan = Scan(d.resolve(), bool(mirror))
+            scan.keep_film()
             Handler.scan = scan
             threading.Thread(target=scan.load, daemon=True).start()
         return self.json({"name": d.name, "path": str(d.resolve()), "mirror": bool(mirror)})
@@ -1016,6 +1023,7 @@ def main(argv=None) -> int:
     server = editor(station, args.port)
     if args.scan:
         scan = Scan(args.scan.resolve(), args.mirror)
+        scan.keep_film()
         if not (scan.dir / "pass.raw").exists() and not (scan.cache / f"meta-{scan.ktag()}.json").exists():
             print(f"no pass.raw in {scan.dir}", file=sys.stderr)
             server.server_close()

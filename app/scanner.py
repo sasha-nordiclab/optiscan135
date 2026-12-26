@@ -76,6 +76,23 @@ def infrared_choice(scans: Path, model: str | None = None) -> dict:
             "dpi": dpi if dpi in INFRARED_DPIS else first["dpi"], "modes": list(first["modes"])}
 
 
+FILMS = ("colour", "bw", "positive")  # what the film is: a colour negative, a black and white negative, a positive (a slide, E6)
+
+
+def film_said(kept: dict) -> str | None:
+    """What a scan.json, or the settings of the page, says the film is (FILMS): "film", or "bw" as it was written before
+    the positive film. None when it says nothing."""
+    if kept.get("film") in FILMS:
+        return kept["film"]
+    return ("bw" if kept["bw"] else "colour") if isinstance(kept.get("bw"), bool) else None
+
+
+def film_choice(scans: Path) -> str:
+    """The film chosen in the Scan window for the scans to come (editor.json "film" of the scans folder `scans`). It is
+    written into the scan.json of each when it is made, so that a choice made for another film later is not taken for it."""
+    return film_said(jsonfile.read(Path(scans) / PREFS_FILE)) or "colour"
+
+
 def holder_choice(scans: Path) -> str:
     """The holder the person named in the settings (editor.json "holder" of the scans folder `scans`), one of
     framefind.CHOICES: "auto" (found in the preview: optiscan/framefind.py) unless it says "strip", "panorama" or
@@ -210,6 +227,7 @@ class Station(LivePicture):
         self._heard = False  # the bytes from before the listening began have been dropped
         self._log = deque(maxlen=LOG_LINES)
         self._last_scan = None
+        self._here = None  # the name of the last scan made of the film in the scanner, until the holder comes out (in_scanner)
         self._last_frames = None  # by hand: the frames the last scan holds (it grows with each frame, its folder stays)
         self._folder = None  # the folder the last job wrote (or writes) its files into
         self._scanned: dict = {}  # dpi of a scan of frames -> the numbers of the frames scanned in this strip at it (a new scan of one replaces it)
@@ -316,7 +334,7 @@ class Station(LivePicture):
         """The holder is out: the preview and its frames are dropped (the next step is Preview again). The scanned strip
         stays: the next frames scanned add to it (_strip_root)."""
         with self._lock:
-            self._plan, self._loaded_at = None, time.time()  # (_previewed stays: it is where the next frames add up)
+            self._plan, self._here, self._loaded_at = None, None, time.time()  # (_previewed stays: it is where the next frames add up)
 
     def new_strip(self) -> bool:
         """Another strip of film next: the frames, the preview and the live picture of the one before are forgotten, so
@@ -327,7 +345,7 @@ class Station(LivePicture):
                 return False
             self._plan, self._previewed, self._strip_root, self._scanned, self._loaded_at = None, {}, None, {}, time.time()
             self._rows, self._fine, self._pending, self._lines, self._back = [], [], bytearray(), 0, None
-            self._only = None
+            self._only = self._here = None
             self._revision, self._changes = 0, {"coarse": [], "fine": []}
             self._pass, self._error, self._folder, self._raw = None, None, None, None
             self._message = ("New strip: push the holder to a frame, then Scan." if self._by_hand
@@ -341,6 +359,16 @@ class Station(LivePicture):
             known = {self._plan[1].get("name") if self._plan else None, self._strip_root,
                      *(Path(p).name for p in (self._last_scan, self._folder) if p)}
         return name in known or self._strip_of(name) in known - {None}
+
+    def in_scanner(self, name: str) -> bool:
+        """Whether the scan folder `name` was made of the film that is in the scanner now: the preview its frames are
+        planned from or a scan made of it, until the holder comes out. With a scanner fed by hand, which does not tell
+        when the film is changed: the strip under way, until New strip."""
+        with self._lock:
+            by_hand, here = self._by_hand, {self._here, self._plan[1].get("name") if self._plan else None} - {None}
+        if by_hand:
+            return self.works_with(name)
+        return self._strip_of(name) in {self._strip_of(n) for n in here}
 
     def set_scans(self, folder: Path) -> bool:
         """Another scans folder for the jobs to come. False while a job runs: a job reads the folder as it goes."""
@@ -1244,9 +1272,9 @@ class Station(LivePicture):
         if film is None or not (film / "scan.json").exists():
             return {}
         kept = jsonfile.read(film / "scan.json")
-        said = kept if "film" in kept or "bw" in kept else jsonfile.read(self.scans / PREFS_FILE)  # as openscan.Scan._film
+        said = film_said(kept) or film_choice(self.scans)  # as openscan.Scan._film
         picture = negative.window(block, *window, editor8200i.PREVIEW_DPI)
-        base = film_base(kept.get("base"), {name: picture}, said.get("film") == "positive")
+        base = film_base(kept.get("base"), {name: picture}, said == "positive")
         if base is None:
             return {}
         jsonfile.change(film / "scan.json", base=base)
@@ -1309,7 +1337,7 @@ class Station(LivePicture):
             out.mkdir(parents=True)
             self._store(out, dpi, block)
             atomic.write(out / CUT_FILE, json.dumps({"windows": [window]}))
-            jsonfile.change(out / "scan.json", dpi=dpi, exposure=1, mirror=mirror, model=driver.key, **said, **self._film_base(out.name, block, window))
+            jsonfile.change(out / "scan.json", dpi=dpi, exposure=1, mirror=mirror, film=film_choice(self.scans), model=driver.key, **said, **self._film_base(out.name, block, window))
         else:
             out, count = self._add_frame(dpi, block, window, None if infra is None else editor8200i.as_infrared(layer, dpi),
                                          {"exposure": exposure, "passes": sweep}, said, mirror)
@@ -1409,7 +1437,8 @@ class Station(LivePicture):
         listed.append({"number": len(listed) + 1, **made, "window": list(windows[-1]), **said})
         atomic.write(out / CUT_FILE, json.dumps({"windows": windows}))
         # what else is in the file stays: the base of the film (openscan.Scan._hand_numbers), what the film is
-        jsonfile.change(out / "scan.json", dpi=dpi, exposure=made["exposure"], mirror=mirror, model=self._driver.key, frames=listed)
+        film = film_said(jsonfile.read(out / "scan.json")) or film_choice(self.scans)
+        jsonfile.change(out / "scan.json", dpi=dpi, exposure=made["exposure"], mirror=mirror, film=film, model=self._driver.key, frames=listed)
         return out, len(listed)
 
     @staticmethod
@@ -1675,7 +1704,7 @@ class Station(LivePicture):
                         self._pass = None
             if (out / "pass.raw").exists() and not calibration:
                 atomic.write(out / "scan.json", json.dumps(
-                    {"dpi": dpi // 2 if halved else dpi, "exposure": made, "mirror": mirror,
+                    {"dpi": dpi // 2 if halved else dpi, "exposure": made, "mirror": mirror, "film": film_choice(self.scans),
                      **({"sensor_speed": 1, "averaged": not ultra} if speed == 1 else {}), **({"halved": True} if halved else {})}, indent=1))
 
         whole, seen = session.pass_lines(dpi) * self._line_bytes, [0]
@@ -1693,7 +1722,7 @@ class Station(LivePicture):
             # editor starts on the scan now. A pass at sensor speed 1 has its rows to join first.
             if seen[0] >= whole > seen[0] - len(data) and not calibration and speed == 2 and self.on_lines_in:
                 try:
-                    atomic.write(out / "scan.json", json.dumps({"dpi": dpi, "exposure": made, "mirror": mirror}, indent=1))
+                    atomic.write(out / "scan.json", json.dumps({"dpi": dpi, "exposure": made, "mirror": mirror, "film": film_choice(self.scans)}, indent=1))
                     self.on_lines_in(out)
                 except Exception:
                     pass  # only a head start: the scan is opened as before when the pass is over
@@ -1735,7 +1764,7 @@ class Station(LivePicture):
                         if self._pass:
                             self._pass["raw"], self._pass["got"] = True, self._pass["total"]
                     if self.on_lines_in:
-                        atomic.write(out / "scan.json", json.dumps({"dpi": dpi, "exposure": made, "mirror": mirror}, indent=1))
+                        atomic.write(out / "scan.json", json.dumps({"dpi": dpi, "exposure": made, "mirror": mirror, "film": film_choice(self.scans)}, indent=1))
                         self.on_lines_in(out)
                 except Exception as e:
                     self._say(f"Preview not shown: {type(e).__name__}: {e}")
@@ -1776,7 +1805,7 @@ class Station(LivePicture):
             self._say(f"Calibrated: {len(doc['columns'])} columns out, noise R/G/B {noise}.")
         elif result is not None:
             with self._lock:
-                self._last_scan = str(out)
+                self._last_scan, self._here = str(out), out.name
                 self._message = ("Scan done." if not one_way else "Preview done: the holder is home." if back
                                  else "Preview done: the holder waits at the far end for the scan.")
 
@@ -1999,7 +2028,7 @@ class Station(LivePicture):
                                  [{**p, "at_line": p["at_line"] // 2, "lines": p["lines"] // 2} for p in job.passes])
             elif job.speed == 1:  # nothing came live: the strip is made from the pass now (the frames left out as they were)
                 self._strip_from(out / "pass.raw", job.whole, job.width, job.k, job.kf, job.passes)
-            atomic.write(out / "scan.json", json.dumps({**made["about"], **({"notes": job.notes} if job.notes else {}), "frames": made["frames"]}, indent=1))
+            atomic.write(out / "scan.json", json.dumps({**made["about"], "film": film_choice(self.scans), **({"notes": job.notes} if job.notes else {}), "frames": made["frames"]}, indent=1))
             numbers = [f["number"] for f in made["frames"]]
             with self._lock:  # from here on the folder is whole, and the next frames may be laid over it
                 if name and (laid_over or not job.preview):
@@ -2030,7 +2059,7 @@ class Station(LivePicture):
             if not made:
                 self._pass = None
                 return
-            self._last_scan = str(job.out)
+            self._last_scan, self._here = str(job.out), job.out.name
             if short is not None:  # what the stop said stays, with what became of the frames
                 (message, error), kept, lost = short
                 more = " ".join([f"{frames_text(kept)} kept" + (f", {frames_text(lost, False)} not scanned." if lost else "."), *job.notes])

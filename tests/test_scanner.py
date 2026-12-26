@@ -3,6 +3,7 @@ driver and a recording one. No scanner and no USB; passes are written under a
 temporary directory."""
 
 import itertools
+import json
 import os
 import sys
 import tempfile
@@ -177,6 +178,20 @@ class Order(Base):
         station.scan({**OPTS, "dpi": 300})
         self.assertFalse(station.new_strip())  # not while a job runs
         wait(station)
+
+    def test_a_scan_says_its_film_and_belongs_to_the_scanner_until_the_holder_is_out(self):
+        station = self.simulated()
+        prefs = Path(station.scans) / scanner.PREFS_FILE
+        station.prepare(); wait(station)
+        prefs.parent.mkdir(exist_ok=True)
+        prefs.write_text(json.dumps({"film": "bw"}))
+        self.assertFalse(station.in_scanner("20200101-000000"))
+        station.scan({**OPTS, "dpi": 300}); out = Path(wait(station)["last_scan"])
+        self.assertEqual(json.loads((out / "scan.json").read_text())["film"], "bw")
+        self.assertTrue(station.in_scanner(out.name))
+        self.assertFalse(station.in_scanner("20200101-000000"))
+        station.eject(); wait(station)
+        self.assertFalse(station.in_scanner(out.name))  # another film may come next
 
     def test_after_the_eject_the_holder_pushed_in_is_loaded_without_a_start(self):
         station = self.simulated(load=0.3)
@@ -674,6 +689,7 @@ class FrameByFrame(Frames):
         json = __import__("json")
         self.assertEqual(json.loads((out / "cut.json").read_text())["windows"], [self.FRAMES[0]["window"], self.FRAMES[2]["window"]])
         about = json.loads((out / "scan.json").read_text())
+        self.assertEqual(about["film"], "colour")
         self.assertEqual((about["dpi"], about["mirror"], about["frames"]), (3600, True, [{"number": 1, "exposure": 3, "passes": [3], "window": [110, 140, 900, 4400]},
                                                                                 {"number": 3, "exposure": 2, "passes": [2], "window": [310, 330, 900, 4400]}]))
         self.assertFalse(list(out.glob("frame-*.raw")))

@@ -25,36 +25,52 @@ const json = (url, init) => fetch(url, init).then((r) => r.json());
 const cur = () => state.settings[state.frame];
 // What the film is: "colour" (a colour negative), "bw" (a black and white negative: the pictures without colour, the
 // colour corrections put away, kept but not applied) or "positive" (a slide, E6: the light the film lets through,
-// nothing turned over; contrast and saturation counted from the film's own). The choice stays with the open scan (the
-// server keeps it in scan.json) and is the one a new scan starts with.
+// nothing turned over; contrast and saturation counted from the film's own). Two choices: `film` is the open scan's (the
+// server keeps it in its scan.json; Film in the Edit window), `nextFilm` that of the film in the scanner, which the
+// scans to come take (Film in the Scan window, kept in the settings). They go together while the open scan is of the
+// film in the scanner; a scan made before is left alone by the choice for the next.
 const FILMS = ["colour", "bw", "positive"];
 const filmOf = (v, old) => (FILMS.includes(v) ? v : old === true ? "bw" : "colour");
-let film = filmOf(pref("film"), pref("bw"));
+let nextFilm = filmOf(pref("film"), pref("bw"));
+let film = nextFilm;
 let bw = film === "bw";
 const look = (s) => (bw ? mono(s) : film === "positive" ? slide(s) : s);
 function showBw() {
   $("app").classList.toggle("bw", bw);
   $("app").classList.toggle("positive", film === "positive");
-  document.querySelectorAll("#film button").forEach((b) => b.classList.toggle("on", b.dataset.v === film));
+  $("app").classList.toggle("next-bw", nextFilm === "bw");
+  document.querySelectorAll("#film button").forEach((b) => b.classList.toggle("on", b.dataset.v === nextFilm));
+  document.querySelectorAll("#scan-film button").forEach((b) => b.classList.toggle("on", b.dataset.v === film));
   if (!bw) return;
   state.mode = "tone";
   const which = $("curve-which");
   if (which.value !== "master") { which.value = "master"; which.dispatchEvent(new Event("change")); }
 }
-function setFilm(to) {
-  if (to === film || !FILMS.includes(to)) return;
-  film = to;
-  bw = film === "bw";
-  setPref("film", film);
-  fetch("/api/film", { method: "POST", body: JSON.stringify({ film }) })
+function chooseNext(to) {
+  nextFilm = to;
+  setPref("film", to);
+  showBw();
+}
+// `next`: chosen in the Scan window, for the film in the scanner. The server says whether the open scan is of that film
+// ("same") and whether it took the choice ("scan").
+function setFilm(to, next = false) {
+  if (!FILMS.includes(to) || (to === film && (!next || to === nextFilm))) return;
+  if (next) chooseNext(to);
+  fetch("/api/film", { method: "POST", body: JSON.stringify({ film: to, next }) })
     .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
     .then((said) => {
+      if (said.same && to !== nextFilm) chooseNext(to);
       if (said.anew) { location.reload(); return; }  // a positive has its own numbers: the server opens the scan anew
-      version = Date.now();  // the small pictures are developed as this film from now on
-      for (const f of state.scan?.frames || []) refreshThumb(f.number);
-      window.dispatchEvent(new CustomEvent("optiscan:frame", { detail: { frame: state.frame, saved: true } }));
+      if (said.scan && to !== film) filmTaken(to);
     })
     .catch(() => { $("message").textContent = "The server did not take the kind of film"; });
+}
+function filmTaken(to) {
+  film = to;
+  bw = film === "bw";
+  version = Date.now();  // the small pictures are developed as this film from now on
+  for (const f of state.scan?.frames || []) refreshThumb(f.number);
+  window.dispatchEvent(new CustomEvent("optiscan:frame", { detail: { frame: state.frame, saved: true } }));
   showBw();
   if (!state.scan?.ready) return;
   state.hover = -1;
@@ -496,7 +512,8 @@ function buildControls() {
     b.onclick = () => { state.step = v; updateUi(); requestRedraw(); };
     $("step").append(b);
   }
-  document.querySelectorAll("#film button").forEach((b) => (b.onclick = () => setFilm(b.dataset.v)));
+  document.querySelectorAll("#film button").forEach((b) => (b.onclick = () => setFilm(b.dataset.v, true)));
+  document.querySelectorAll("#scan-film button").forEach((b) => (b.onclick = () => setFilm(b.dataset.v)));
   document.querySelectorAll("#mode button").forEach((b) => (b.onclick = () => { if (bw) return; state.mode = b.dataset.v; state.hover = -1; updateUi(); requestRedraw(); }));
   document.querySelectorAll("#range button").forEach((b) => (b.onclick = () => { state.range = b.dataset.v; updateUi(); requestRedraw(); }));
   $("reset-ranges").onclick = () => { cur().ranges = clean({}).ranges; changed(true); };

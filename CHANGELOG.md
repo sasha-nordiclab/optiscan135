@@ -3,6 +3,13 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
+## Not released yet
+
+- **A colour scan could turn black and white** when Film was set to B&W for the next strip while it was open, or when it was opened
+  later. Every scan now keeps its own film. Film in the Scan window is for the film in the scanner; Edit has a Film of its own
+  for the open scan. A scan that came up as the wrong film: open it and choose the right one in Edit, its corrections are still
+  there. Reported by alfonscarpio.
+
 ## 0.3.2 (2026-12-25)
 
 This version has not run on a scanner yet. 0.3.0 has: an owner of a 135i scanned colour and black and white film with it.

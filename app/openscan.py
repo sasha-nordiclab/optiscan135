@@ -62,7 +62,7 @@ def measure_binning(dpi: int) -> int:
     return 3 if dpi >= frames.DPI else 1
 
 
-FILMS = ("colour", "bw", "positive")  # what the film is: a colour negative, a black and white negative, a positive (a slide, E6)
+FILMS = scanner.FILMS  # what the film is
 
 
 def strip_numbers(data, windows, dpi: int, mirror: bool, gains, previews=None, strip: dict | None = None, positive: bool = False) -> dict:
@@ -393,15 +393,19 @@ class Scan(Exports):
         return self.film == "positive"
 
     def _film(self) -> str:
-        """What the film is (FILMS): what scan.json says ("film"; "bw" in scans made before the positive), else the
-        choice last made in the page."""
-        for path in (self.dir / "scan.json", scanner.SCANS / scanner.PREFS_FILE):
-            kept = jsonfile.read(path)
-            if kept.get("film") in FILMS:
-                return kept["film"]
-            if isinstance(kept.get("bw"), bool):
-                return "bw" if kept["bw"] else "colour"
-        return "colour"
+        """What the film is (FILMS): what scan.json says, else (a scan made before 2026-12-26, unless its film was
+        changed by hand) the choice for the next scan in the page."""
+        return scanner.film_said(jsonfile.read(self.dir / "scan.json")) or scanner.film_choice(scanner.SCANS)
+
+    def keep_film(self) -> None:
+        """Writes into a scan.json that does not say it what the film was taken for, so that the scan does not change with
+        the next choice in the Scan window. A folder that cannot be written stays as it is."""
+        about = jsonfile.read(self.dir / "scan.json")
+        if about and scanner.film_said(about) is None:
+            try:
+                jsonfile.change(self.dir / "scan.json", film=self.film)
+            except OSError:
+                pass
 
     def set_film(self, film: str) -> bool:
         """Keeps the choice with the scan. Between colour and black and white the pictures are not made again: the
