@@ -86,6 +86,25 @@ Written 2026-12-25, tried on the models of the scanners only. "Passes of the fra
   Preview), the scan runs there and back and says so. 7200 is always forward; a preview and an 8200i are not touched.
 - How the passes are laid: `docs/protocol.md`, "Where the pictures of a strip lie".
 
+## Scan: how the frames of a preview are found
+
+`optiscan/framefind.py`; since 2026-12-26 the number and the length of the frames follow from the breaks between them.
+Tried on drawn maps and on three stored previews of one owner's 135i (three frames of 59 mm, twice; four of 36 mm in an
+open holder), not on a scanner. The strip holder with film in it is cut as before.
+
+- A break is a run of lines clear from side to side. In an open holder one of 0.15 mm counts too, where it leaves
+  frames of a known length, and clear film may be up to 15 % darker than the clearest when the line is even.
+- Every way to cut the film at its breaks has a price (`_divide`): a frame of an unknown length, frames of different
+  lengths, a break left inside a frame. The cheapest is taken. Known are 18, 24, 36, 59 and 65 mm, and any length the
+  breaks themselves repeat.
+- A dark place of a picture is as clear as a break, but its edges are ragged (`_straight`): 0.00 to 0.21 at such places of
+  the stored films, 0.50 to 1.00 at their breaks. It is cut at only when the lengths speak for it.
+- Film without a break is one frame, up to the whole holder. Not told apart: a straight clear band across one long
+  picture of no known length, and a break. Merge in Cut joins it again.
+- Clear film longer than a gap is no frame; a piece under 16 mm at the end of the film is left out and noted.
+- A window of the strip holder that is open light has no film: it keeps its number, is not ticked and not counted.
+- A scan opened before keeps its frames when it has settings; without any, and with Find again, they are found anew.
+
 ## Scan: a frame joined while the next one is scanned (off)
 
 Written 2026-12-22, not run with a scanner. "Join frames during the scan" (Settings, General, "Being tried";

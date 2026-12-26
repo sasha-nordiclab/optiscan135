@@ -3,6 +3,14 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
+## Not released yet
+
+- **Frames of any length are found better in an open holder**, their number too, without naming a format: by the breaks between the
+  pictures and the lengths they leave. A clear band across a lone panorama no longer cuts it in two, two frames with a very narrow
+  gap are no longer one, blank film is no frame, and one picture as long as the holder stays whole. Where the picture leaves it
+  open, Split and Merge in Cut are still there.
+- **Windows of the strip holder without film** are not ticked for Scan and not counted: "4 frames, 2 empty".
+
 ## 0.3.3 (2026-12-26)
 
 The new motor steps have not run on a scanner together with the scans of this program yet, only on models of the scanners.

@@ -64,6 +64,22 @@ class FrameWindows(unittest.TestCase):
         self.assertEqual([tuple(w) for w in windows], [tuple(w) for w in frames.find_windows(samples, 300)])
         self.assertEqual(about["frames"][2]["start"], "grid")
 
+    def test_a_window_without_film_keeps_its_place_and_is_no_frame(self):
+        samples = np.array(a_pass([0, 1, 2, 3]))
+        data = samples.reshape(-1, frames.WIDTH, 3)
+        for a, b, p0, p1 in frames.find_windows(a_pass(range(6)), 300)[4:]:
+            data[a : b + 2, p0:p1] = 65535
+        windows, about = framefind.frame_windows(frames.words(memoryview(samples)), 300)
+        self.assertEqual(len(windows), 6)
+        self.assertEqual([bool(f.get("empty")) for f in about["frames"]], [False] * 4 + [True] * 2)
+        self.assertEqual(framefind.describe(about, 6), "Strip holder · 4 frames, 2 empty")
+        self.assertIn("window 5 holds no film", about["notes"])
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "preview").mkdir()
+            (Path(tmp) / "preview" / "pass.raw").write_bytes(samples.tobytes())
+            plan = scanner.Station(None, Path(tmp)).plan(Path(tmp) / "preview")
+        self.assertEqual([f["number"] for f in plan["frames"] if f.get("empty")], [5, 6])
+
     def test_nothing_found_is_the_fixed_windows_and_says_so(self):
         samples = a_pass([])
         windows, about = framefind.frame_windows(samples, 300)
@@ -203,6 +219,22 @@ class Server(unittest.TestCase):
         self.assertEqual((plain.holder, named.holder), ("auto", "slides"))
         self.assertEqual(named.ckey, plain.ckey + "-hslides")
         self.assertIn("found", plain.info())
+
+    def test_frames_of_an_earlier_finder_are_found_anew_but_not_under_settings_of_the_person(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(scanner, "SCANS", Path(tmp)):
+            folder = Path(tmp) / "20261218-100000"
+            folder.mkdir()
+            (folder / "pass.raw").write_bytes(b"")
+            scan = openscan.Scan(folder, False)
+            opened, strip = {"found": {"grid": False}}, {"found": {"grid": True}}
+            self.assertTrue(scan._found_before(opened))
+            self.assertFalse(scan._found_before({**opened, "finder": framefind.FINDER}))
+            self.assertFalse(scan._found_before(strip))
+            scan.cache.mkdir()
+            for name, meta in (("meta-m", opened), ("meta-p", strip), ("meta-m-w01234567", opened)):
+                (scan.cache / f"{name}.json").write_text(json.dumps(meta))
+            scan.reset_cut()
+            self.assertEqual(sorted(p.stem for p in scan.cache.glob("*.json")), ["meta-m-w01234567", "meta-p"])
 
     def test_a_holder_named_anew_cuts_the_open_scan_anew_unless_it_was_cut_by_hand(self):
         """POST /api/cut/holder (decision of 2026-12-18): the open scan is opened again with the new holder at once; a

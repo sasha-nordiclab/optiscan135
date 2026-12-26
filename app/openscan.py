@@ -121,7 +121,7 @@ def found_windows(samples, data, dpi: int, width: int, holder: str = "auto", pos
     windows = scanned(data, found)
     marks = about.get("frames") or []
     kept = [marks[found.index(w)] if w in found and found.index(w) < len(marks) else None for w in windows]
-    return windows, {**about, "frames": kept, "count": len(windows), "label": framefind.describe(about, len(windows))}
+    return windows, {**about, "frames": kept, "count": len(windows), "label": framefind.describe({**about, "frames": kept}, len(windows))}
 
 
 def validate_windows(windows, lines: int, width: int, dpi: int) -> list[tuple[int, int, int, int]]:
@@ -552,12 +552,13 @@ class Scan(Exports):
         try:
             doc = json.loads(kept.read_text())
             if (doc["cache"] != CACHE_VERSION or doc["pass"] != (self.dir / "pass.raw").stat().st_mtime_ns or doc.get("scanned") != 1
+                    or doc.get("finder") != framefind.FINDER
                     or doc.get("holder", "auto") != self.holder):
                 raise ValueError
             windows, tight = [tuple(w) for w in doc["windows"]], [(tuple(t), ok) for t, ok in doc["tight"]]
         except (OSError, ValueError, KeyError, TypeError):
             windows, tight = self.with_pass(work)
-            atomic.write(kept, json.dumps({"cache": CACHE_VERSION, "pass": (self.dir / "pass.raw").stat().st_mtime_ns, "scanned": 1, "holder": self.holder,
+            atomic.write(kept, json.dumps({"cache": CACHE_VERSION, "pass": (self.dir / "pass.raw").stat().st_mtime_ns, "scanned": 1, "finder": framefind.FINDER, "holder": self.holder,
                                         "windows": [[int(v) for v in w] for w in windows], "tight": [[[int(v) for v in t], bool(ok)] for t, ok in tight]}))
         found = [[t[0] - w[0], w[1] - t[1], t[2] - w[2], w[3] - t[3]] for w, (t, _) in zip(windows, tight)]  # before the trim
         inside = lambda t: (lambda dx, dy: (t[0] + dx, t[1] - dx, t[2] + dy, t[3] - dy))(round((t[1] - t[0]) * trim / 100), round((t[3] - t[2]) * trim / 100))
@@ -580,10 +581,22 @@ class Scan(Exports):
             return listed_windows(data, self._listed(), dpi, self.holder)
         return found_windows(samples, data, dpi, self.width, self.holder, self.positive, self.model)
 
+    def _found_before(self, meta: dict) -> bool:
+        """The frames of this cache were found by an earlier finder, in a holder where it may have cut them wrongly (the
+        windows of the strip holder are the same as ever)."""
+        about = meta.get("found")
+        return not self.by_hand and isinstance(about, dict) and about.get("grid") is False and meta.get("finder") != framefind.FINDER
+
     def reset_cut(self) -> None:
         """Back to the frames found in the pass (_find); the settings stay with the frame numbers. The base kept of a
         film scanned by hand is found anew too: the way back from one that was taken of something else than film."""
         atomic.remove(self.dir / CUT_FILE, missing_ok=True)
+        for path in self.cache.glob("meta-*.json"):  # frames an earlier finder found are not read back
+            try:
+                if "-w" not in path.stem and self._found_before(json.loads(path.read_text())):
+                    atomic.remove(path, missing_ok=True)
+            except UNREADABLE:
+                continue
         if self.by_hand and "base" in jsonfile.read(self.dir / "scan.json"):
             jsonfile.change(self.dir / "scan.json", "base")
 
@@ -777,6 +790,8 @@ class Scan(Exports):
             meta = json.loads(meta_path.read_text())
             if meta.get("cache") != CACHE_VERSION or "numbers" not in meta or meta.get("width") != self.width:
                 return None, {}
+            if not self.cut and not self.edits and self._found_before(meta):  # (settings stay with their frame numbers: Find again finds those anew)
+                return None, {}
             if meta.get("lines", self.pass_lines()) != self.pass_lines():  # a pass that grew since (an 8200i's next frame, Cut Reset)
                 return None, {}
             previews = {n: np.load(self.cache / f"preview-{n}-{self.tag()}.npy") for n in range(1, len(meta["windows"]) + 1)}
@@ -888,7 +903,7 @@ class Scan(Exports):
                 # the frames the person just moved come first: theirs is the picture waited for (info()["made"])
                 list(pool.map(frame, [n for n in self.first if n in numbers] + [n for n in numbers if n not in self.first]))
             meta = {"cache": CACHE_VERSION, "dpi": dpi, "width": self.width, "windows": [list(w) for w in windows], "lines": int(data.shape[0]),
-                    "numbers": self.numbers, "found": about, **({"base": self.base} if self.by_hand else {})}
+                    "numbers": self.numbers, "found": about, "finder": framefind.FINDER, **({"base": self.base} if self.by_hand else {})}
             self._adopt(meta)
             fresh = dict(previews)
         strip_jpg = None

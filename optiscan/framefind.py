@@ -17,8 +17,10 @@ The steps (`find` on a small map of the green channel, about 300 lines per inch)
    the holders apart (four on the strip holder as seen on our 135, one on the slide holder by a review; the panorama
    holder is said to carry the strip holder's four);
 3. openings: runs of lines where the channel shows film. The bars of a holder end them, and so does open light;
-4. inside an opening, the gaps between frames of a negative: lines that are clear base from side to side, 0.6 to 8 mm
-   long, with at least a half frame of film on both sides. An opening is cut into frames at them;
+4. inside an opening, the breaks between the frames of a negative: runs of lines that are clear base from side to
+   side. How many frames there are and how long they are follows from the breaks (`_divide`): the frames of a film are
+   mostly of one length, and mostly of a length cameras make, so a clear band inside a picture is told from a break by
+   the lengths it would leave. Film without a break is one frame, whatever its length, up to the whole holder;
 5. the holder: `open` when an opening is longer than a frame and a half (the panorama holder, or a strip holder with
    its bars cut), `slides` by one hole or by openings spaced wider than a strip's, else `strip`.
 
@@ -46,19 +48,38 @@ LIT = 0.5            # share of the channel that is lit in a line of an opening
 RIM = 150            # and by at least this above the brightest of the holder beside the channel
 OUTSIDE = 0.05       # share of the columns outside the channel lit in a line of the tab
 TAB_REACH = 40.0     # mm from the start of the pass within which the tab is looked for
+NO_FILM = 0.9        # share of a window of the strip holder that is open light when no film lies in it
 OPEN_LINE = 0.9      # share of the channel at the top of the scale in a line without film
 LEAST_OPENING = 8.0  # mm: a shorter run of film is not an opening
 JOIN = 0.5           # mm: openings closer than this are one (a scratch of the holder, a hair across)
 CLEAR = 0.95         # a line is clear when its 5th percentile across is above this share of the film base
+EVEN = 0.85          # in an open channel also at this share of the base, when the line is as even as this from side to side
+#                      (the breaks of one film were 8 % apart, 2026-12-25)
 GAP = (0.6, 8.0)     # mm: the length of a gap between frames
+THIN = 0.15          # mm: a shorter gap down to this counts in an open channel, where it leaves frames of a known length
+MOST_RUNS = 60       # clear runs of an opening looked at, the longest ones
 LEAST_PICTURE = 16.0  # mm of film between two gaps, and between a gap and the end of the opening (a half frame is 18)
 STANDS_OUT = 1.15    # clear film is at least this much brighter than a usual line of the film (its 5th percentile)
 INNER = 0.1          # share of the channel left out at each side when a line is judged clear (the film's own edge)
 FRAME = 36.0         # mm, a frame of a strip; an opening longer than FRAME * LONG is an open channel
 LONG = 1.5
 STRIP_PITCH = 38.0   # mm from frame to frame of a strip; mounts lie wider
-FORMATS = (18.0, 24.0, 36.0, 58.0, 65.0)  # mm along the film: half frame, square, full frame, swing lens, XPan
+# mm along the film: half frame, square, full frame, swing lens (58 to 59 by name, 58.4 to 59.6 measured), XPan
+FORMATS = (18.0, 24.0, 36.0, 59.0, 65.0)
 NEAR = 1.5           # mm: a frame this close to a format is taken for it
+# What a way to cut the film costs (_divide); the cheapest is taken. Told by the cases of tests/test_framefind.py.
+ODD = 1.0            # a frame of no known length
+OTHER = 0.7          # a frame of another known length than the film's
+OWN = 2.0            # the film's frames are of a length of their own, none of FORMATS
+PASSED = (1.2, 0.5)  # a clear band that could be a gap lies inside a frame: the first one, each further one
+PASSED_WIDE = 0.6    # the same for a band wider than a gap, and for one whose edges are not straight
+STRAIGHT = 0.35      # share of the columns that end at the edge of a break: 0.50 to 1.00 at the breaks of an owner's two films,
+#                      0.00 to 0.21 at the dark places of their pictures (2026-12-26)
+CUT_THIN = 0.3       # a gap shorter than GAP
+CUT_RAGGED = 0.5     # and at a band whose edges are not straight
+CUT_WIDE = 0.8       # and in a clear band wider than one: a blank frame, or a dark side of a picture beside the gap
+SLICE = 0.5          # a piece of a neighbour picture at the end of the film, too short for a frame, is left out
+BLANK = 0.1          # clear film at the end is left out
 GRID_NEAR = 3.0      # mm: an opening this close to a window of frames.WINDOWS is that window
 
 STRIP, OPEN, SLIDES, UNKNOWN = "strip", "open", "slides", "unknown"
@@ -95,6 +116,7 @@ class Finding:
     openings: list = field(default_factory=list)  # (first line, line after the last): film seen through the holder
     frames: list = field(default_factory=list)
     gaps: list = field(default_factory=list)      # (first line, line after the last, clearness 0..1) taken as gaps
+    light: list = field(default_factory=list)     # (first line, line after the last): open light, no film in the channel
     fallback: bool = False          # the frames are frames.find_windows' because nothing could be found
     notes: list = field(default_factory=list)
 
@@ -149,6 +171,142 @@ def holder_level(m, c0: int, c1: int, first: float) -> float:
     return min(first, max(2 * dark, dark + RIM))
 
 
+def _clear_base(low, openings: list, empty, mm: float) -> tuple:
+    """(level of the clear film, openings) from the 5th percentile `low` of every line. What lies between the film's end
+    and the open light and is brighter than any film between the pictures is no film (a preview put together frame by
+    frame has such lines): the openings come back without it, else it was taken for the clear film and no gap was seen."""
+    def level(parts: list) -> float:
+        seen = np.concatenate([low[a:b] for a, b in parts])
+        seen = seen[seen < TOP]
+        if not seen.size:
+            return float(TOP)
+        usual, few = float(np.percentile(seen, 99.5)), max(3, round(0.3 * mm))
+        peak = float(np.partition(seen, -few)[-few]) if seen.size > few else usual
+        return peak if peak > STANDS_OUT * usual else usual  # one short gap in a long film is less than 0.5 % of it
+
+    base, near = level(openings), 3
+    kept = []
+    for a, b in openings:
+        if b - a > FRAME * LONG * mm:
+            bright = low[a:b] >= CLEAR * base
+            first = a + int(np.argmin(bright)) if not bright.all() else a
+            last = b - int(np.argmin(bright[::-1])) if not bright.all() else b
+            if not empty[max(0, a - near) : a].any():
+                first = a
+            if not empty[b : b + near].any():
+                last = b
+            kept.append((first, last))
+        else:
+            kept.append((a, b))
+    if kept == openings or any((low[a + near : b - near] >= CLEAR * base).any() for a, b in kept):
+        return base, openings
+    film = level(kept)
+    return (film, kept) if film * STANDS_OUT < base else (base, openings)
+
+
+def _straight(across, run: tuple, base: float, mm: float) -> float:
+    """How straight the edges of the clear run are, 0..1: of the columns that have a picture within 3 mm beside it, the
+    share that has it at once; the worse of its two edges. `across`: the lines of the map, the channel only."""
+    at_once, reach, sides = max(1, round(0.4 * mm)), round(3 * mm), []
+    for beside in (across[max(0, run[0] - reach) : run[0]][::-1], across[run[1] : run[1] + reach]):
+        dark = beside < 0.8 * base
+        picture = dark.any(0)
+        if picture.mean() >= 0.1:  # else the picture is clear there too, and nothing is known of this edge
+            sides.append(float(dark[: at_once + 1].any(0)[picture].mean()))
+    return min(sides, default=0.0)
+
+
+def _divide(a: int, b: int, runs: list, usual: float, mm: float, ragged=frozenset()) -> tuple:
+    """(cost, frames, passed): the cheapest way to take the opening a..b as frames when the film's frames are `usual` mm
+    long. `runs`: its clear runs (first, after the last). `frames`: (first, after the last) in order; `passed`: per frame
+    the number of clear bands left inside it. Between two frames there is nothing but a clear run. `ragged`: the runs whose
+    edges are not straight (_straight)."""
+    room, open_channel = LEAST_PICTURE * mm, b - a > FRAME * LONG * mm
+    least = (THIN if open_channel else GAP[0]) * mm
+    runs = [r for r in runs if r[1] - r[0] >= least and (open_channel or r[1] - r[0] <= GAP[1] * mm)]
+    wide = [r for r in runs if r[1] - r[0] > GAP[1] * mm]
+    known = {*FORMATS, usual}
+    # where a frame may begin and end: {line: (run it lies at, None for the end of the opening)}
+    begins = {a: None, **{r[1]: r for r in runs if r[1] < b}}
+    ends = {b: None, **{r[0]: r for r in runs if r[0] > a}}
+    for r in wide:  # the dark side of a picture is as clear as the gap beside it: the known lengths say where it ends
+        spare = round(GAP[0] * mm)
+        at_ends = [round(s + f * mm) for s in list(begins) for f in known if s <= r[0]]
+        at_begins = [round(e - f * mm) for e in list(ends) for f in known if e >= r[1]]
+        ends.update({e: r for e in at_ends if r[0] < e <= r[1] - spare and e not in ends})
+        begins.update({s: r for s in at_begins if r[0] + spare <= s < r[1] and s not in begins})
+
+    def left_out(size: float, touches: bool) -> float | None:
+        """What it costs to begin after (or end before) the end of the opening; None where that is not allowed."""
+        if not open_channel:
+            return None
+        return BLANK if touches else SLICE if size < room else None
+
+    def passed(s: int, e: int) -> list:
+        return [r for r in runs if r[1] - r[0] >= GAP[0] * mm and r[0] - s >= room and e - r[1] >= room]
+
+    def nothing_on(s: int, e: int) -> bool:
+        return any(min(e, r[1]) - max(s, r[0]) >= 0.9 * (e - s) for r in wide)
+
+    def frame(s: int, e: int) -> float:
+        length = (e - s) / mm
+        off = abs(length - usual)
+        cost = 0.05 * off if off <= NEAR else OTHER if any(abs(length - f) <= NEAR for f in FORMATS) else ODD
+        inside = passed(s, e)
+        gaps = sum(r not in wide and r not in ragged for r in inside)
+        return cost + (PASSED[0] + PASSED[1] * (gaps - 1) if gaps else 0.0) + PASSED_WIDE * (len(inside) - gaps)
+
+    best: dict = {}  # by where the next frame begins: (cost from there on, frames)
+    for s in sorted(begins, reverse=True):
+        found = None
+        for e, r in ends.items():
+            if (e - s < room or nothing_on(s, e)) and not (s == a and e == b):
+                continue
+            cost, rest = frame(s, e), []
+            if r is not None:
+                price = CUT_WIDE if r in wide else (CUT_THIN if r[1] - r[0] < GAP[0] * mm else 0.0) + (CUT_RAGGED if r in ragged else 0.0)
+                tails = [(best[n][0] + price, best[n][1])
+                         for n, at in begins.items() if at == r and n > e and best.get(n)]
+                over = left_out(b - r[1], r[1] >= b - 2)
+                if over is not None:
+                    tails.append((over, []))
+                if not tails:
+                    continue
+                more, rest = min(tails, key=lambda v: v[0])
+                cost += more
+            if found is None or cost < found[0]:
+                found = (cost, [(s, e), *rest])
+        best[s] = found
+    ways = [best[a]] if best.get(a) else []
+    for s, r in begins.items():
+        over = left_out(r[0] - a, r[0] <= a + 2) if r is not None and best.get(s) else None
+        if over is not None:
+            ways.append((best[s][0] + over, best[s][1]))
+    if not ways:
+        return ODD, [(a, b)], [0]
+    cost, cut = min(ways, key=lambda v: v[0])
+    return cost, cut, [len(passed(s, e)) for s, e in cut]
+
+
+def _one_picture(openings: list, empty, mm: float) -> list:
+    """The openings of slide film, where a dark band across a long picture ends an opening as a bar does: two neighbours
+    of no known length that make a panorama together are one. Not where a frame of a strip is seen."""
+    def known(v: float, of=FORMATS) -> bool:
+        return any(abs(v - f) <= NEAR for f in of)
+
+    if any(abs((b - a) / mm - FRAME) <= NEAR for a, b in openings):
+        return openings
+    out = openings[:1]
+    for a, b in openings[1:]:
+        p, q = out[-1]
+        if (a - q <= GAP[1] * mm and not empty[q:a].any() and not known((q - p) / mm) and not known((b - a) / mm)
+                and known((b - p) / mm, [f for f in FORMATS if f > FRAME * LONG])):
+            out[-1] = (p, b)
+        else:
+            out.append((a, b))
+    return out
+
+
 def find(m, along_dpi: float = MAP_DPI, across_dpi: float = MAP_ACROSS, negative: bool = True) -> Finding:
     """The holder and the frames of the map `m` (lines along the holder by columns across, one colour), in lines and
     columns of the map. `negative`: the film's base is its brightest part and the gaps are looked for by it; with
@@ -187,6 +345,7 @@ def find(m, along_dpi: float = MAP_DPI, across_dpi: float = MAP_ACROSS, negative
 
     # Openings: film in the channel. Lines without film (open light from side to side) end one as a bar does.
     empty = top[:, c0:c1].mean(1) >= OPEN_LINE
+    result.light = _runs(empty)
     film = (inside >= LIT) & ~empty
     film[:tab] = False
     runs = _runs(film)
@@ -223,67 +382,64 @@ def find(m, along_dpi: float = MAP_DPI, across_dpi: float = MAP_ACROSS, negative
 
     # Gaps between the frames of a negative inside each opening.
     inner = max(1, int((c1 - c0) * INNER))
-    low = np.percentile(m[:, c0 + inner : c1 - inner], 5, axis=1) if c1 - c0 > 2 * inner + 2 else m[:, c0:c1].min(1)
+    across = m[:, c0 + inner : c1 - inner] if c1 - c0 > 2 * inner + 2 else m[:, c0:c1]
+    low, high = np.percentile(across, (5, 95), axis=1)
+    base, film_only = _clear_base(low, openings, empty, mm) if negative else (float(TOP), openings)
+    if film_only != openings:
+        for (a, b), (first, last) in zip(openings, film_only):
+            empty[a:first] = empty[last:b] = True
+        openings = result.openings = film_only
+        result.notes.append("lines brighter than the film at its ends left out")
     seen = np.concatenate([low[a:b] for a, b in openings])
     seen = seen[seen < TOP]
-    base = float(np.percentile(seen, 99.5)) if seen.size else float(TOP)
     if negative and seen.size and base < STANDS_OUT * float(np.median(seen)):
         negative = False  # no line stands out as clear film: an even film would be cut anywhere
         result.notes.append("no clear film seen between frames")
-    cut = {}
+    if not negative:
+        openings = result.openings = _one_picture(openings, empty, mm)
+    clear = {}
     for a, b in openings:
-        cuts = []
-        if negative:
-            clear = (low[a:b] >= CLEAR * base)
-            candidates = []
-            for g0, g1 in _runs(clear):
-                if GAP[0] * mm <= g1 - g0 <= GAP[1] * mm:
-                    quality = float(np.clip(np.minimum(low[a + g0 : a + g1], base).mean() / base, 0, 1))
-                    candidates.append((quality, a + g0, a + g1))
-            for quality, g0, g1 in sorted(candidates, reverse=True):
-                room = LEAST_PICTURE * mm
-                if g0 - a >= room and b - g1 >= room and all(g0 - c[2] >= room or c[1] - g1 >= room for c in cuts):
-                    cuts.append((quality, g0, g1))
-            cuts.sort(key=lambda c: c[1])
-        cut[(a, b)] = cuts
+        light = low[a:b] >= CLEAR * base
+        if b - a > FRAME * LONG * mm:
+            light |= (low[a:b] >= EVEN * base) & (low[a:b] >= EVEN * high[a:b])
+            for g0, g1 in _runs(~light):  # a hair or a scratch across clear film
+                if 0 < g0 and g1 < b - a and g1 - g0 < JOIN * mm:
+                    light[g0:g1] = True
+        runs = [(a + g0, a + g1) for g0, g1 in _runs(light)] if negative else []
+        clear[(a, b)] = sorted(sorted(runs, key=lambda r: r[0] - r[1])[:MOST_RUNS])
 
-    def pieces(a: int, b: int) -> list:
-        edges = [a] + [e for _, g0, g1 in cut[(a, b)] for e in (g0, g1)] + [b]
-        return [(edges[i], edges[i + 1]) for i in range(0, len(edges), 2)]
+    ragged = {r for o in openings for r in clear[o] if o[1] - o[0] > FRAME * LONG * mm and _straight(across, r, base, mm) < STRAIGHT}
 
-    # The frames of a film are of one length: a gap that leaves two odd pieces which together make that length is a
-    # dark place of one picture (a night sky reads as clear from side to side), not a gap.
-    lengths = [(q - p) / mm for a, b in openings for p, q in pieces(a, b)]
-    usual = max(lengths, key=lambda v: sum(abs(v - w) <= NEAR for w in lengths))
-    merged = set()
-    if sum(abs(usual - w) <= NEAR for w in lengths) >= 2:
-        def fits(v: float) -> bool:
-            return abs(v - usual) <= NEAR
-        for a, b in openings:
-            again = True
-            while again:
-                again = False
-                parts = pieces(a, b)
-                for i in range(len(parts) - 1):
-                    one, two = (parts[i][1] - parts[i][0]) / mm, (parts[i + 1][1] - parts[i + 1][0]) / mm
-                    both = (parts[i + 1][1] - parts[i][0]) / mm
-                    if not fits(one) and not fits(two) and abs(both - usual) <= 2 * NEAR:
-                        del cut[(a, b)][i]
-                        merged.add(parts[i][0])
-                        again = True
-                        break
+    # The length of the film's frames: each that cameras make, and each the breaks themselves leave, is tried on the
+    # whole film, and the one that explains its breaks best is taken.
+    lengths = set()
+    for a, b in openings:
+        edges = [a, *(e for r in clear[(a, b)] if r[1] - r[0] >= GAP[0] * mm for e in r), b]
+        lengths |= {round((e - s) / mm, 1) for s, e in zip(edges[::2], edges[1::2]) if e - s >= LEAST_PICTURE * mm}
+    own = [v for v in sorted(lengths) if all(abs(v - f) > NEAR for f in FORMATS)]
+    tried = []
+    for usual in (*FORMATS, *own):
+        cut = {o: _divide(*o, clear[o], usual, mm, ragged) for o in openings}
+        tried.append((sum(c[0] for c in cut.values()) + (0.0 if usual in FORMATS else OWN), usual, cut))
+    _, usual, cut = min(tried, key=lambda v: v[0])
 
     for a, b in openings:
-        edge, kind, sure = a, bound(a, True), 1.0
-        for quality, g0, g1 in cut[(a, b)] + [(1.0, b, b)]:
-            end = "gap" if g1 > g0 else bound(b, False)
-            length = (g0 - edge) / mm
-            known = any(abs(length - f) <= NEAR for f in FORMATS + (usual,))
-            confidence = min(sure, quality if g1 > g0 else 1.0) * (0.9 if known else 0.6) * (0.8 if edge in merged else 1.0)
-            result.frames.append(Frame(edge, g0, c0, c1, kind, end, round(confidence, 2)))
-            if g1 > g0:
-                result.gaps.append((g0, g1, round(quality, 3)))
-            edge, kind, sure = g1, "gap", quality
+        _, taken, passed = cut[(a, b)]
+        kind, sure = bound(a, True) if taken[0][0] == a else "gap", 1.0
+        for i, (first, last) in enumerate(taken):
+            after = taken[i + 1][0] if i + 1 < len(taken) else None
+            quality = float(np.clip(np.minimum(low[last:after], base).mean() / base, 0, 1)) if after else 1.0
+            end = "gap" if after or last < b else bound(b, False)
+            length = (last - first) / mm
+            known = any(abs(length - f) <= NEAR for f in (*FORMATS, usual))
+            confidence = min(sure, quality) * (0.9 if known else 0.6) * (0.8 if passed[i] else 1.0)
+            result.frames.append(Frame(first, last, c0, c1, kind, end, round(confidence, 2)))
+            if after:
+                result.gaps.append((last, after, round(quality, 3)))
+            kind, sure = "gap", quality
+        for size in ((taken[0][0] - a) / mm, (b - taken[-1][1]) / mm):
+            if size > GAP[1]:
+                result.notes.append(f"{size:.0f} mm at the end of the film left out: clear, or a piece of a frame")
 
     # The holder.
     longest = max(b - a for a, b in openings) / mm
@@ -356,28 +512,33 @@ def find_frames(samples, dpi: int = frames.DPI, width: int = frames.WIDTH, negat
         return a + int(above[0]) if rising else a + int(above[-1]) + 1
 
     def across_edges(first: int, last: int) -> tuple:
-        """The pixels at which the channel begins and ends over the lines first..last."""
+        """The pixels at which the channel begins and ends over the lines first..last, None for one that is not seen."""
         step = max(1, (last - first) // 64)
         inset = (last - first) // 8
         rows = image[first + inset + lag : last - inset + lag : step, :, frames.GREEN]
         if rows.shape[0] == 0:
-            return c0, c1
+            return None, None
         reach = 3 * kp
         a, b = max(0, c0 - reach), min(width, c1 + reach)
         profile = rows[:, a:b].mean(0)
         above = np.flatnonzero(profile >= level)
         if above.size == 0:
-            return c0, c1
-        return a + int(above[0]), a + int(above[-1]) + 1
+            return None, None
+        p0, p1 = a + int(above[0]), a + int(above[-1]) + 1
+        return p0 if p0 <= c0 + reach else None, p1 if p1 >= c1 - reach else None  # None: a sky as dense as the level there
 
-    scaled = []
+    spans = []
     for f in found.frames:
         first = along(f.first, True) if f.start == "holder" else f.first * kl
         last = along(f.last, False) if f.end == "holder" else f.last * kl
-        scaled.append(Frame(first, last, *across_edges(first, last), f.start, f.end, f.confidence))
-    found.frames = scaled
+        spans.append((first, last, *across_edges(first, last)))
+    # an edge a frame does not show is where the others have it: the channel is straight
+    p0, p1 = (int(np.median(seen)) if (seen := [s[i] for s in spans if s[i] is not None]) else c for i, c in ((2, c0), (3, c1)))
+    found.frames = [Frame(first, last, p0 if a is None else a, p1 if b is None else b, f.start, f.end, f.confidence)
+                    for f, (first, last, a, b) in zip(found.frames, spans)]
     found.openings = [(a * kl, b * kl) for a, b in found.openings]
     found.gaps = [(a * kl, b * kl, q) for a, b, q in found.gaps]
+    found.light = [(a * kl, b * kl) for a, b in found.light]
     found.channel = (c0, c1)
 
     known = frames.find_windows(samples, dpi, width) if ours else []
@@ -402,7 +563,8 @@ def find_frames(samples, dpi: int = frames.DPI, width: int = frames.WIDTH, negat
             for i, w in enumerate(known):
                 if i not in taken:
                     found.frames.append(Frame(*w, "grid", "grid", 0.3))
-                    found.notes.append(f"window {i + 1} is too dark to be seen: put at its known place")
+                    found.notes.append(f"window {i + 1} holds no film" if _no_film(found, w)
+                                       else f"window {i + 1} is too dark to be seen: put at its known place")
             found.frames.sort(key=lambda f: f.first)
     return found
 
@@ -410,6 +572,7 @@ def find_frames(samples, dpi: int = frames.DPI, width: int = frames.WIDTH, negat
 # The editor's use: which windows a pass is cut into and the plan scans, with frames.find_windows where this finds
 # nothing. The person may name the holder (editor.json "holder"): "strip" keeps the fixed windows of the strip holder
 # (the cut before 2026-12-18), "panorama" and "slides" take the frames as found, without the strip holder's grid.
+FINDER = 2  # of the frames found in an open channel; 2 = by the breaks and the lengths they leave (2026-12-26)
 CHOICES = ("auto", "strip", "panorama", "slides")
 NAMES = {STRIP: "Strip holder", OPEN: "Open holder", SLIDES: "Slide holder", UNKNOWN: "Holder not recognised"}
 CHOSEN_NAMES = {"strip": "Strip holder", "panorama": "Panorama holder", "slides": "Slide holder"}
@@ -417,12 +580,13 @@ CHOSEN_NAMES = {"strip": "Strip holder", "panorama": "Panorama holder", "slides"
 
 def describe(about: dict, count: int) -> str:
     """What the page shows for a finding (`frame_windows`' second value) with `count` frames: "Strip holder · 6 frames",
-    "Open holder · 3 frames", "Holder not recognised · 6 windows"."""
+    "Open holder · 3 frames", "Strip holder · 4 frames, 2 empty", "Holder not recognised · 6 windows"."""
     plural = lambda n, word: f"{n} {word}{'' if n == 1 else 's'}"  # noqa: E731
+    without = sum(bool(f and f.get("empty")) for f in about.get("frames") or [])
     if about.get("fallback"):
         return f"Holder not recognised · {plural(count, 'window')}"
     name = CHOSEN_NAMES.get(about.get("chosen")) or NAMES.get(about.get("holder"), NAMES[UNKNOWN])
-    return f"{name} · {plural(count, 'frame')}"
+    return f"{name} · {plural(count - without, 'frame')}" + (f", {without} empty" if without else "")
 
 
 def _is_grid(found: Finding, known: list, dpi: int) -> bool:
@@ -432,6 +596,12 @@ def _is_grid(found: Finding, known: list, dpi: int) -> bool:
         return False
     near = GRID_NEAR * dpi / 25.4
     return all(any(abs(w[0] - f.first) <= near and abs(w[1] - f.last) <= near for w in known) for f in found.frames)
+
+
+def _no_film(found: Finding, window: tuple) -> bool:
+    """The window is open light nearly from end to end: no film lies in it."""
+    a, b = window[:2]
+    return sum(max(0, min(b, q) - max(a, p)) for p, q in found.light) >= NO_FILM * (b - a)
 
 
 def off_along(found: Finding, dpi: int) -> int:
@@ -456,7 +626,7 @@ def frame_windows(samples, dpi: int = frames.DPI, width: int = frames.WIDTH, hol
     slides or unknown, "chosen": the person's choice of CHOICES, "fallback": the windows are frames.find_windows'
     because nothing was found (or the finder failed), "grid": the windows are frames.find_windows' (the strip holder,
     or the fallback), "holes", "confidence" (of the holder), "frames": per window
-    {"start", "end", "confidence"}, "notes"}.
+    {"start", "end", "confidence"} and "empty" for a window of the strip holder without film, "notes"}.
 
     The strip holder seen where its windows are (or chosen by the person) gives exactly frames.find_windows' windows,
     as before; anything else (a frame longer than a window, a half frame cut at its gaps, another holder) the frames
@@ -488,6 +658,9 @@ def frame_windows(samples, dpi: int = frames.DPI, width: int = frames.WIDTH, hol
         seen = lambda w: next((f for f in found.frames if abs(w[0] - f.first) <= near and abs(w[1] - f.last) <= near), None)  # noqa: E731
         marks = [{"start": f.start, "end": f.end, "confidence": f.confidence} if f else {"start": "grid", "end": "grid", "confidence": 0.3}
                  for f in map(seen, out)]
+        for w, mark in zip(out, marks):
+            if _no_film(found, w):
+                mark["empty"] = True
     else:
         out = found.windows()
         marks = [{"start": f.start, "end": f.end, "confidence": f.confidence} for f in found.frames]

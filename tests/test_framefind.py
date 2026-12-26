@@ -17,6 +17,7 @@ from optiscan import framefind, frames, meter, models, session
 ROOT = Path(__file__).resolve().parent.parent
 SCANS = ROOT / "local" / "scans"
 PANORAMA = ROOT / "local" / "owners" / "135i-alfonscarpio" / "panorama"
+TOGETHER = PANORAMA.parent / "run4" / "pano" / "20261225-171228" / "pass.raw"
 
 MM = 300 / 25.4      # lines of the map in a mm
 ACROSS = 225 / 25.4  # columns in a mm
@@ -125,6 +126,81 @@ class Drawn(unittest.TestCase):
         windows = [(a, b, [gap(0.4), picture(35.2), gap(0.4)]) for a, b, _ in STRIP]
         found = framefind.find(a_map(windows))
         self.assertEqual((len(found.frames), found.gaps), (6, []))
+
+    def cut(self, *pieces, start=20, **how):
+        return framefind.find(a_map([(start, start + sum(p[0] for p in pieces), list(pieces))]), **how)
+
+    def assertCut(self, want, *pieces, **how):
+        got = lengths(self.cut(*pieces, **how))
+        self.assertEqual(len(got), len(want), got)
+        self.assertTrue(all(abs(g - w) <= 1 for g, w in zip(got, want)), got)
+
+    def test_the_length_and_the_number_of_the_frames_follow_from_the_breaks(self):
+        def row(length, count, between=2.0):
+            return [p for _ in range(count) for p in (picture(length), gap(between))][:-1]
+        for name, want, pieces in (
+            ("six 36", [36] * 6, row(36, 6, 1.5)),
+            ("five 24", [24] * 5, row(24, 5)),
+            ("eight half frames", [17.6] * 8, row(17.6, 8, 1.2)),
+            ("three 65", [65] * 3, row(65, 3)),
+            ("a length no camera is known for", [45] * 4, row(45, 4)),
+            ("two of 100", [100, 100], row(100, 2)),
+            ("mixed", [36, 65, 36], [picture(36), gap(), picture(65), gap(), picture(36)]),
+            ("cut through at both ends", [22, 36, 36, 25], [picture(22), gap(), *row(36, 2), gap(), picture(25)]),
+        ):
+            with self.subTest(name):
+                self.assertCut(want, *pieces)
+
+    def test_film_without_a_break_is_one_frame_up_to_the_whole_holder(self):
+        for length in (65, 130, 200):
+            with self.subTest(length=length):
+                self.assertCut([length], picture(length))
+        self.assertCut([180], picture(180), (40, "light"))
+        self.assertCut([200], picture(60), gap(12), picture(128))  # with a clear band across, wider than a gap
+
+    def test_a_clear_band_in_a_lone_panorama_is_no_break(self):
+        self.assertCut([65], picture(31), gap(3), picture(31))
+        self.assertCut([65, 65], picture(65), gap(), picture(31), gap(3), picture(31))
+
+    def test_a_gap_of_a_few_lines_is_a_break_where_it_leaves_known_lengths(self):
+        self.assertCut([65, 65], picture(65), gap(0.4), picture(65))
+        self.assertCut([200], picture(90), gap(0.4), picture(109.6))
+
+    def test_a_dark_side_of_a_picture_beside_the_gap_belongs_to_it(self):
+        self.assertCut([65, 65], picture(55), gap(12), picture(65))
+
+    def test_blank_film_is_no_frame(self):
+        self.assertCut([36] * 4, picture(36), gap(), picture(36), gap(40), picture(36), gap(), picture(36))
+        self.assertCut([65, 65], gap(14), picture(65), gap(), picture(65), gap(20))
+
+    def test_a_piece_of_a_neighbour_at_the_end_is_left_out(self):
+        self.assertCut([65, 65], picture(7), gap(), picture(65), gap(), picture(65), gap(), picture(9))
+
+    def test_a_dark_place_with_ragged_edges_does_not_cut_a_long_picture(self):
+        """Its edges are not straight, those of a break are (_straight)."""
+        def film(ragged):
+            m = a_map([(20, 220, [picture(90), gap(2.0), picture(108)])])
+            if ragged:
+                rng, c0, c1 = np.random.default_rng(4), round(6.6 * ACROSS), round(31.2 * ACROSS)
+                for c in range(c0, c1):
+                    m[round(110 * MM) - rng.integers(0, 30) : round(112 * MM) + rng.integers(0, 30), c] = BASE * 1.6
+            return lengths(framefind.find(m))
+        self.assertEqual(len(film(False)), 2)
+        self.assertEqual(len(film(True)), 1)
+
+    def test_a_dark_band_across_a_panorama_on_slide_film(self):
+        self.assertCut([65], picture(31), (3, HOLDER), picture(31), negative=False)
+        self.assertCut([65, 65], picture(65), (2, HOLDER), picture(65), negative=False)
+
+    def test_light_brighter_than_the_film_at_its_ends_is_not_taken_for_clear_film(self):
+        """A preview put together frame by frame has such lines: four frames came out as one of 160 mm (2026-12-25)."""
+        m = a_map([(20, 200, [(30, "light"), picture(36), gap(), picture(36), gap(), picture(36), (38, "light")])])
+        c0, c1 = round(6.6 * ACROSS), round(31.2 * ACROSS)
+        for a, b in ((47, 50), (162, 165)):
+            m[round(a * MM) : round(b * MM), c0:c1] = 52000
+        found = framefind.find(m)
+        self.assertEqual(lengths(found), [36] * 3)
+        self.assertEqual((found.frames[0].start, found.frames[-1].end), ("light", "light"))
 
     def test_slide_film_needs_no_gap_search(self):
         film = [(25 + i * 38.0, 25 + i * 38.0 + 36, BASE * 0.6) for i in range(5)]  # the gaps are as dark as a bar
@@ -284,6 +360,18 @@ class StoredStrip(unittest.TestCase):
 
 @unittest.skipUnless((PANORAMA / "preview-231540.raw").exists(), "no panorama recording in local/owners")
 class StoredPanorama(unittest.TestCase):
+    @unittest.skipUnless(TOGETHER.exists(), "no such scan")
+    def test_four_frames_of_a_preview_put_together(self):
+        samples, dpi, width, _, close = stored(TOGETHER)
+        try:
+            found = framefind.find_frames(samples, dpi, width)
+        finally:
+            close()
+        self.assertEqual((found.holder, len(found.frames)), (framefind.OPEN, 4))
+        for f in found.frames:
+            self.assertAlmostEqual((f.last - f.first) / dpi * 25.4, 36.5, delta=0.8)
+            self.assertLess(f.p0, 1100)  # the dense sky at one side of the last frame is film too
+
     def test_three_panoramic_frames_in_a_holder_with_its_bars_cut(self):
         for name in ("preview-231540.raw", "preview-222026.raw"):
             samples, dpi, width, across, close = stored(PANORAMA / name)

@@ -314,7 +314,7 @@ function framesNote() {
   say(warn, `Frames ${again.join(", ")} of this strip were scanned before and are chosen again: the new scan replaces only these, the other frames stay`);
   // the holder and the frames the preview found (app/scanner.py, plan "holder"), short: "Strip holder · 4 of 6 frames, ~30 min"
   const found = plan.holder, name = !found ? "" : found.fallback ? "Holder unknown" : found.label.split(" · ")[0];
-  const unit = found?.fallback ? "window" : "frame", total = plan.frames.length;
+  const unit = found?.fallback ? "window" : "frame", total = plan.frames.filter((f, i) => !f.empty || picks[i].exposure).length;  // a window without film counts only when it is ticked
   put($("sc-frames-note"), bad ? `Exposure: 1 to ${most()}`
     : !found ? (n ? `${n} frame${n > 1 ? "s" : ""}, ~${Math.ceil(seconds / 60)} min` : "None chosen")
     : `${name} · ` + (n ? `${n} of ${total} ${unit}${total > 1 ? "s" : ""}, ~${Math.ceil(seconds / 60)} min` : `none of ${total} chosen`));
@@ -328,7 +328,7 @@ const keepPicks = () => {
   if (!plan) return;
   const rows = frameRows();
   sessionStorage.setItem("optiscan-frame-picks", JSON.stringify({ name: plan.name,
-    picks: wanted().map((w, i) => ({ ...w, set: +rows[i].querySelector(".exp").value, own: +rows[i].querySelector(".exp").value !== plan.frames[i].advised })) }));
+    picks: wanted().map((w, i) => ({ ...w, empty: !!plan.frames[i].empty, set: +rows[i].querySelector(".exp").value, own: +rows[i].querySelector(".exp").value !== plan.frames[i].advised })) }));
 };
 function restorePicks() {
   let was = null;
@@ -337,7 +337,7 @@ function restorePicks() {
   const same = was.name === plan.name;
   frameRows().forEach((r, i) => {
     const w = was.picks[i], box = r.querySelector(".colours");
-    r.querySelector(".on").checked = !!w.exposure;
+    if (same || !!w.empty === !!plan.frames[i].empty) r.querySelector(".on").checked = !!w.exposure;  // film where there was none, or none where there was: as the preview says
     if (w.set && (same || w.own)) r.querySelector(".exp").value = w.set;
     else if (w.exposure && same) r.querySelector(".exp").value = w.exposure;
     if (!box.disabled) box.checked = !!w.colours;
@@ -372,7 +372,7 @@ async function loadPlan(same = false) {
     row.className = "frame-row";
     row.dataset.n = f.number;
     const more = f.sweep.slice(1);
-    row.innerHTML = `<input type="checkbox" class="on" checked title="Scan frame ${f.number} with Scan">`
+    row.innerHTML = `<input type="checkbox" class="on"${f.empty ? "" : " checked"} title="${f.empty ? `No film was seen in window ${f.number}: tick it to scan it all the same` : `Scan frame ${f.number} with Scan`}">`
       + `<button class="pick" title="Show frame ${f.number}">${f.number}</button>`
       + `<input type="number" class="exp" min="1" max="${most()}" step="0.1" value="${f.advised}" title="Exposure of frame ${f.number}, 1 to ${most()}, tenths allowed. The preview advises ${f.advised}: the longest its film takes in all three colours (red ${f.limits[0]}, green ${f.limits[1]}, blue ${f.limits[2]})${by135}">`
       + `<label class="os" title="OptiScan: after the pass at this exposure, ${more.length ? `pass the frame again at ${more.join(" and ")} for green and blue` : "nothing more: no colour of this frame takes a longer pass"}, and join the passes"><input type="checkbox" class="colours"${more.length ? "" : ' disabled data-none="1"'}></label>`
@@ -409,7 +409,7 @@ holderPick.onchange = async () => {
     if (r.recut) window.dispatchEvent(new Event("optiscan:opened"));  // main.js loads the scan cut anew into the page
   } catch (e) { /* no scan open: nothing to cut */ }
 };
-$("sc-frames-best").onclick = () => { frameRows().forEach((r, i) => { r.querySelector(".exp").value = plan.frames[i].advised; r.querySelector(".on").checked = true; }); framesNote(); keepPicks(); };
+$("sc-frames-best").onclick = () => { frameRows().forEach((r, i) => { r.querySelector(".exp").value = plan.frames[i].advised; r.querySelector(".on").checked = !plan.frames[i].empty; }); framesNote(); keepPicks(); };
 $("sc-frames-colours").onclick = () => {
   const boxes = frameRows().map((r) => r.querySelector(".colours")).filter((b) => !b.disabled), all = boxes.every((b) => b.checked);
   for (const b of boxes) b.checked = !all;

@@ -451,6 +451,7 @@ class Station(LivePicture):
         data = np.fromfile(raw, dtype="<u2")
         result = meter.measure(frames.words(memoryview(data).cast("B")), white_line=folder / meter.WHITE_LINE, holder=holder, level=level, model=model)
         found = result.get("found") or {}
+        marks = found.get("frames") or []
         def exposures(f: dict) -> dict:
             """What the frame's film can take (meter.frame_plan), "limits" and "sweep" held to the longest pass there is."""
             of = meter.frame_plan(f["picture_peak"], min(FRAME_MOST, longest), result["open_light"], level, well=model.profile.well)
@@ -473,7 +474,9 @@ class Station(LivePicture):
              "pixels": list(f["pass"]["pixels"]), "seconds": round(f["pass"]["lines"] * meter.seconds_per_line(model), 1),
              # "advised": the longest exposure the frame's film takes in all three colours; "sweep": the passes
              # of the mode that gives green and blue a pass of their own
-             **exposures(f)}
+             **exposures(f),
+             # a window of the strip holder without film: the page leaves it out of Scan unless the person ticks it
+             **({"empty": True} if n <= len(marks) and marks[n - 1].get("empty") else {})}
             for n, f in enumerate(result["frames"], 1)]}
         with self._lock:
             self._plan = (key, out)
