@@ -53,7 +53,11 @@ class Rounds(unittest.TestCase):
             return d
 
         self.events = []
-        return scanner.Station(make, self.folder)
+        station = scanner.Station(make, self.folder)
+        # its thread outlives the test: a holder left in the strip would be brought home when a later test makes that wait
+        # short, by all such stations at once, and the step of the moves (moves.chosen) is one for the whole process
+        self.addCleanup(setattr, station, "_strip_since", None)
+        return station
 
     def does_as_told(self, io):
         """The person: once asked for the holder, takes it out of the slot if it stands there, and pushes it in."""
