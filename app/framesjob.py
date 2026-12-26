@@ -68,7 +68,8 @@ class FramesJob:
             plan = framescan.from_where(self.chosen, start, stay=True, infrared=infrared, before=before, forward=True)
         except ValueError:
             return []
-        return plan if start is None or framescan.forward_fits(plan, self.chosen, before) else []
+        fits = framescan.within_the_pass(plan) and (start is None or framescan.forward_fits(plan, self.chosen, before))
+        return plan if fits else []
 
     def along(self, window: list) -> list:
         """A window [line0, line1, pixel0, pixel1] of the plan's lines (3600 dpi) in the lines of the pass made here."""
@@ -92,7 +93,7 @@ class FramesJob:
         way home in between (framescan.preview_weave).
 
         `forward`: the person chose "Forward only" (Settings, General): at 3600 and 1800 every pass of a frame forward.
-        Where such a plan does not fit (framescan.forward_fits), there and back as ever, and the person is told."""
+        Where such a plan does not fit (framescan.within_the_pass, forward_fits), there and back as ever, and the person is told."""
         start = position if self.strip else None
         if self.preview:
             self.passes = framescan.preview_weave(self.chosen, start, stay=self.strip)

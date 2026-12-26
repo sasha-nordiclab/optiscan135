@@ -489,7 +489,7 @@ def infrared_pass(io, out: Path, dpi: int, say=print, sleep=time.sleep, clock=ti
         # room for both passes before the first, as Driver._recorded asks for each: the second is refused with the holder
         # at the far end otherwise
         folder = next((p for p in (out, *out.parents) if p.exists()), out)
-        if reason := room_problem(folder, (session.pass_lines(framescan.PREVIEW_DPI) + session.pass_lines(dpi)) * widescan.LINE_BYTES * 3 // 2):
+        if reason := room_problem(folder, (session.pass_lines(framescan.PREVIEW_DPI) + session.pass_lines(3600) * dpi // 3600) * widescan.LINE_BYTES * 3 // 2):
             raise NotSent(reason, "disk")
         try:
             driver.strip_preview(out / "preview")

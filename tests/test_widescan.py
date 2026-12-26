@@ -5,6 +5,7 @@ cut to LINES lines (the real one is 36219 lines of 62208 bytes)."""
 
 import contextlib
 import io
+import itertools
 import json
 import tempfile
 import unittest
@@ -319,6 +320,26 @@ class Chain(unittest.TestCase):
         self.assertEqual(model.place, 0)
 
 
+class Halved(unittest.TestCase):
+    def test_a_pass_is_halved_in_place_and_whole_or_not_at_all(self):
+        from unittest import mock
+        from optiscan.picture import wide
+        import numpy as np
+        data = np.arange(5 * 4 * 3, dtype="<u2").reshape(5, 4, 3)
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "pass.raw"
+            data.tofile(path)
+            with mock.patch.object(wide.np, "rint", side_effect=OSError(28, "No space left on device")), self.assertRaises(OSError):
+                wide.halve(path, 4)
+            self.assertEqual([p.name for p in Path(d).iterdir()], ["pass.raw"])  # nothing half made beside it
+            self.assertEqual(path.read_bytes(), data.tobytes())
+            self.assertEqual(wide.halve(path, 4, 4), 4)
+            got = np.fromfile(path, "<u2").reshape(4, 4, 3)
+            self.assertEqual([p.name for p in Path(d).iterdir()], ["pass.raw"])
+        self.assertEqual(got[0].tolist(), np.rint((data[0] + data[1]) / 2).astype(int).tolist())
+        self.assertEqual((got[2].tolist(), got[3].any()), (data[4].tolist(), False))
+
+
 class RunScanFrames(unittest.TestCase):
     """cli.run_scan_frames at sensor speed 1 on the model: the files, and the
     pass developed and cut as a picture."""
@@ -569,6 +590,20 @@ class StripWithoutIdleMoves(unittest.TestCase):
             self.assertTrue(framescan.forward_fits(plan, chosen, before))
             before += plan
             at = plan[-1]["first_line"] + plan[-1]["lines"] * 2
+
+    def test_a_forward_plan_past_the_end_of_the_pass(self):
+        """Every way back moves the later passes along: with several exposures the last ones may leave the whole pass, which
+        the run refuses (FramePasses._checked). within_the_pass says so before, for the plan there and back to take its place."""
+        end, seen = session.pass_lines(3600), set()
+        for sweeps in itertools.product(([1], [1, 2], [1, 2, 4]), repeat=6):
+            chosen = [{**f, "sweep": s} for f, s in zip(self.STRIP, sweeps)]
+            for start in (None, framescan.far_end()):
+                plan = framescan.from_where(chosen, start, True, None, forward=True)
+                ends = [p["first_line"] + (0 if p.get("reverse") else p["lines"] * (3600 // p.get("dpi", 3600))) for p in plan]
+                self.assertEqual(framescan.within_the_pass(plan), max(ends) <= end)
+                seen.add((start is None, framescan.within_the_pass(plan)))
+                self.assertTrue(framescan.within_the_pass(framescan.from_where(chosen, start, True)))
+        self.assertEqual(len(seen), 4)  # both kinds, from home and from the far end
 
     def test_a_forward_plan_that_does_not_fit(self):
         chosen = [{**f, "sweep": [2]} for f in self.STRIP]

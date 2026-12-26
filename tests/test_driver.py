@@ -5,6 +5,8 @@ runs against the model of test_framescan; nothing here touches a scanner."""
 import contextlib
 import io
 import json
+import os
+import sys
 import tempfile
 import threading
 import time
@@ -14,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 from optiscan import __main__ as cli
-from optiscan import driver, framescan, load, models, quit, scan, session, widescan
+from optiscan import driver, framescan, load, models, picture, quit, scan, session, widescan
 from optiscan.picture import wide
 from optiscan.sequence import emergency_stop
 from optiscan.usbio import ScannerNotFound
@@ -466,8 +468,8 @@ class Connecting(unittest.TestCase):
             self.assertTrue(driver.vendor_app_running())
         with mock.patch.object(driver.subprocess, "run", return_value=ps("")):
             self.assertTrue(driver.vendor_app_running())  # a list without one program is no list
-        with mock.patch.object(cli, "vendor_app_running", return_value=True):
-            self.assertTrue(cli._vendor_app_running())
+        with mock.patch.object(cli, "scan_app_running", return_value="VueScan"):  # the command line stops for the same programs as Connect
+            self.assertEqual(cli._vendor_app_running(), "VueScan")
 
     def test_process_names_on_windows(self):
         rows = '"System Idle Process","0","Services","0","8 K"\n"%s","4242","Console","1","51,234 K"\n'
@@ -602,6 +604,87 @@ class WideFramesModel(FramesModel):
         self.regs.update({0x32: 0x9D, 0x02: 0x1C, 0x01: 0x22})
 
 
+class CommandLine(unittest.TestCase):
+    """The runs of the command line (optiscan/__main__.py) that end badly: where the holder is afterwards."""
+
+    def quiet(self, run, *args, **more):
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+            return run(*args, **more), said.getvalue()
+
+    def frames(self, out, opened=open):
+        model = FramesModel()
+        make = lambda io_, sink, **more: framescan.FramePasses(io_, sink, FRAME_PASSES, sleep=model.sleep, clock=model.clock, **more)
+        with mock.patch.object(driver, "open", opened, create=True):
+            return model, *self.quiet(cli.run_scan_frames, model, out, FRAME_PASSES, make=make)
+
+    def test_a_full_disk_brings_the_holder_home(self):
+        class Full:
+            def __init__(self, path, mode):
+                self.f, self.n = open(path, mode), 0
+
+            def write(self, data):
+                self.n += 1
+                if self.n > 2:
+                    raise OSError(28, "No space left on device")
+                return self.f.write(data)
+
+            def __getattr__(self, name):
+                return getattr(self.f, name)
+
+        with tempfile.TemporaryDirectory() as directory:
+            model, code, said = self.frames(Path(directory), Full)
+        self.assertEqual(code, 5)
+        self.assertIn("the disk is full", said)
+        self.assertIn("the holder is home", said)
+        self.assertNotIn("switch the scanner off", said)
+        self.assertEqual(model.place, 0)
+        stop = [("OUT", t.value, t.index, bytes(t.data)) for t in emergency_stop(0x10)]
+        self.assertFalse(any(t in model.sent for t in stop))
+
+    def test_too_little_room_sends_nothing(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(driver.shutil, "disk_usage", lambda p: SimpleNamespace(free=10 * 2**20)):
+            model, code, said = self.frames(Path(directory) / "new" / "run")
+            self.assertEqual(os.listdir(directory), [])
+        self.assertEqual((code, model.sent), (7, []))
+        self.assertIn("not enough room", said)
+
+    def oneway(self, **patches):
+        model, homes = WideFramesModel(), []
+        d = driver.Driver.over(model, sleep=model.sleep, clock=model.clock)
+        home = d.strip_home
+        d.strip_home = lambda: homes.append(1) or home()
+        short = dict(framescan.strip_preview(), lines=40)
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(framescan, "strip_preview", lambda: short), \
+                mock.patch.object(cli.Driver, "over", lambda io_: d), contextlib.ExitStack() as stack:
+            for target, new in patches.items():
+                stack.enter_context(mock.patch(target.replace("__", "."), new))
+            code, said = self.quiet(cli.run_oneway, model, Path(directory) / "run", preview_only=True)
+        return code, said, homes, d.strip_open, model
+
+    def test_oneway_brings_the_holder_home_when_the_preview_is_not_put_together(self):
+        def full(*args, **more):
+            raise OSError(28, "No space left on device")
+
+        code, said, homes, still, _ = self.oneway(optiscan__picture__wide__develop=full)
+        self.assertEqual((code, len(homes), still), (6, 1, False))
+        self.assertIn("No space left", said)
+        self.assertIn("the holder is home", said)
+
+    def test_oneway_asks_for_numpy_before_anything_is_sent(self):
+        with mock.patch.dict(sys.modules, {"optiscan.picture.wide": None}), mock.patch.object(picture, "wide", None, create=True):
+            del picture.wide
+            code, said, homes, still, model = self.oneway()
+            self.assertEqual((code, len(homes), still, model.sent), (7, 0, False, []))
+            self.assertIn("numpy", said)
+            code, said = self.quiet(cli.run_scan, model, Path("unused"), sensor_speed=1, average=True)
+            self.assertEqual((code, model.sent), (7, []))
+            with mock.patch.object(cli, "run_start", side_effect=AssertionError("started")):
+                code, said = self.quiet(cli.run_session, model, Path("unused"), 0, sensor_speed=1, average=True)
+            self.assertEqual((code, model.sent), (7, []))
+
+
 class WideFramesThroughTheDriver(unittest.TestCase):
     def run_it(self, directory, **more):
         model, chunks = WideFramesModel(), []
@@ -633,6 +716,13 @@ class WideFramesThroughTheDriver(unittest.TestCase):
                 self.assertEqual((out / f"frame-{n}-sensor.raw").stat().st_size, p["lines"] * 10368 * 6)
                 self.assertNotIn("averaged", json.loads((out / f"frame-{n}.json").read_text()))
             self.assertFalse(json.loads((out / "passes.json").read_text())["averaged"])
+
+    def test_the_room_asked_for_is_what_is_written(self):
+        for average, share in ((True, 1.5), (False, 2)):
+            asked = []
+            with tempfile.TemporaryDirectory() as directory, mock.patch.object(driver, "room_problem", lambda out, need: asked.append(need)):
+                self.run_it(directory, average=average)
+            self.assertEqual(asked, [70 * widescan.LINE_BYTES * share])
 
     def test_a_chain_runs_at_speed_1(self):
         passes = [{**FRAME_PASSES[0], "stay": True}, {**FRAME_PASSES[1], "first_line": 3378, "here": True}]

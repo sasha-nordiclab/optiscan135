@@ -453,6 +453,18 @@ AHEAD_MOST = 60  # lines a pass of a frame may lie from its "at_line" by the rec
 ROOM_LEAST = 24  # lines a pass has at the least before and after its frame's cut
 
 
+def within_the_pass(plan: list) -> bool:
+    """Whether every pass of `plan`, as it is sent, lies within the whole pass: what FramePasses._checked refuses otherwise.
+    The passes of a "Forward only" plan move along by CROSSING_SHORT with every way back, and may leave it at either end."""
+    end = session.pass_lines(3600)
+    for p in plan:
+        span = p["lines"] * (3600 // p.get("dpi", 3600))
+        lo, hi = (p["first_line"] - span, p["first_line"]) if p.get("reverse") else (p["first_line"], p["first_line"] + span)
+        if hi > end or lo < LEAST_FIRST_LINE:
+            return False
+    return True
+
+
 def forward_fits(plan: list, frames: list, before: list = ()) -> bool:
     """Whether `plan` (from_where's for `frames` with `forward`, the holder standing in a run opened by a preview) may
     be sent, by where the holder really stands in each pass (`ahead_of`): within the lines it has been over, every pass

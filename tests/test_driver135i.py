@@ -911,16 +911,17 @@ class InfraredInTheEditorsScan(unittest.TestCase):
     def test_from_the_command_line(self):
         from optiscan import of135i
 
-        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, TRIAL):
-            io, said, out = WithInfrared(), [], Path(folder) / "run"
-            self.assertEqual(of135i.infrared_pass(io, out, 1800, said.append, io.sleep, io.clock), 0)
-            self.assertEqual([(p["lamp"], p["infrared"]) for p in io.passes], [(True, False), (False, True)])
-            self.assertTrue(io.status() & 0x08)                        # home again
-            about = json.loads((out / "infrared.json").read_text())
-            self.assertEqual((about["dpi"], about["line_pixels"]), (1800, 5184))
-            self.assertEqual((out / "infrared.raw").stat().st_size, about["lines"] * 5184 * 2)
-            self.assertEqual(io.passes[-1]["lines"], about["lines"])
-            self.assertIn("infrared: done", said[-2])
+        for dpi in (1800, 400):  # the least and a usual one of those the command offers
+            with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, TRIAL):
+                io, said, out = WithInfrared(), [], Path(folder) / "run"
+                self.assertEqual(of135i.infrared_pass(io, out, dpi, said.append, io.sleep, io.clock), 0)
+                self.assertEqual([(p["lamp"], p["infrared"]) for p in io.passes], [(True, False), (False, True)])
+                self.assertTrue(io.status() & 0x08)                        # home again
+                about = json.loads((out / "infrared.json").read_text())
+                self.assertEqual((about["dpi"], about["line_pixels"]), (dpi, 5184))
+                self.assertEqual((out / "infrared.raw").stat().st_size, about["lines"] * 5184 * 2)
+                self.assertEqual(io.passes[-1]["lines"], about["lines"])
+                self.assertIn("infrared: done", said[-2])
         with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {"OPTISCAN_TRIAL": ""}):
             io, said = WithInfrared(), []                              # no trial named: nothing is sent
             self.assertEqual(of135i.infrared_pass(io, Path(folder) / "run", 1800, said.append, io.sleep, io.clock), 7)

@@ -248,6 +248,7 @@ class ScanOptions(NamedTuple):
     dpi: int = 3600
     after_pass: bool = False
     sensor_speed: int = 2  # 1: optiscan/widescan.py, lines of 10368 pixels in sensor.raw
+    average: bool = True  # at speed 1, what the caller makes of sensor.raw: the rows averaged, or both kept (for the room asked for)
 
 
 # The buttons of the scanners, by the byte each sends on the interrupt endpoint (docs/protocol.md, "Interrupt bytes and
@@ -658,15 +659,18 @@ class Driver:
         """The registers a report shows as they are after a pass."""
         return self._regs((*calibrate.AFTER_LOAD_REGS, 0x03, 0x101))
 
-    def _recorded(self, out: Path, run, do, captured: list, of_lines: int, line_bytes: int, first: int = 0, on_data=None, note=None) -> tuple:
+    def _recorded(self, out: Path, run, do, captured: list, of_lines: int, line_bytes: int, first: int = 0, on_data=None, note=None,
+                  average: bool = True) -> tuple:
         """What every pass and run of passes has in common: `do`, which has `run` make its passes, with the data of pass
         number `first` + i in the file captured[i], `of_lines` lines of `line_bytes` in all, and the still lines of the
         calibration in `out`. `on_data(number, data)`: the data as it comes (it is in the file already). `note` (Noting): is
-        told the bytes of every pass as they come, and closed before anything else is written. Returns
+        told the bytes of every pass as they come, and closed before anything else is written. `average`: the rows of a
+        pass at sensor speed 1 are averaged afterwards, else both are kept (the room asked for). Returns
         (the run's result, the lines got). Raises Refused before anything is sent (no room, a file that cannot be
         opened), Stopped when the sequence stopped or the person cancelled, and whatever else went wrong as it is."""
         total, got, wish = of_lines * line_bytes, 0, None  # `wish`: why the pass is to be ended
-        reason = room_problem(out, total * 3 // 2 if line_bytes == widescan.LINE_BYTES else total)  # both rows: the averaged pass is written beside
+        # both rows: the pass made of them is written beside, of half the size, or of the same when both are kept
+        reason = room_problem(out, total * (2 if line_bytes != widescan.LINE_BYTES else 3 if average else 4) // 2)
         if reason:
             raise Refused(reason, "disk")
         files, of_pass = open_all(captured), [0] * len(captured)
@@ -760,7 +764,8 @@ class Driver:
                     still_lines(out, run, {"sensor.json": json.dumps({**widescan.info(run), "lines": lines}, indent=1).encode()})
 
             try:
-                r, lines = self._recorded(out, run, run.run, [raw], of_lines, line_bytes, on_data=on_data and (lambda number, data: on_data(data)))
+                r, lines = self._recorded(out, run, run.run, [raw], of_lines, line_bytes, on_data=on_data and (lambda number, data: on_data(data)),
+                                          average=options.average)
             except Stopped as e:
                 note(e.lines)
                 raise
@@ -824,7 +829,7 @@ class Driver:
             more = {"sensor_speed": 1, "averaged": average} if wide else {}
             try:
                 r, lines = self._recorded(out, run, run.run, captured, of_lines, line_bytes, on_data=None if wide else on_data,
-                                          note=Noting(self, out, run, passes, line_bytes, {"dpi": dpi, **more}))
+                                          note=Noting(self, out, run, passes, line_bytes, {"dpi": dpi, **more}), average=average)
             except Refused:  # nothing was begun
                 raise
             except Exception:  # stopped, a USB error, a full disk: the passes read whole before it are told of all the same
@@ -874,11 +879,12 @@ class Driver:
         last = self._strip[0].passes[-1]
         return bool(last.get("preview") and not last.get("reverse")) or self.strip_position >= session.pass_lines(3600)
 
-    def _strip_part(self, out: Path, run, do, captured: list, lines: int, first: int = 0, on_data=None, note=None):
+    def _strip_part(self, out: Path, run, do, captured: list, lines: int, first: int = 0, on_data=None, note=None,
+                    average: bool = True):
         """One part of a strip's run (_recorded, at sensor speed 1). One that was begun and did not end well leaves no
         strip: the run is given up, and after a USB error or any other failure it is not known where the holder stands."""
         try:
-            return self._recorded(out, run, do, captured, lines, widescan.LINE_BYTES, first, on_data and (lambda number, data: on_data(data)), note)
+            return self._recorded(out, run, do, captured, lines, widescan.LINE_BYTES, first, on_data and (lambda number, data: on_data(data)), note, average)
         except Refused:
             raise
         except BaseException:
@@ -987,7 +993,7 @@ class Driver:
             about = {"dpi": max(p.get("dpi", 3600) for p in passes), "sensor_speed": 1, "averaged": average, "from_far_end": True}
             try:
                 r, lines = self._strip_part(out, run, lambda: run.more(passes), captured, of_lines, len(run.passes),
-                                            note=Noting(self, out, run, passes, widescan.LINE_BYTES, about))
+                                            note=Noting(self, out, run, passes, widescan.LINE_BYTES, about), average=average)
             except Refused:  # nothing was begun
                 raise
             except Exception:  # stopped, or failed: the passes read whole before it are told of (the files are closed)

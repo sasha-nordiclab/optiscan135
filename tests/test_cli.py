@@ -6,9 +6,10 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from optiscan import __main__ as cli
-from optiscan import scan
+from optiscan import models, scan
 
 
 def session(codes: dict) -> tuple[int, list]:
@@ -193,6 +194,24 @@ class PerChannel(unittest.TestCase):
         finally:
             cli._vendor_app_running = saved
         return code, err.getvalue()
+
+    def test_the_programs_that_hold_the_scanner(self):
+        for name in ("VueScan", "SilverFast", "QuickScan Plus"):
+            err = io.StringIO()
+            with mock.patch.object(cli, "scan_app_running", return_value=name), contextlib.redirect_stderr(err), \
+                    mock.patch.object(cli.UsbIo, "open", side_effect=AssertionError("opened")):
+                self.assertEqual(cli.main(["load"]), 3)
+            self.assertEqual(err.getvalue(), f"{name} is running; quit it first.\n")
+
+    def test_no_infrared_on_a_135(self):
+        """A normal scan of seven minutes was made, without a word of the infrared asked for."""
+        for command in ("scan", "session"):
+            err = io.StringIO()
+            args = cli._parser().parse_args([command, "--infrared"])
+            cli._check(args, cli._parser())
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(cli._command(mock.Mock(model=models.OF135, spec=["model"]), args), 7)
+            self.assertIn("no infrared light", err.getvalue())
 
     def test_parser_errors(self):
         for argv in (("--per-channel",), ("--channel-exposures", "2,3,4"),

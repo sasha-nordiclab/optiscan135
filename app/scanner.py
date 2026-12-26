@@ -1105,6 +1105,9 @@ class Station(LivePicture):
             self._holder, self._inside = False, False
             self._fail("refused", "No holder in the slot.")
         elif stage in ("cold", "started"):
+            # switched off and on since: a holder loaded before is not loaded any more. Were it still taken for loaded when
+            # the load below is refused, closing the program would move out a holder that is not in (release).
+            self._holder = None
             started = self._call("start", lambda d: d.start(), "Started.") if stage == "cold" else {}
             if started is None:
                 return
@@ -1713,7 +1716,7 @@ class Station(LivePicture):
             pass  # the scan's own check says what is wrong
         options = ScanOptions(scan_seq.HALF if dpi < 3600 else scan_seq.DEFAULT_STEPS, scan_seq.OPEN_LIGHT if calibration else scan_seq.FLAT,
                               exposure, dpi,
-                              after_pass=after_pass, sensor_speed=speed)
+                              after_pass=after_pass, sensor_speed=speed, average=not ultra)
 
         def finish() -> None:
             with self._lock:

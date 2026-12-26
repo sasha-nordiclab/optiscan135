@@ -2,6 +2,7 @@
 driver and a recording one. No scanner and no USB; passes are written under a
 temporary directory."""
 
+import errno
 import itertools
 import json
 import os
@@ -14,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 import numpy as np
+import usb.core
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
 import scanner  # noqa: E402
@@ -217,6 +219,21 @@ class Order(Base):
         self.assertTrue(station.in_scanner(out.name))
         station._loaded()
         self.assertFalse(station.in_scanner(out.name))
+
+    def test_a_scanner_switched_off_and_on_has_no_holder_loaded(self):
+        """The holder at the slot was not pushed in after the new Connect: closing the program moved it out twelve times."""
+        station = self.simulated()
+        station.prepare(); wait(station)
+        self.assertIs(station.snapshot()["holder"], True)
+        driver = station._driver
+        station._broken(usb.core.USBError("no such device", errno=errno.ENODEV))  # switched off while nothing ran
+        driver.state = "cold"
+        with mock.patch.object(driver, "load", side_effect=scanner.Refused("no holder was pushed in", "no_signal")), \
+                mock.patch.object(driver, "out_move", wraps=driver.out_move) as out:
+            station.prepare(); s = wait(station)
+            self.assertEqual((s["message"], s["holder"]), ("No holder pushed in. Press Connect again.", None))
+            station.release()
+            out.assert_not_called()
 
     def test_after_the_eject_the_holder_pushed_in_is_loaded_without_a_start(self):
         station = self.simulated(load=0.3)

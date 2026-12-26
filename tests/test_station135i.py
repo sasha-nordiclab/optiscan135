@@ -210,6 +210,10 @@ class Round(Rounds):
         passes = json.loads((Path(s["last_scan"]) / "passes.json").read_text())["passes"]
         self.assertTrue(any(p.get("reverse") and not p.get("crossing") for p in passes))
         self.assertIn(framesjob.NOT_FORWARD, json.dumps(s, default=str))
+        with mock.patch.object(framescan, "within_the_pass", return_value=False):  # past the end of the pass: the run would refuse it
+            s = self.frames(station, 6)
+        self.assertIsNone(s["error"])
+        self.assertIn(framesjob.NOT_FORWARD, json.dumps(s, default=str))
 
     def test_the_frames_previewed_at_their_exposures(self):
         io, station = self.connected()

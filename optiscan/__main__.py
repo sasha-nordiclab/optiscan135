@@ -57,13 +57,25 @@ from . import init as init_seq
 from pathlib import Path
 
 from . import backtest, calibrate, frames, framescan, frametest, load, meter, models, moves, movetest, preview, quit, scan, session, speedtest, start, steptest, sweep, tiff, widescan
-from .driver import STATUS_REGS, Driver, Refused, ScanOptions, Stopped, calibration_files, collect, vendor_app_running
+from .driver import STATUS_REGS, Driver, NotDeveloped, Refused, ScanOptions, Stopped, close_all, collect, open_all, room_problem, scan_app_running, still_lines, written
 from .sequence import Aborted
 from .tables import BASE_REGS, EXT_REGS
 from .usbio import LibusbNotFound, ProtocolError, ScannerNotFound, UsbIo, why_not_writable
 
-def _vendor_app_running() -> bool:
-    return vendor_app_running()
+def _vendor_app_running() -> str:
+    """The name of a scanning program that runs, "" when none does: the same programs that keep the editor from connecting."""
+    return scan_app_running()
+
+
+def _wide():
+    """optiscan/picture/wide.py, which puts the two rows of the sensor together, or None, said on the way: numpy is not
+    needed for the rest of the driver. Asked for before a pass is made, not after it."""
+    try:
+        from .picture import wide
+    except ImportError as e:
+        print(f"nothing sent: both rows of the sensor are put together with numpy ({e}); install it, or scan with --sensor-speed 2", file=sys.stderr)
+        return None
+    return wide
 
 
 def run_init(io: UsbIo) -> dict:
@@ -408,15 +420,15 @@ def _channel_means(level) -> list:
     return [round(sum(level[c::3]) / len(level[c::3]), 1) for c in range(3)]
 
 
-def _run_to_files(io: UsbIo, out: Path, make, paths: list, sizes: list) -> tuple:
+def _run_to_files(io: UsbIo, out: Path, make, paths: list, sizes: list, need: int | None = None) -> tuple:
     """A run of passes for the commands: `make(sink)` gives the run, pass number i goes into paths[i] (`sizes`: the
     bytes it will have, for the share said on the way), the still lines of the calibration into `out`. Returns (run,
-    result); the result is None when the run stopped, and the run too when its arguments were refused (nothing was sent
-    then, and nothing is left behind)."""
+    result); the result is None when the run stopped, and the run too when its arguments were refused or there is no room
+    on the disk for `need` bytes (default: what the passes give; nothing was sent then, and nothing is left behind)."""
     files, got, r = [], [0] * len(paths), None
 
     def sink(number: int, data: bytes) -> None:
-        files[number].write(data)
+        written(files[number], data)  # a full disk ends the pass as a cancel does: the chip brings the holder home
         before, got[number] = got[number], got[number] + len(data)
         if got[number] * 10 // sizes[number] != before * 10 // sizes[number]:
             print(f"frame {number + 1}: {got[number] * 100 // sizes[number]} %", flush=True)
@@ -426,20 +438,28 @@ def _run_to_files(io: UsbIo, out: Path, make, paths: list, sizes: list) -> tuple
     except ValueError as e:
         print(f"nothing sent: {e}", file=sys.stderr)
         return None, None
+    reason = room_problem(next((p for p in (out, *out.parents) if p.exists()), out), sum(sizes) if need is None else need)
+    if reason:
+        print(f"nothing sent: {reason}", file=sys.stderr)
+        return None, None
     out.mkdir(parents=True, exist_ok=True)
-    files = [open(path, "wb") for path in paths]
+    try:
+        files = open_all(paths)
+    except Refused as e:
+        print(f"nothing sent: {e}", file=sys.stderr)
+        return None, None
     try:
         r = run.run()
     except Aborted as e:
         print(f"stopped: {e}", file=sys.stderr)
         print(_status_trail(run.status), file=sys.stderr)
     finally:
-        for f in files:
-            f.close()
-    for name, data in calibration_files(run).items():
-        (out / name).write_bytes(data)
+        close_all(files)
+    still_lines(out, run)
     print("after:  " + _hx({reg: io.read_reg(reg, start.BREQUEST) for reg in (*calibrate.AFTER_LOAD_REGS, 0x03, 0x101)}))
-    if r is None:
+    if r is None and getattr(run, "home", False):
+        print("the holder is home, as after a pass: quit brings it out, or scan again with --after-pass", file=sys.stderr)
+    elif r is None:
         print("switch the scanner off and on before the next try; if the holder is not at the slot afterwards, start brings it out", file=sys.stderr)
     return run, r
 
@@ -464,12 +484,17 @@ def run_scan_frames(io: UsbIo, out: Path, passes: list, after_pass: bool = False
     if reason:
         print(f"nothing sent: {reason}", file=sys.stderr)
         return 7
+    if wide_run and (wide := _wide()) is None:
+        return 7
     io.join()
     if make is framescan.FramePasses:
         kind = widescan.WideFramePasses if wide_run else framescan.FramePasses
         make = lambda io, sink, **more: kind(io, sink, passes, **more)
+    sizes = [p["lines"] * line_bytes for p in passes]
+    # frame-N.raw is written beside what the sensor gives: of half its size, or, both rows kept, of the same
+    need = sum(sizes) * (2 if not wide_run else 3 if average else 4) // 2
     run, r = _run_to_files(io, out, lambda sink: make(io, sink, lamp_on=reg03 == 0x30, after_pass=after_pass),
-                           [out / (raw_name % n) for n in range(1, len(passes) + 1)], [p["lines"] * line_bytes for p in passes])
+                           [out / (raw_name % n) for n in range(1, len(passes) + 1)], sizes, need)
     if r is None:
         return 7 if run is None else 5
     print("gain codes %s, offsets %s for the dark lines and %s for the passes" % (r["gains"], r["dark_offsets"], r["scan_offsets"]))
@@ -477,7 +502,6 @@ def run_scan_frames(io: UsbIo, out: Path, passes: list, after_pass: bool = False
         _still_report(r)
         (out / "sensor.json").write_text(json.dumps(widescan.info(run), indent=1) + "\n")
         levels = {"gains": list(r["gains"]), "table_level": list(scan.FLAT[1]), "sensor_speed": 1, "averaged": average}
-        from .picture import wide  # numpy is not needed for the rest of the driver
     else:
         _dark_report(r)
         levels = {
@@ -643,7 +667,30 @@ def run_oneway(io: UsbIo, out: Path, only=None, single: bool = False, after_pass
     are scanned, are crossed by passes at 300 dpi (framescan.from_where; written 2026-12-12 after those runs, not
     run on the scanner). `only`: the frames to scan, numbered as the preview finds them. `preview_only`: the
     preview, then the holder home. Whatever goes wrong after the preview, the holder is brought home."""
+    if _wide() is None:
+        return 7
     driver = Driver.over(io)
+    try:
+        return _oneway(io, driver, out, only, single, after_pass, keep, preview_only)
+    except NotDeveloped as e:  # read, but the rows not put together (a full disk): the scanner is as it was
+        print(f"read, but not put together: {e.__cause__ or e}", file=sys.stderr)
+        return 6
+    finally:
+        if driver.strip_open:  # nobody else brings the holder home from the far end, and nothing starts from there
+            _strip_home(driver)
+
+
+def _strip_home(driver: Driver) -> bool:
+    try:
+        h = driver.strip_home()
+    except (Refused, Stopped) as e:
+        print(f"the holder is NOT home: {e}; switch the scanner off and on, then eject", file=sys.stderr)
+        return False
+    print("the holder is home (a short pass backward, %.1f s back)" % h["passes"][0]["return_seconds"])
+    return True
+
+
+def _oneway(io: UsbIo, driver: Driver, out: Path, only, single: bool, after_pass: bool, keep: bool, preview_only: bool) -> int:
     try:
         r = driver.strip_preview(out, after_pass)
     except Refused as e:
@@ -674,13 +721,7 @@ def run_oneway(io: UsbIo, out: Path, only=None, single: bool = False, after_pass
         print(f"after the preview: {e}", file=sys.stderr)
         code = code or 6
     if not passes:
-        try:
-            h = driver.strip_home()
-            print("the holder is home (a short pass backward, %.1f s back)" % h["passes"][0]["return_seconds"])
-        except (Refused, Stopped) as e:
-            print(f"the holder is NOT home: {e}; switch the scanner off and on, then eject", file=sys.stderr)
-            return 5
-        return code
+        return code if _strip_home(driver) else 5
     print("%d passes, %.1f minutes of passes; no move before them" % (len(passes), framescan.sweep_seconds(passes) / 60))
     for n, p in enumerate(passes, 1):
         print("  pass %d: %s, exposure %g, lines %d to %d, %s%s" % (
@@ -691,11 +732,7 @@ def run_oneway(io: UsbIo, out: Path, only=None, single: bool = False, after_pass
         s = driver.strip_frames(out, passes, average=True)
     except Refused as e:
         print(f"nothing sent: {e}", file=sys.stderr)
-        try:
-            driver.strip_home()
-        except (Refused, Stopped) as e2:
-            print(f"the holder is NOT home: {e2}; switch the scanner off and on, then eject", file=sys.stderr)
-        return 7
+        return 7  # and the holder home: run_oneway
     except Stopped as e:
         print(f"stopped: {e}", file=sys.stderr)
         print(_status_trail(e.status), file=sys.stderr)
@@ -712,6 +749,8 @@ def run_oneway(io: UsbIo, out: Path, only=None, single: bool = False, after_pass
 def run_scan(io: UsbIo, out: Path, step_select: int = scan.DEFAULT_STEPS, levels=scan.FLAT, exposure: int = scan.EXPOSURE,
              dpi: int = 3600, after_pass: bool = False, mirror: bool = False, strip: bool = False,
              sensor_speed: int = 2, average: bool = False) -> int:
+    if sensor_speed == 1 and (wide := _wide()) is None:
+        return 7
     seen = [0]
 
     def report(e: dict) -> None:
@@ -722,7 +761,7 @@ def run_scan(io: UsbIo, out: Path, step_select: int = scan.DEFAULT_STEPS, levels
                 print(f"pass: {got * 100 // total} %", flush=True)
 
     try:
-        r = Driver.over(io, report=report).scan(out, ScanOptions(step_select, levels, exposure, dpi, after_pass, sensor_speed))
+        r = Driver.over(io, report=report).scan(out, ScanOptions(step_select, levels, exposure, dpi, after_pass, sensor_speed, average))
     except Refused as e:
         return _refused(e)
     except Stopped as e:
@@ -742,8 +781,6 @@ def run_scan(io: UsbIo, out: Path, step_select: int = scan.DEFAULT_STEPS, levels
     print("pass %.1f s, holder back %.1f s after the last data" % (r["pass_seconds"], r["return_seconds"]))
     raw = r["raw"]
     if sensor_speed == 1:
-        from .picture import wide  # numpy is not needed for the rest of the driver
-
         raw = wide.develop(out, average=average)
         if average:
             (out / "sensor.raw").unlink()
@@ -864,6 +901,8 @@ def run_session(io: UsbIo, out: Path, wait_seconds: float, steps=None, step_sele
     """start, load, scan and quit one after the other; the first step that
     does not end well ends the session. Each step checks the scanner's state
     itself before it sends anything."""
+    if sensor_speed == 1 and _wide() is None:  # run_scan asks too, but with the holder already in
+        return 7
     steps = steps or (
         ("start", lambda: run_start(io)),
         ("load", lambda: run_load(io, wait_seconds)),
@@ -1155,8 +1194,8 @@ def _main(argv: list[str] | None = None) -> int:
     if args.cmd == "meter":
         return run_meter(args.raw, args.out)
 
-    if _vendor_app_running():
-        print("QuickScan Plus is running; quit it first.", file=sys.stderr)
+    if running := _vendor_app_running():
+        print(f"{running} is running; quit it first.", file=sys.stderr)
         return 3
     try:
         io = UsbIo.open({**models.MODELS, **models.TRIAL_MODELS})
@@ -1192,6 +1231,9 @@ def _command(io: UsbIo, args) -> int:
     if not model.writable:
         print(models.NOT_WRITABLE % model.name, file=sys.stderr)
         return 5
+    if getattr(args, "infrared", False):  # `scan` and `session`: of the other models, which were sent on above
+        print(f"nothing sent: the {model.name} has no infrared light (--infrared)", file=sys.stderr)
+        return 7
     if args.cmd in ("scan", "session") and args.dpi not in session.PASS_DPIS:
         print(f"nothing sent: {args.dpi} dpi is not a resolution of an {model.name}", file=sys.stderr)
         return 7
