@@ -1564,10 +1564,11 @@ class Station(LivePicture):
                 return
 
     def _loaded(self) -> None:
-        """After a holder load: its frames are found by a new preview."""
+        """After a holder load: its frames are found by a new preview, and no scan made before is of the film in it. An
+        eject says so already (_drop_preview); a holder may be loaded without one, after the scanner was switched off (issue 42)."""
         with self._lock:
             self._holder, self._loaded_here, self._loads, self._ejected = True, True, self._loads + 1, False
-            self._plan, self._loaded_at = None, time.time()
+            self._plan, self._here, self._loaded_at = None, None, time.time()
 
     def _load_after_eject(self, wait_seconds: float = 0.0) -> None:
         """The holder load from the state the eject leaves (Driver.load, after_eject): with `wait_seconds` 0 the insert

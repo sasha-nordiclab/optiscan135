@@ -209,6 +209,15 @@ class Order(Base):
         station.eject(); wait(station)
         self.assertFalse(station.in_scanner(out.name))  # another film may come next
 
+    def test_a_holder_loaded_without_an_eject_is_another_film(self):
+        """The scanner switched off and on with the strip changed: Film chosen for it recoloured the open scan (issue 42)."""
+        station = self.simulated()
+        station.prepare(); wait(station)
+        station.scan({**OPTS, "dpi": 300}); out = Path(wait(station)["last_scan"])
+        self.assertTrue(station.in_scanner(out.name))
+        station._loaded()
+        self.assertFalse(station.in_scanner(out.name))
+
     def test_after_the_eject_the_holder_pushed_in_is_loaded_without_a_start(self):
         station = self.simulated(load=0.3)
         station.prepare(); wait(station)
