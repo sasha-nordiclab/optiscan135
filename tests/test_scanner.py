@@ -69,8 +69,24 @@ class Recording:
         return {"lines": 0}
 
 
+def leave_no_station(case) -> None:
+    """Every station made in this test stops waiting when it ends. Its thread outlives the test: a holder left in the strip
+    was brought home ten minutes later, which on a slow machine is in the middle of another test of the process, and the
+    step of the moves (moves.chosen) is one for the whole process."""
+    made = scanner.Station.__init__
+
+    def init(station, *args, **kwargs):
+        made(station, *args, **kwargs)
+        case.addCleanup(setattr, station, "_waiting", lambda: False)
+
+    patch = mock.patch.object(scanner.Station, "__init__", init)
+    patch.start()
+    case.addCleanup(patch.stop)
+
+
 class Base(unittest.TestCase):
     def setUp(self):
+        leave_no_station(self)
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
         self.data = write_pass(self.dir / "stored.raw")
