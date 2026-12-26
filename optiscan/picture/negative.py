@@ -139,6 +139,18 @@ def binned(picture: np.ndarray, n: int) -> np.ndarray:
     return picture[:h, :w].reshape(h // n, n, w // n, n, 3).mean(axis=(1, 3))
 
 
+BARE = 0.97 * 65535  # the green of a window with no film in it: the light itself, at the top of the scale
+
+
+def with_film(pictures) -> list:
+    """`pictures` without the windows that hold no film (a strip shorter than the holder: their median green is the bare
+    light). Taken for film they were its base, the top of the scale in every colour: the orange of the film stayed in
+    the pictures, which came out blue (a strip of two frames in the holder of six, 2026-12-26). All of them when none
+    holds film."""
+    pictures = list(pictures)
+    return [p for p in pictures if np.median(inner(p)[..., 1]) < BARE] or pictures
+
+
 def levels(pictures) -> tuple[np.ndarray, np.ndarray]:
     """(densest, base) per channel over the given pictures."""
     sample = np.concatenate([inner(p).reshape(-1, 3) for p in pictures])
