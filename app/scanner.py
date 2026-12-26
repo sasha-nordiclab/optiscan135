@@ -28,7 +28,7 @@ import usb.core
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from optiscan import atomic, framefind, frames, framescan, load as load_seq, meter, models, of8200i, scan as scan_seq, session  # noqa: E402
+from optiscan import atomic, framefind, frames, framescan, load as load_seq, meter, models, moves, of8200i, scan as scan_seq, session  # noqa: E402
 from optiscan.driver import (BUTTONS, EJECT_PRESSED, Busy, DiskFull, Driver, NotDeveloped, Refused, ScanOptions, Stopped,  # noqa: E402
                              VendorAppRunning)
 from optiscan.driver135i import Driver135i  # noqa: E402
@@ -693,16 +693,23 @@ class Station(LivePicture):
             self._keep_awake(True)
             try:
                 try:
-                    fn()
+                    with self._motor_step():
+                        fn()
                 except Exception as e:  # nothing here may kill the worker
                     self._broken(e)
-                self._eject_if_asked()
+                with self._motor_step():
+                    self._eject_if_asked()
             except Exception as e:
                 self._broken(e)
             finally:
                 self._keep_awake(self._waiting())
                 with self._lock:
                     self._busy, self._activity, self._moving = None, None, None
+
+    def _motor_step(self):
+        """The step of the fast moves of the holder, as chosen in Settings ("motorstep": "fine" for eighth steps, else the
+        vendor's half steps): read before every job, so that no job changes it on its way."""
+        return moves.chosen(fine=jsonfile.read(self.scans / PREFS_FILE).get("motorstep") == "fine")
 
     def _waiting(self) -> bool:
         """The holder waits away from the home sensor for the next Scan, and _listen brings it home in time."""

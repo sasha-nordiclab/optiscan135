@@ -287,6 +287,7 @@ export function openSettings() {
   $("set-grain").checked = pref("grain", false) === true;
   $("set-joinahead").checked = pref("joinahead", false) === true;
   $("set-passorder").value = pref("passorder", "both") === "forward" ? "forward" : "both";
+  $("set-motorstep").value = pref("motorstep", "vendor") === "fine" ? "fine" : "vendor";
   $("set-updates").checked = pref("updates", true) !== false;
   drawInfrared();
   drawMemory();
@@ -375,6 +376,7 @@ function applyTrials() {
 applyTrials();
 $("set-grain").onchange = () => { setPref("grain", $("set-grain").checked); applyTrials(); };
 $("set-passorder").onchange = () => setPref("passorder", $("set-passorder").value);  // read by app/scanner.py before a scan
+$("set-motorstep").onchange = () => setPref("motorstep", $("set-motorstep").value);  // read by app/scanner.py before every job
 $("set-joinahead").onchange = () => setPref("joinahead", $("set-joinahead").checked);  // read by app/scanner.py before a scan
 // Two clicks: the first only asks.
 $("set-reset").onclick = async () => {

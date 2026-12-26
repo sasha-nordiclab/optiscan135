@@ -85,7 +85,8 @@ and the moves and the passes frame by frame (`scan --plan`), all gave the same
 frames at the same places; a whole pass with the return in eighth steps, the
 passes backwards and the load with the lamp on have not been run this way. `scan --half-steps` makes the pass as the vendor does, and the global
 `--half-step-moves` (before the command, e.g. `python -m optiscan
---half-step-moves load`) makes the moves as the vendor does. Steps finer than
+--half-step-moves load`) makes the moves as the vendor does. The editor makes them in half steps
+unless told otherwise in its settings: an owner's 135i stalled in eighth steps on the long way home. Steps finer than
 an eighth do not work on this scanner, and the motor current registers make no
 audible difference.
 

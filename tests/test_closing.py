@@ -21,7 +21,6 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "app"))
 import scanner  # noqa: E402
 import server  # noqa: E402
-from optiscan import moves  # noqa: E402
 
 
 def shell():
@@ -188,12 +187,11 @@ class OneSetUp(unittest.TestCase):
         self.assertEqual(httpd.request_queue_size, 128)
         self.assertIs(station.on_lines_in, server.lines_in)
         self.assertIsNotNone(station.awake)
-        self.assertEqual((moves.select, moves.percent), (moves.DEFAULT, moves.FAST_PERCENT))
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        for patcher in (mock.patch.object(server.Handler, "station", None, create=True), mock.patch.multiple(moves, select=moves.select, percent=moves.percent),
+        for patcher in (mock.patch.object(server.Handler, "station", None, create=True),
                         mock.patch.multiple(server, SETTINGS_FILE=server.SETTINGS_FILE, DEFAULT_SCANS=server.DEFAULT_SCANS), mock.patch.object(scanner, "SCANS", scanner.SCANS),
                         mock.patch.object(scanner, "SCANS", scanner.SCANS)):
             patcher.start()

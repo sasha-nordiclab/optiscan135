@@ -73,21 +73,20 @@ def run(io, round_: str, out: Path, on_part=None, cancelled=None, sleep=time.sle
     driver._folder = lambda: out                      # the log beside the files, not in a folder of its own
     driver.infrared_separate = round_ == "infrared"
     result = {"model": io.model.name, "written": runlog.written_by(), "round": round_, "before": of135i.read_state(io), "passes": [], "cancelled": ""}
-    before = moves.select, moves.percent
-    moves.select, moves.percent = moves.DEFAULT, moves.FAST_PERCENT  # as the application sets them (app/server.py)
     t0, error = clock(), None
     try:
-        try:
-            r = driver.strip_preview(out / "preview")
-            result.update(preview_lines=r["lines"], position=driver.strip_position)
-            ask["now"] = 1
-            if round_ in SWEEPS:
-                result["passes"] = plan(round_, driver.strip_position)
-                r = driver.strip_frames(out / "frames", result["passes"])
-                result.update(frame_lines=r["lines"], of_frame_lines=r["of_lines"])
-        finally:
-            if driver.strip_open:  # the round "preview", or a plan that was refused: the holder waits at the far end
-                driver.strip_home()
+        with moves.chosen(fine=False):  # the vendor's half steps, as the application's setting starts (app/scanner.py)
+            try:
+                r = driver.strip_preview(out / "preview")
+                result.update(preview_lines=r["lines"], position=driver.strip_position)
+                ask["now"] = 1
+                if round_ in SWEEPS:
+                    result["passes"] = plan(round_, driver.strip_position)
+                    r = driver.strip_frames(out / "frames", result["passes"])
+                    result.update(frame_lines=r["lines"], of_frame_lines=r["of_lines"])
+            finally:
+                if driver.strip_open:  # the round "preview", or a plan that was refused: the holder waits at the far end
+                    driver.strip_home()
     except Stopped as e:
         if e.cancelled and e.home:
             result["cancelled"] = "ended at the person's wish" if ask["wished"] else "ended on purpose" if ask["purpose"] else e.reason
@@ -97,7 +96,6 @@ def run(io, round_: str, out: Path, on_part=None, cancelled=None, sleep=time.sle
     except Exception as e:
         error = e
     finally:
-        moves.select, moves.percent = before
         driver.close()
         io.step = None
         result["seconds"] = round(clock() - t0, 1)

@@ -2929,6 +2929,23 @@ things were tried: a finer step and less motor current. **[hw]**
   pass at sensor speed 2. The fast moves (start, load, quit, the move to a
   frame, the chip's return) are still the vendor's half steps.
 
+#### The long way home in eighth steps on a 135i (2026-12-25)
+
+One owner's 135i, Scanner Tester 0.11.0: ways home longer than 11 s after a pass, by the step select of the fast moves. **[hw]**
+
+| Unit | eighth steps | half steps |
+|---|---|---|
+| this one, our driver | 1 home, 4 not | 13 home |
+| this one, QuickScan Plus | none made | 6 home |
+| another owner's, our driver | 9 home | 21 home |
+
+In three of the four the motor bits of reg 0x100 stayed set until our stop at 25 s, and the owner heard a high whine for about 15 s
+with the holder standing; the log of the fourth ends 11.7 s into the way home, the scanner gone from the bus. The holder stood three
+to nine inches of `out` from the slot, a different place each time. Ways home of 1.7 to 6.3 s in eighth steps all went through. Both
+tables reach the same speed (about 1250 full steps a second) in the same 0.24 s, so the step itself is what differs. That the motor
+has less torque to spare in finer steps is an inference; no register shows a stall. The editor makes its fast moves in half steps
+since (`moves.chosen`).
+
 #### Faster idle moves: the trial (written and run 2026-12-10)
 
 Every fast move runs the vendor's curve at `MotorBackRatio = 80` %: 2400 full steps a second, 17 mm/s. In a scan

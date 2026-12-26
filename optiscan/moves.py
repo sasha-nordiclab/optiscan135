@@ -19,11 +19,15 @@ move in eighth steps"):
 
 No recording has such a move. The module's value is the vendor's, which the
 replays of the recordings need; the commands set it (optiscan/__main__.py, the
-global `--half-step-moves` flag) and so does the editor's server (app/server.py).
+global `--half-step-moves` flag) and so does the editor, by the person's choice (`chosen`; the vendor's half steps unless
+they chose finer ones, since 2026-12-26: an owner's 135i stalled on four of five long ways home in eighth steps and on
+none of nineteen in half steps).
 Every write of reg 0xa0, 0xae/0xaf and the fast tables goes through this module.
 """
 
 from __future__ import annotations
+
+import contextlib
 
 from . import motor_tables
 
@@ -39,6 +43,23 @@ select = HALF
 VENDOR_PERCENT = motor_tables.BACK_RATIO
 FAST_PERCENT = 100
 percent = VENDOR_PERCENT
+
+# Reg 0xa0 written before half-step moves too. The recordings do not write it, and the replays need them as they are; but
+# where the step may change between two moves (the editor), a half-step table must not run in the finer steps left there.
+written = False
+
+
+@contextlib.contextmanager
+def chosen(fine: bool):
+    """The moves made within: in eighth steps, as the commands make them, or in the vendor's half steps at its speed."""
+    global select, percent, written
+    before = select, percent, written
+    select, percent, written = (EIGHTH, FAST_PERCENT, True) if fine else (HALF, VENDOR_PERCENT, True)
+    try:
+        yield
+    finally:
+        select, percent, written = before
+
 
 VENDOR_RAMP = 255  # steps at each end of a half-step move, not counted in its feed length
 _CAPTURED = {250: motor_tables.STARTUP_MOVE, 400: motor_tables.FAST_AT_SCAN}
@@ -81,6 +102,6 @@ def feed(half_feed: int) -> tuple:
 
 
 def prepare(sequence, pass_select: int = HALF) -> None:
-    """Write reg 0xa0 before a fast move, unless the moves are the vendor's."""
-    if select != HALF:
+    """Write reg 0xa0 before a fast move, unless the moves are the vendor's as recorded."""
+    if select != HALF or written:
         sequence.write((0xA0, reg_a0(pass_select)))

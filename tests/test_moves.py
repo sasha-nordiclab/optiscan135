@@ -67,6 +67,24 @@ def feed_of(pairs) -> int:
     return got[0x3D] << 16 | got[0x3E] << 8 | got[0x3F]
 
 
+class Chosen(unittest.TestCase):
+    """moves.chosen: the editor's choice, for the time of a job."""
+
+    def test_the_step_is_written_in_half_steps_too_and_only_within(self):
+        before = moves.select, moves.percent, moves.written
+        for fine, reg, percent in ((False, 0x09, moves.VENDOR_PERCENT), (True, 0x19, moves.FAST_PERCENT)):
+            sink = Sink()
+            with self.assertRaises(KeyError), moves.chosen(fine):
+                self.assertEqual(moves.percent, percent)
+                moves.prepare(sink)
+                raise KeyError
+            self.assertEqual(sink.got, [(0xA0, reg)])
+            self.assertEqual((moves.select, moves.percent, moves.written), before)
+        sink = Sink()
+        moves.prepare(sink)      # the replays of the recordings: nothing the vendor does not write
+        self.assertEqual(sink.got, [])
+
+
 class HalfSteps(unittest.TestCase):
     def test_the_vendors_values(self):
         self.assertEqual(moves.select, moves.HALF)

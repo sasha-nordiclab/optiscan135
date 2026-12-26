@@ -221,6 +221,15 @@ class ScannerPanelTests(unittest.TestCase):
         self.assertIn('setPref("passorder", $("set-passorder").value)', settings)
         self.assertIn('pref("passorder", "both") === "forward"', settings)
 
+    def test_the_step_of_the_motor_is_a_setting(self):
+        """General: the vendor's half steps, unless the person chose eighth steps; app/scanner.py reads "motorstep"."""
+        select = need(self, "set-motorstep")
+        self.assertTrue(select.inside(need(self, "set-general")))
+        self.assertEqual([o.attrs.get("value") for o in under(select, "option")], ["vendor", "fine"])
+        settings = (ROOT / "app/static/settings.js").read_text()
+        self.assertIn('setPref("motorstep", $("set-motorstep").value)', settings)
+        self.assertIn('pref("motorstep", "vendor") === "fine"', settings)
+
     def test_the_film_of_the_open_scan_and_of_the_next_are_two_choices(self):
         edit = need(self, "scan-film")
         self.assertTrue(edit.inside(need(self, "frame-section")))  # shown in the Edit window only

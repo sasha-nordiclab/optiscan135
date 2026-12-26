@@ -3,8 +3,15 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
-## Not released yet
+## 0.3.3 (2026-12-26)
 
+The new motor steps have not run on a scanner together with the scans of this program yet, only on models of the scanners.
+
+- **The holder could stay inside after a preview**, the motor whining, on one owner's 135i: four of five long ways home stopped short.
+  This program moved the holder in finer motor steps than Plustek's; with Plustek's steps the same scanner brought it home all
+  nineteen times. The quick moves of the holder are now made in Plustek's steps, on the 135 too, where they are somewhat louder and
+  slower. The scans themselves are made as before. Reported by jlwilliamsomaha.
+- **Motor steps**, in Settings › General: Standard (Plustek's), or Fine, the quieter ones used until now.
 - **A colour scan could turn black and white** when Film was set to B&W for the next strip while it was open, or when it was opened
   later. Every scan now keeps its own film. Film in the Scan window is for the film in the scanner; Edit has a Film of its own
   for the open scan. A scan that came up as the wrong film: open it and choose the right one in Edit, its corrections are still

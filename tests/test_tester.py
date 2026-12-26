@@ -988,14 +988,13 @@ class TestOnOurOwnDrivers(TesterCase):
 
     def test_the_tester_sends_what_the_application_sends(self):
         from optiscan import driver, editor8200i, moves
-        for name, value in (("select", moves.DEFAULT), ("percent", moves.FAST_PERCENT)):   # as app/server.py sets them
-            self.enterContext(mock.patch.object(moves, name, value))
         mine, real = self.at("loaded")
         for command in ("strip:preview", "eject", "reload", "again:preview"):
             if command == "again:preview":
                 self.assertEqual(real.run("strip:preview", self.home / "second")["result"], "done")
             self.assertEqual(real.run(command, self.home / command.replace(":", "-"))["result"], "done")
-        with mock.patch.dict(os.environ, {models.TRIAL_VARIABLE: "start,load,preview,frames,eject,quit,again,reload"}):
+        with mock.patch.dict(os.environ, {models.TRIAL_VARIABLE: "start,load,preview,frames,eject,quit,again,reload"}), \
+                moves.chosen(fine=False):   # as app/scanner.py does around every job
             io = self.Unit()
             app = driver.Driver(open_io=lambda: io, app_running=lambda: False, sleep=io.sleep, clock=io.clock)
             app.connect()

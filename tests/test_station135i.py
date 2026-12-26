@@ -37,7 +37,6 @@ class Rounds(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
         for patch in (mock.patch.dict(os.environ, {models.TRIAL_VARIABLE: self.steps}),
-                      mock.patch.multiple(moves, select=moves.DEFAULT, percent=moves.FAST_PERCENT),  # as app/server.py sets them
                       mock.patch.object(scanner, "LISTEN_SECONDS", 0.01)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -177,6 +176,25 @@ class Round(Rounds):
             self.assertFalse(any(framesjob.NOT_FORWARD in line for line in s["log"]), s["log"])
             self.assertTrue(station._strip_open())
             self.home(station)
+
+    def test_the_step_of_the_moves_is_the_persons(self):
+        """Settings, General, Motor steps: the vendor's half steps, or eighth steps when the person chose them. Reg 0xa0
+        says it before every pass, whatever an earlier job left there, and a change holds from the next job on."""
+        before = moves.select, moves.percent, moves.written
+        io, station = self.connected()
+        for kept, fast in (({}, moves.HALF), ({"motorstep": "fine"}, moves.EIGHTH), ({"motorstep": "vendor"}, moves.HALF)):
+            with self.subTest(kept):
+                (self.folder / scanner.PREFS_FILE).write_text(json.dumps(kept))
+                seen, held = [], io.at_pass
+                io.at_pass = lambda io: seen.append((io.regs[0xA0] >> 3, io.regs[0xAE] << 8 | io.regs[0xAF]))
+                self.preview(station)                    # the second and the third: home first, the strip is open
+                self.assertIsNone(self.frames(station, 5)["error"])
+                io.at_pass = held
+                self.assertGreaterEqual(len(seen), 2)
+                self.assertEqual(set(seen), {(fast, 1023 if fast == moves.EIGHTH else 255)})
+        self.home(station)
+        self.assertEqual(io.regs[0xA0], 0x09)
+        self.assertEqual((moves.select, moves.percent, moves.written), before)
 
     def test_there_and_back_when_forward_only_does_not_fit(self):
         (self.folder / scanner.PREFS_FILE).write_text(json.dumps({"passorder": "forward"}))

@@ -234,8 +234,7 @@ class HttpTest(unittest.TestCase):
 
     def test_the_station_is_given_the_log(self):
         station = SimpleNamespace()
-        with mock.patch.object(server.Handler, "station", None, create=True), \
-                mock.patch.object(moves, "select", moves.select), mock.patch.object(moves, "percent", moves.percent):   # which it sets
+        with mock.patch.object(server.Handler, "station", None, create=True):
             httpd = server.editor(station)
             httpd.server_close()
         self.assertIs(station.note, support.note)

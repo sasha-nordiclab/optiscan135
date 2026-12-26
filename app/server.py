@@ -962,9 +962,6 @@ def editor(station, port: int = 0) -> Server:
     """The editor's server on `port` (0: a free one) with its scanner, bound and not yet serving. Everything the
     application (packaging/optiscan_app.py) and the editor run from a checkout (main) set up alike is set up here, so
     that neither lacks what the other has."""
-    from optiscan import moves
-    moves.select = moves.DEFAULT  # fast holder moves in eighth steps, as the commands make them
-    moves.percent = moves.FAST_PERCENT  # and at the commands' top speed (before 2026-12-11 the app's were at the vendor's 80 %)
     station.on_lines_in = lines_in
     station.awake = desktop.Awake().keep
     station.note = support.note  # every message of the station into the log file

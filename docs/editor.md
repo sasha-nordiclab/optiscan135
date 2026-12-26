@@ -64,6 +64,14 @@ Written 2026-12-22, tried on the model of the scanner and in the simulation only
   scanner is at rest: the pass is stopped, the frames read whole are put together (for as long as it takes), the holder
   comes out (`Station.release`). With nothing at work but a holder inside the window stays too, until the holder is out.
 
+## The step of the quick moves
+
+"Motor steps" (Settings, General; `motorstep` in editor.json, "vendor" or "fine") sets the step in which the holder is moved quickly:
+in, out, to a frame and home after a pass. `Station._motor_step` reads it before every job and holds it for the job
+(`moves.chosen`). Since 2026-12-26 it is the vendor's half steps unless the person chose eighth steps, which the editor used
+before ("The long way home in eighth steps" in protocol.md). The passes are made in eighth steps either way. The mixture has run on the
+models of the scanners only. The commands of `python -m optiscan` keep eighth steps (`--half-step-moves`).
+
 ## Scan: the frames there and back, or forward only
 
 Written 2026-12-25, tried on the models of the scanners only. "Passes of the frames" (Settings, General, "Being tried";

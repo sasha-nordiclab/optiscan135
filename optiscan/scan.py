@@ -501,7 +501,7 @@ class Scan(FrontEnd):
         shape = m if self.own else None
         fast, slow = self._fast_table(), motor_tables.pack(m.scan_table)
         registers = m.pass_
-        if moves.reg_a0(self.step_select) != REG_A0[HALF]:
+        if moves.reg_a0(self.step_select) != REG_A0[HALF] or moves.written:
             self.write((0xA0, moves.reg_a0(self.step_select)))
         if self.step_select != HALF:
             slow = motor_tables.pack(scan_table(self.step_select, shape=shape))
