@@ -217,7 +217,7 @@ class FramesByHand(Models):
         s = self.go(station, exposure="auto")
         self.assertIsNone(s["error"])
         entry = self.doc(s)["frames"][0]
-        self.assertEqual((self.doc(s)["model"], entry["infrared_from"], entry["black"]), (key, "preview", e.BLACK))
+        self.assertEqual((self.doc(s)["model"], entry["infrared_from"], entry["black"]), (key, "preview", station._driver.of.black))
         self.assertEqual(entry["passes"], [entry["exposure"]])
         self.assertNotIn("infrared", entry)
         self.assertGreater(entry["exposure"], 1)
@@ -454,9 +454,7 @@ class FramesByHand(Models):
         self.assertEqual(station.snapshot()["button"], {"serial": 0, "byte": None, "name": None, "action": None})
         presses = [0x40, 0x08]
         station._driver.button = lambda timeout_ms=200: presses.pop(0) if presses else None
-        told = {"8200i": [("intelliscan", "scan", "Button: IntelliScan."), ("quickscan", "preview", "Button: QuickScan.")],
-                "8300i": [(None, None, "Byte 40 from the scanner."), (None, None, "Byte 08 from the scanner.")]}[key]
-        for name, action, message in told:
+        for name, action, message in (("intelliscan", "scan", "Button: IntelliScan."), ("quickscan", "preview", "Button: QuickScan.")):
             station._heard = True
             station._listen()
             s = station.snapshot()

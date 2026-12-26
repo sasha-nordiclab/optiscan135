@@ -159,6 +159,9 @@ class Profile(NamedTuple):
     judged: bool = True              # what index 18 and reg 0x100 answer is known
     place: int = 0                   # carriage steps to the first line, whatever the ramp before it (`placed`)
     white_blocks: dict = {}          # dpi: reg 0x2b of the white lines, where the rule does not give it
+    # what the editor makes of the frames (optiscan/editor8200i.py)
+    preview_dpi: int = 600           # the pass its Preview is made of
+    black: int = 400                 # the level of a sample that does not grow with the exposure
 
 
 OF8200I = Profile(
@@ -191,7 +194,8 @@ OF8300I = Profile(
         3600: Window(3600, FIRST_PIXEL, LAST_PIXEL, 13126, 3625),
         7200: Window(7200, FIRST_PIXEL, LAST_PIXEL, 13128, 7253),
     },
-    recorded=frozenset({(dpi, *kind) for dpi in (1200, 3600) for kind in ((False, 1), (False, 4), (True, 1))}),
+    # exposure 2 at 1200: a pass of our own driver on an owner's scanner (2026-12-26)
+    recorded=frozenset({(dpi, *kind) for dpi in (1200, 3600) for kind in ((False, 1), (False, 4), (True, 1))} | {(1200, False, 2)}),
     line_period=15000, period_step=8, clock=0x0D, tick_ns=250,   # 3625 lines in 13.6 s (09-3600.log)
     scan_curve=(10, 10000, 240),
     fast_table=motor_tables.curve_table(500, False, (10, 6000, 240), step_select=0),
@@ -201,6 +205,7 @@ OF8300I = Profile(
     # 0.81 of open light, and at VueScan's 1.19 some 2 % of the samples would be full
     pixel_gain=(0xFFFF,) * 3, pixel_gain_infrared=(66846,) * 3, film_gain=None,
     requests=(0x04, 0x0C), anew=True, request=61440, judged=False, place=13128, white_blocks={7200: 0x26},
+    preview_dpi=1200, black=250,   # 1200 has run on one and 600 has not, for 2 s more a frame; the level: editor8200i, "the exposure"
 )
 PROFILES = {of.product_id: of for of in (OF8200I, OF8300I)}
 

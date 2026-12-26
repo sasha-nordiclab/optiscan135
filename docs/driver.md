@@ -40,7 +40,8 @@ This is the reference for the `optiscan` command and the driver's files, for peo
   positives of a stored pass (a first version, tried on one strip)
 
 Not done: a SANE or ICA backend; the slide holder (untested). All of the above is about the OpticFilm 135; the 135i, the
-8200i and the 8300i have commands of their own, sent only by a build made to try them ("Other models" below).
+8200i and the 8300i have commands of their own; a step that has not run on such a scanner is sent only by a build made to try
+it ("Other models" below).
 
 ## Requirements
 
@@ -178,10 +179,10 @@ scanner off and on before trying again.
 
 `python -m optiscan` looks which scanner is on USB and takes that model's commands. With two scanners plugged in it asks to
 leave one. `status` reads any of them and lists the steps this build may send to it. Everything else is a step with a name
-(`models.STEPS`) and is sent only when the step is in `models.PROVEN`, which is empty for these models, or named in the
-environment, as an owner's trial does: `OPTISCAN_TRIAL=start,load .venv/bin/python -m optiscan start`. What has run on a real
-one and what has not: `docs/plan.md`, item 3 for the 135i, 5.3 for the others. Do not set the variable without a scanner's
-owner at its switch.
+(`models.STEPS`) and is sent only when the step is in `models.PROVEN` (it has run on an owner's scanner: most of them have, so
+`start` and `scan` move the carriage without further asking) or named in the environment, as an owner's trial does
+(`OPTISCAN_TRIAL=8200i-fine`). What has run on a real one and what has not: `docs/plan.md`, item 3 for the 135i, 5.3 for the
+others. Do not set the variable without a scanner's owner at its switch.
 
 - **OpticFilm 135i** (`optiscan/of135i.py`): `stage` (reads only: where the scanner stands and what can start from there),
   `start`, `load`, `scan` (`--dpi 600|1200|1800|2400|3600|7200`, `--infrared` at 3600, `--keep`), `infrared` (one pass over

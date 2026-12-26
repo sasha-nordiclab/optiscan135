@@ -3,9 +3,9 @@ with the values of the model on USB, works out the calibration on the way, and s
 answer as in the owner's recordings.
 
 Written from recordings. On two owners' 8200i's the start, scans at 600 to 7200, infrared at 3600, exposure 2 and a stop
-have run (2026-12-20 and 21); on an 8300i nothing has. Every command is a trial: it is sent only where the environment names its
-step (models.step_allowed, OPTISCAN_TRIAL), which the scanner tester does for the one command the owner started
-(tools/tester/drive.py).
+have run (2026-12-20 and 21); on one owner's 8300i the start, 1200, 3600, infrared, exposure 2 and a stop (2026-12-26). A command is
+sent only where its step has run on that model or the environment names it (models.step_allowed, OPTISCAN_TRIAL), which the
+scanner tester does for the one command the owner started (tools/tester/drive.py).
 
     look     reads registers, writes nothing
     start    makes the scanner ready, by the step its state asks for (`start_step`): the block a program sends first
@@ -510,6 +510,8 @@ class Run:
         known = windows(self.io.model)
         if dpi not in known:
             raise Refused(f"no window is set for {dpi} dpi: {', '.join(map(str, known))} are")
+        if dpi < of.preview_dpi:
+            raise Refused(f"{dpi} dpi has never run on an {of.name}: {of.preview_dpi} is the smallest that has")
         if not m.exposure_allowed(exposure, dpi, of):
             raise Refused(f"exposure {exposure}: from 1 to {m.longest_exposure(dpi, of)} at {dpi} dpi")
         if infrared and exposure != 1:

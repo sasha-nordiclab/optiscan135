@@ -98,7 +98,7 @@ class WhichScanner(unittest.TestCase):
             return {step for step in models.STEPS if models.step_allowed(model, step, {})}
         self.assertEqual(may(models.OF135I), {"start", "load", "scan", "infrared", "eject", "quit", "out", "preview", "frames", "again", "reload", "ultra"})
         self.assertEqual(may(models.OF8200I), {"8200i-start", "8200i-scan", "8200i-infrared", "8200i-restart", "8200i-home"})
-        self.assertEqual(may(models.OF8300I), set())
+        self.assertEqual(may(models.OF8300I), {"8300i-start", "8300i-scan", "8300i-infrared"})
         for model in (models.OF135I, models.OF8200I, models.OF8300I):
             self.assertFalse(models.step_allowed(model, None, {}))  # the 135's own sequences go to none of them
 

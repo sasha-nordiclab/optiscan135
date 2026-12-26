@@ -40,7 +40,7 @@ MODELS = {
     0x1406: Model("OpticFilm 120", True, "", PARTLY, "Only Plustek's settings file has been seen; no recording.", medium=True, top=5300, wanted=True),
     0x1422: Model("OpticFilm 135", False, "GL126", OURS, "Fully recorded and driven by OptiScan.", loader=True),
     0x1436: Model("OpticFilm 135i", True, "GL128", SCANS, "pyopticfilm scans with it; a recording of Plustek's own program with infrared is missing.", loader=True, wanted=True),
-    0x181F: Model("OpticFilm 8300i", True, "GL128", SCANS, "pyopticfilm scans with the SE; no recording is known to come from an Ai. OptiScan's own driver is written and waits for its first trial.",
+    0x181F: Model("OpticFilm 8300i", True, "GL128", SCANS, "pyopticfilm scans with the SE; no recording is known to come from an Ai. OptiScan's own driver has scanned with one owner's SE.",
                   names=("OpticFilm 8300i Ai", "OpticFilm 8300i SE"), wanted=True),
     0x1820: Model("Film scanner 1820", True, "", PARTLY, "Only a settings file of Plustek's, close to the 8300i's; its name is not known.", wanted=True),
     0x1824: Model("OpticFilm 8100 (V2)", False, "GL128", SCANS, "pyopticfilm scans with it."),
@@ -162,24 +162,24 @@ def _trials_8200i() -> list[Step]:
 
 
 def _trials_8300i() -> list[Step]:
-    """The 8300i, on which nothing of ours has run: from reading to the longest scan. The early stop comes before the longer
+    """The 8300i, on which our driver has run once (an SE, 2026-12-26): from reading to the longest scan. The early stop comes before the longer
     scans, because the driver ends every scan that goes wrong in the same way."""
     off = ("If the motor grinds, knocks or whines, or does not stop, cut the power at once: the scanner's switch, or the plug of its power supply. "
            "That is always safe, for the scanner and for the film. Then wait 30 seconds, switch it on and press Read the state.")
     other = "If a command stops half-way, do not press it again. Do what this page says then, and write in the note what you saw and heard."
     start = "Press Read the state. If Start the scanner is highlighted then, press it."
     return [
-        Step("state", "Read the scanner's state", "drive", "Reads a few registers and writes nothing. Nothing moves and the lamp stays as it is. No 8300i has ever answered our driver, so this alone is worth a lot.",
+        Step("state", "Read the scanner's state", "drive", "Reads a few registers and writes nothing. Nothing moves and the lamp stays as it is.",
              ("Do not open VueScan or QuickScan Plus.", "Press Read the state.", "If the scanner cannot be reached, check its cable, and that no other program for it is open."), commands=("stage",)),
-        Step("begin", "The first start", "drive", "The first thing our driver writes to an 8300i: the block of settings its recordings begin with.",
+        Step("begin", "The first start", "drive", "The first thing our driver writes to the scanner: the block of settings its recordings begin with.",
              ("Take the holder out of the scanner.", start, "Nothing should move, but for a carriage that is not at home: it goes there within a few seconds. The scanner then reads as ready.", other, off),
              commands=("start8300",)),
         Step("low", "Scan at 1200 dpi", "drive", "The first scan, about 15 seconds. The steps of its motor and its settings are those of the recordings.",
              ("Only if the first start went well. Stay beside the scanner, with a hand near its switch.", _HOLDER, start, _QUIET.format("Scan at 1200 dpi"),
               "You should hear what a scan of your own program sounds like: a short move, a pause while it measures its light, the pass, and the way back.", other, off),
              commands=("start8300", "scan8300:1200")),
-        Step("cancel", "Scan and stop early", "drive", "The driver ends a scan at 1200 dpi by itself after a quarter of it, and the carriage has to come home. No recording shows how an 8300i takes that. The driver ends a scan the same way when anything goes wrong in it, so this has to be known before the longer scans.",
-             ("Only if Scan at 1200 dpi went well. This one is on no recording: stay beside the scanner, with a hand near its switch.", _HOLDER, start, _QUIET.format("Scan and stop early"),
+        Step("cancel", "Scan and stop early", "drive", "The driver ends a scan at 1200 dpi by itself after a quarter of it, and the carriage has to come home. One 8300i has taken that well. The driver ends a scan the same way when anything goes wrong in it, so this has to be known before the longer scans.",
+             ("Only if Scan at 1200 dpi went well. Stay beside the scanner, with a hand near its switch.", _HOLDER, start, _QUIET.format("Scan and stop early"),
               "The pass should end soon after it has begun, and the carriage should come home within about three seconds. The scanner then reads as ready.",
               "If it does not read as ready, switch it off, wait 30 seconds, switch it on, and leave the steps after this one out.", other, off),
              commands=("start8300", "scan8300:cancel")),

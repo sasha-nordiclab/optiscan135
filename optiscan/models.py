@@ -122,11 +122,12 @@ STEPS = ("start", "load", "calibrate", "scan", "infrared", "eject", "quit", "out
          "8200i-start", "8200i-scan", "8200i-infrared", "8200i-restart", "8200i-home", "8200i-fine",
          "8300i-start", "8300i-scan", "8300i-infrared")
 # What each of these ran on: docs/plan.md, item 3 and 5.3. Released as experimental at the author's word (2026-12-22), from
-# one owner's 135i and two 8200i's (an Ai and an SE). Not among them, and still for a trial build only: "calibrate" of the
-# 135i, "8200i-fine" and everything of the 8300i, which nothing of ours was ever sent to.
+# one owner's 135i and two 8200i's (an Ai and an SE); the 8300i's (2026-12-26) from one owner's SE. Not among them, and still
+# for a trial build only: "calibrate" of the 135i and "8200i-fine".
 PROVEN: dict = {
     0x1436: frozenset({"start", "load", "scan", "infrared", "eject", "quit", "out", "preview", "frames", "again", "reload", "ultra"}),
     0x1825: frozenset({"8200i-start", "8200i-scan", "8200i-infrared", "8200i-restart", "8200i-home"}),
+    0x181F: frozenset({"8300i-start", "8300i-scan", "8300i-infrared"}),
 }
 TRIAL_VARIABLE = "OPTISCAN_TRIAL"
 STEP_REFUSED = (

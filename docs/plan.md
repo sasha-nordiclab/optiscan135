@@ -53,7 +53,7 @@ exported file (TIFF, JPEG, Instagram), and what is wrong is listed with the fram
     Left: the repair from those marks judged on the frame.
   - **Where each step stands** (2026-12-22). The steps that ran are in `models.PROVEN` since 2026-12-22 (the
     author's decision: released as experimental from 0.2.0 on, one owner's word a model is enough). Any other is sent only by a build
-    made with its name in `OPTISCAN_TRIAL` (`TRIAL` of the builds): `calibrate`, `8200i-fine`, all of the 8300i. "First", "second", "third" are the owners schabert68,
+    made with its name in `OPTISCAN_TRIAL` (`TRIAL` of the builds): `calibrate`, `8200i-fine`. "First", "second", "third" are the owners schabert68,
     alfonscarpio and jlwilliamsomaha. The number in the last column is the order for an owner. All of them went
     through on the first owner's on 2026-12-22 (Scanner Tester 0.10.0; `docs/protocol.md`, "The second run of our driver on that
     135i"). Left: a missed load asked for again. A second unit ran the app on Windows 11, from the
@@ -275,21 +275,22 @@ Walked through by the author on a real strip, start to export; each point is "as
   Windows since 2026-12-22 (`driver.running_programs`; before, no Windows build could connect), not tried there. On
   each system: Connect, Preview, one frame, a Stop, Eject; `carry_repair` on a disk where links are refused (it
   copies instead) and with the scans folder on another disk.
-- **The OpticFilm 8300i** (one owner, issue 2, an 8300i SE; no scanner at hand): written 2026-12-22 as another profile of
-  the 8200i's driver (`of8200i.OF8300I`; `docs/protocol.md`, "The OpticFilm 8300i") from that owner's logs of another open
-  driver (attached to that issue, not in the repository). Nothing of ours has ever been sent to an 8300i. The editor takes it as it takes an 8200i, in
-  a build that names the steps. The trials are in the next Scanner Tester, in this order:
+- **The OpticFilm 8300i** (no scanner at hand): written 2026-12-22 as another profile of the 8200i's driver
+  (`of8200i.OF8300I`; `docs/protocol.md`, "The OpticFilm 8300i") from one owner's logs of another open driver on an 8300i SE (attached to
+  issue 2, not in the repository). Our driver ran for the first time on 2026-12-26, on an owner's SE, in Scanner Tester 0.11.0: every
+  step of the trial, without an error. At the author's word the steps are in `models.PROVEN` since then, and the editor takes an 8300i as
+  it takes an 8200i.
 
-  | Step of an 8300i | `OPTISCAN_TRIAL` | Written from | To try next, and what it tells |
-  |---|---|---|---|
-  | Read the state | none | | 1. Does it answer us at all; what index 0x18 and the gpio read |
-  | Start | `8300i-start` | the logs | 2. The first writes; nothing should move |
-  | Scan at 1200 | `8300i-scan` | the logs | 3. The whole round where every value is on record |
-  | A stop | `8300i-scan` | the 8200i's; on no log | 4. Before anything longer: every scan that goes wrong ends this way |
-  | Exposure 2, and a scan after it | `8300i-scan` | worked out from 1 and 4 | 5. Whether a short scan after a long one hangs, as once in the logs |
-  | Infrared at 1200 | `8300i-infrared` | the logs | 6. How it lies on the colour |
-  | Scan at 3600 | `8300i-scan` | the logs | 7. The scan the editor makes |
-  | 600 (the editor's Preview) and 7200 | `8300i-scan` | worked out; on no log | In no trial yet; the app needs 600 |
+  | Step of an 8300i | Its name | Written from | Ran on a real one | To try next, and what it tells |
+  |---|---|---|---|---|
+  | Start | `8300i-start` | the logs | one SE | |
+  | Scan at 1200 | `8300i-scan` | the logs | one SE | The app: Connect, Preview, a film of three frames, Export |
+  | A stop | `8300i-scan` | the 8200i's; on no log | one SE, at a quarter of the pass | |
+  | Exposure 2, and a scan after it | `8300i-scan` | worked out from 1 and 4 | one SE | The exposures the editor picks, 1.7 and so on; then up to 8 |
+  | Infrared at 1200 | `8300i-infrared` | the logs | one SE | Dust removal with it |
+  | Scan at 3600 | `8300i-scan` | the logs | one SE | |
+  | Scan at 7200 | `8300i-scan` | worked out; on no log | no | Whether it runs: lines of 62208 bytes, each asked for alone; the comb of the sensor's columns |
+  | Scan at 600 | `8300i-scan` | worked out; on no log | no | Not needed: the editor's preview is made of a pass at 1200; the driver refuses 600 |
 
   Not written for it: a way home without the switch, a pass on the way back (both on no log).
 

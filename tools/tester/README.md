@@ -107,8 +107,8 @@ Tests: `tests/test_tester.py`.
 Never run on a real scanner, only on the made-up ones: of the 135i's trials the holder in the slot at power-on, a second scan
 and a second preview with the holder left inside, a scan after a stopped one, the next strip straight after an eject, a
 holder left inside on purpose, and 7200 dpi; of the 8200i's the start of a scanner that is started, 1800 dpi, twice the light,
-the carriage brought home, and infrared at 1200 dpi; of the 8300i's all of them. On no recording either: infrared at 1200 dpi on
-an 8200i, and on an 8300i a scan ended early and twice the light.
+the carriage brought home, and infrared at 1200 dpi. All of the 8300i's ran on an owner's SE on 2026-12-26. On no recording either:
+infrared at 1200 dpi on an 8200i.
 
 Two owners of a 135i have used it: QuickScan Plus on an Intel Mac (tester 0.2 with 2.8.8.1, whose "infrared" scan held
 no infrared, and 0.4.1 with 2.8.8.2, whose infrared scan is a real one) and VueScan 9.8.60 on Windows with USBPcap

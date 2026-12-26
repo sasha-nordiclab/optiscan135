@@ -74,14 +74,14 @@ the program is not signed: choose More info, then Run anyway.
 
 ## A build for other scanners (trial)
 
-The usual build scans with the 135, and as an experiment with the 135i and
-the 8200i: it sends them what has run on an owner's scanner
-(`optiscan/models.py`, `PROVEN`). An 8300i it only reads. For an owner who
-agreed to try a step that has not run yet, a trial build is made on that
-system with the names of the steps it may send:
+The usual build scans with the 135, and as an experiment with the 135i, the
+8200i and the 8300i: it sends them what has run on an owner's scanner
+(`optiscan/models.py`, `PROVEN`). For an owner who agreed to try a step that
+has not run yet, a trial build is made on that system with the names of the
+steps it may send:
 
 ```
-python packaging/build.py --trial 8300i-start,8300i-scan
+python packaging/build.py --trial 8200i-fine
 ```
 
 It goes to `local/appbuild/dist-trial`, and its archive has `trial` in its

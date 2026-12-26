@@ -5,6 +5,9 @@ Settings › General › About and in `optiscan --version`.
 
 ## Not released yet
 
+- **OpticFilm 8300i, as an experiment**: the application scans with it as with an 8200i, a frame at a time, at 1200, 3600 and 7200 dpi,
+  with infrared. Every step but 7200 has run on an owner's 8300i SE in the Scanner Tester; the application itself has not met one
+  yet. The holder's edges are found in each frame. Thanks to the owner for the run.
 - **A strip shorter than the holder came out blue**: the light of the empty windows was taken for the base of the film, and so
   was the light past the end of the film in its last window. Both are now left out, in the preview and in the scans. Open such a
   scan again and its colours are measured anew. The empty windows were reported and repaired by sipkewoudstra.

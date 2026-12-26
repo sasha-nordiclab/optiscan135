@@ -38,7 +38,8 @@ leaves it. All but `frames` refuse to run while the vendor application has the
 scanner.
 
 With a 135i on USB the commands are those of optiscan/of135i.py, with an 8200i or an 8300i `stage`, `start` and `scan` of
-optiscan/driver8200i.py: every one a trial, sent only by a build made for it (OPTISCAN_TRIAL, models.step_allowed).
+optiscan/driver8200i.py. A step is sent when it has run on an owner's scanner (models.PROVEN) or by a build made to try it
+(OPTISCAN_TRIAL, models.step_allowed).
 """
 
 from __future__ import annotations

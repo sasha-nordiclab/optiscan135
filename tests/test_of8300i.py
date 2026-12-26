@@ -1,7 +1,7 @@
 """The scan of an OpticFilm 8300i (optiscan/of8200i.py, `OF8300I`) against the numbers of an owner's logs (tests/of8300i.json:
 registers, front-end codes and motor tables at every motor start, the start-up block, levels; no picture data), and its
 driver (optiscan/driver8200i.py) on the made-up scanner of test_driver8200i. The logs are not in the repository: the one test that reads
-them is skipped where they are not. No real scanner is needed, and none has run this."""
+them is skipped where they are not. No real scanner is needed; what ran on one: docs/plan.md, 5.3."""
 
 import argparse
 import json
@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from optiscan import driver8200i as d, models, of8200i as m, shading  # noqa: E402
 from optiscan.of135i import Refused, Stopped  # noqa: E402
 from optiscan.sequence import START, Bulk  # noqa: E402
+from locked import locked  # noqa: E402  (tests/locked.py)
 from test_driver8200i import FakeScanner  # noqa: E402
 
 OF = m.OF8300I
@@ -138,7 +139,9 @@ class AgainstTheLogs(unittest.TestCase):
     def test_no_value_the_scanner_was_never_sent(self):
         """Reg 0x03 = 10 and 00 are the end of a pass in the logs, reg 0x37 is written back as it reads."""
         chip = Chip()
-        for dpi, infrared, exposure in sorted(OF.recorded):
+        logs = {(s["dpi"], s["infrared"], s["exposure"]) for s in SAID["scans"]}
+        self.assertEqual(OF.recorded - logs, {(1200, False, 2)})  # our own pass, on an owner's scanner
+        for dpi, infrared, exposure in sorted(logs):
             window = m.placed(OF.windows[dpi], exposure, OF)
             chip.send(m.power_on(OF) + m.scan(window, d.first_calibration(window, infrared)._replace(pass_gains=None), exposure, infrared, OF)
                       + m.pass_end(infrared, stopped=True, of=OF))
@@ -389,6 +392,7 @@ class OnAMadeUpScanner(unittest.TestCase):
         self.assertIsNone(step)
         self.assertIn("wait 30 s", why)
 
+    @locked
     def test_only_with_its_own_trial(self):
         for environ in ({}, {models.TRIAL_VARIABLE: "8200i-start,8200i-scan,8200i-restart,8200i-home,start,scan"}):
             for work in (lambda run: run.start(), lambda run: run.scan(1200)):

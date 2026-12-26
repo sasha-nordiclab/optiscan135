@@ -5663,8 +5663,8 @@ beside the sensor, eighth steps. Unknown: the travel outside the recorded window
 `local/owners/8300i-frivility`), worked through on 2026-12-21 and 2026-12-22. They are of pyopticfilm driving the scanner, not
 of the vendor's program: what the chip answers is certain, which of the writes it needs is not. pyopticfilm is under the GPL:
 its logs and notes were read for facts, nothing of its code is in ours. The driver is the 8200i's (`optiscan/driver8200i.py`) on
-another profile (`of8200i.OF8300I`, steps `8300i-start`, `8300i-scan`, `8300i-infrared`; written 2026-12-22). No sequence of ours
-has been sent to an 8300i.
+another profile (`of8200i.OF8300I`, steps `8300i-start`, `8300i-scan`, `8300i-infrared`; written 2026-12-22). It ran on a real one on
+2026-12-26: "Run by our driver" below.
 
 **The same as the 8200i**: the requests and register names, the start registers, the buffer layout, the front end,
 `MAXWD` (10851 + pixels / 4, from 3600 dpi pixels / 2), the window 242 to 10610, the shading table (0x10014000, unity 0x2000,
@@ -5675,7 +5675,8 @@ motor start.
 **Different**:
 
 - **The requests**: 04 for the registers, 0c for 0x8c and for the byte of the interrupt; reads of index 0x18, of the gpio and request
-  0x8d are in none of the logs. Our driver makes the first two, writes the answers into its log and refuses nothing by them.
+  0x8d are in none of the logs. Our driver makes the first two, writes the answers into its log and refuses nothing by them. Index
+  0x18 reads 02 before the first scan and 12 after it, the gpio 00 and 01 (2026-12-26).
 - **The clock and the line**: a tick is 250 ns (3625 lines of 15000 ticks in 13.6 s, of 60000 in 54.4 s), the line period
   15000 ticks in steps of 8. Request 0x8c is 0e at the start and before a scan, then 0d; reg 0x0b is 84 and 8c in the
   start and 6c in a scan (the 8200i: 44 and 4c).
@@ -5701,7 +5702,9 @@ motor start.
 shift between even and odd columns at 3600. By our arithmetic the recorded calibration lines give the gains that were used within two
 codes, and `editor8200i.advise` gives exposures of 1.5, 3.2, 5.4 on the recorded film. A pass of 60000 ticks reads 4.09 to 4.18
 times one of 15000, which the 8200i's curve gives too. The window shows the holder around the frame: that owner's opens at
-pixels 258 to 10360 and lines 192 to 7066 of a pass at 7200 (`editor8200i.OPENING`). A pass has 604, 1209, 3625 and 7253 lines
+pixels 258 to 10360 and lines 192 to 7066 of a pass at 7200, another's at 211 to 10210 and 130 to 7012, so the editor looks for the
+edges in each frame (`editor8200i._opening`). At the rim the holder lets through up to 2 % of the frame's light (4.5 % in infrared); the first
+holder has a glint on its left edge, up to 17 %, and leaves the window open to its rim on the right. A pass has 604, 1209, 3625 and 7253 lines
 at 600, 1200, 3600 and 7200 and takes 4.5, 13.6 and 54.4 s from 1200 up at exposure 1. The longest exposure is 8, at 7200 4.3 (a
 step of the carriage has to fit 16 bits).
 
@@ -5711,6 +5714,23 @@ step of the carriage has to fit 16 bits).
 scanner was switched off (`12-standing`, 14.36 s). The same line right after the whole register table and the motor tables were sent worked
 every time. So the set-up goes at the head of every scan.
 
-**Not on record**: a stop in a pass; 600 and 7200 dpi (their values follow from the formulas, checked against pyopticfilm's
-lists); exposures other than 1 and 4; the way home of a carriage left away, for which the driver asks for the switch. The
-editor's Preview is at 600, so the first scan of a trial is made at 1200, where every value is recorded.
+**Run by our driver** (2026-12-26, Scanner Tester 0.11.0, an owner's 8300i SE, by the gains and the holder probably another than that of the logs; firmware the same). All of it
+without a USB error and without a hang:
+
+| Step | Took | |
+|---|---|---|
+| Start | 0.07 s | from reg 0x101 = 4c to d8; nothing moves |
+| 1200 | 13.0 s | the pass 4.51 s, home 2.68 s after its last line |
+| A stop at a quarter of the pass | 8.7 s | home in 1.78 s, reg 0x101 81, a1, a9, e8; e8 stays, with 10 clear, and the next scan takes it |
+| Exposure 2, then 1200 | 17.6 s, 13.0 s | the pass 9.03 s; no hang after it |
+| Infrared at 1200 | 13.0 s | lies on the colour within a line; the three rows read alike (51400 to 51900 through clear film) |
+| 3600 | 23.2 s | 3625 lines in 13.59 s |
+
+Gains 46, 39, 43 and in infrared 24, 33, 29. The first scan after switching on lay 0.7 to 0.9 of a line (1200 dpi) after all the later ones,
+which lie on each other within 0.02 and differ by 0.4 % in level; the logs' first scan was off by a line too. The colour rows lie on each
+other within 0.05 with 4 lines at 1200. **The level that does not grow with the exposure** is about 250, against 400 on an 8200i: with it the pass
+at 2 brought to 1 is within 1.4 % of the pass at 1 in green and blue from the densest film on (`Profile.black`; the red had no dense film).
+
+**Not tried**: 600 and 7200 dpi (their values follow from the formulas, checked against pyopticfilm's lists); exposures other than 1, 2 and 4;
+the way home of a carriage left away, for which the driver asks for the switch. The editor's Preview is made of a pass at 1200
+(`Profile.preview_dpi`), so it needs no 600.

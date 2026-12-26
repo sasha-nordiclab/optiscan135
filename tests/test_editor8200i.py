@@ -24,9 +24,12 @@ import simulated  # noqa: E402
 from optiscan import driver, driver8200i as d8, editor8200i as e, frames, models, of8200i as m  # noqa: E402
 from test_driver8200i import ALL, FRAME, FakeScanner  # noqa: E402
 from test_of8200i import OWNER  # noqa: E402
-from test_of8300i import ALL as ALL_8300I, LOGS as OWNER_8300I, Fake8300i  # noqa: E402
+from test_of8300i import LOGS as OWNER_8300I, Fake8300i  # noqa: E402
 from test_scanner import wait  # noqa: E402
 from locked import locked  # noqa: E402  (tests/locked.py)
+
+
+OWN_8300I = OWNER_8300I.parent / "scanner-test-181f-20261226-202103"  # our own driver on an owner's 8300i
 
 
 def film(lines: int, pixels: int, seed: int = 1) -> np.ndarray:
@@ -153,7 +156,58 @@ class AsPass(unittest.TestCase):
                     self.assertTrue((block[a + s: b + s, p:q, c] == 9000).all())
                     self.assertEqual(int((block[..., c] == 9000).sum()), (b - a) * (q - p))
                 self.assertEqual(len(block), window.pixels + 2 * e.BAR + max(frames.shift(dpi)))
-                self.assertAlmostEqual((b - a) / dpi, 10102 / 7200, delta=2 / dpi)
+                self.assertAlmostEqual((b - a) / dpi, 9952 / 7200, delta=2 / dpi)
+
+    def holder(self, dpi: int, x0: int, y0: int, x1: int, y1: int, film=(18000, 6000, 3300)) -> np.ndarray:
+        """A frame of an 8300i, its holder open there (in 7200ths of an inch): on the left its shadow has a step, as the real
+        ones; the film has a clear rim and grain."""
+        w, per, rng = m.OF8300I.windows[dpi], 7200 // dpi, np.random.default_rng(2)
+        y, x = np.mgrid[0: w.lines - e.lines_lost(dpi), 0: w.pixels] * per
+        level = np.where(x < x0, np.where(x < x0 - 80, 500, 1300), 330).astype(float)
+        at = (x >= x0) & (x < x1) & (y >= y0) & (y < y1)
+        clear = np.minimum.reduce([x - x0, x1 - x, y - y0, y1 - y]) < 60
+        shade = np.where(clear, 2.2, np.kron(rng.uniform(0.3, 1.5, (at.shape[0] // 20 + 1, at.shape[1] // 20 + 1)), np.ones((20, 20)))[: at.shape[0], : at.shape[1]])
+        return np.stack([np.where(at, shade * c, level) for c in film], 2).astype("<u2")
+
+    def test_the_opening_is_found_in_the_picture(self):
+        """The two holders known, one with the light up to the window's rim on the right."""
+        for dpi in (600, 1200, 3600):
+            for want in ((211, 130, 10210, 7012), (256, 188, 10368, 7070), (330, 60, 10100, 6950)):
+                with self.subTest(dpi=dpi, want=want):
+                    for got, edge in zip(e._opening(self.holder(dpi, *want), dpi, m.OF8300I), want):
+                        self.assertAlmostEqual(got, edge, delta=1.6 * 7200 / dpi)
+
+    def test_the_dark_edge_of_a_picture_is_not_the_holder(self):
+        """A dark subject along a side of the frame: with the light up to the window's rim there (the first holder's right),
+        behind the holder's edge (the left), and a picture that grows darker towards the rim."""
+        first = (256, 188, 10368, 7070)
+        for want, cut, how in ((first, slice(-20, None), 0.125), ((222, 132, 10206, 7008), slice(37, 51), 0.125), (first, slice(-47, None), None)):
+            with self.subTest(want=want, how=how):
+                frame, (x0, y0, x1, y1) = np.full((1201, 1728, 3), 330.0), (v // 6 for v in want)
+                frame[y0: y1, x0: x1] = 12000
+                frame[y0: y1, cut] *= np.linspace(1, 0.4, 47)[:, None] if how is None else how
+                for got, edge in zip(e._opening(frame.astype("<u2"), 1200, m.OF8300I), want):
+                    self.assertAlmostEqual(got, edge, delta=10)
+
+    def test_a_glint_on_the_holders_edge(self):
+        """The first holder's, at four times the light: up to 17 % of the frame's light and back into the shadow."""
+        frame = self.holder(1200, 258, 192, 10368, 7068)
+        frame[:, 27: 30], frame[:, 36: 38] = 0.1 * 27300, 0.16 * 27300
+        self.assertAlmostEqual(e._opening(frame, 1200, m.OF8300I)[0], 258, delta=8)
+
+    def test_an_opening_the_picture_does_not_tell(self):
+        """Film as dark as the holder, no holder and no film, and a piece of a frame: the numbers both holders agree on."""
+        known = e.OPENING[m.OF8300I.product_id]
+        for frame in (self.holder(1200, *known, film=(160, 160, 160)), np.full((1201, 1728, 3), 65535, "<u2")):
+            self.assertEqual(e._opening(frame, 1200, m.OF8300I), known)
+        self.assertEqual(e._opening(self.holder(1200, *known)[:300], 1200, m.OF8300I), known)
+
+    def test_the_opening_of_another_owners_holder(self):
+        """The passes of 2026-12-26 at 1200, and halved as the preview is: the same place in all of them."""
+        found = [e._opening(e.coarser(e.aligned(small_copy(name), 1200, m.FIRST_PIXEL), k), 1200 // k, m.OF8300I)
+                 for name in ("own-low-", "own-longer-20261226-201729", "own-plain-") for k in (1, 2)]
+        for one in found:
+            np.testing.assert_allclose(one, (222, 134, 10206, 7008), atol=9)
 
     def test_the_opening_on_the_recorded_passes(self):
         for name, dpi in (("04-1200", 1200), ("09-3600", 3600)):
@@ -233,17 +287,25 @@ class Infrared(unittest.TestCase):
                 np.testing.assert_array_equal(stored[x0:x1, y0:y1].T[::across], layer)
 
 
-def negative(lines: int, pixels: int, base=(32000, 15000, 8600), seed: int = 5) -> np.ndarray:
+def small_copy(name: str) -> np.ndarray:
+    """The pass of our own driver on an owner's 8300i, at 1200 dpi (of the one at 3600 every third pixel and line)."""
+    folder = next(OWN_8300I.glob(name + "*"), None) if OWN_8300I.exists() else None
+    if folder is None:
+        raise unittest.SkipTest("the owner's archive is not here")
+    return np.fromfile(folder / "small-colour.raw", "<u2").reshape(-1, 1728, 3)
+
+
+def negative(lines: int, pixels: int, base=(32000, 15000, 8600), seed: int = 5, of=m.OF8200I) -> np.ndarray:
     """A frame of negative film at exposure 1: the film base in its thinnest places, structure the join finds."""
     rng = np.random.default_rng(seed)
     coarse = np.kron(rng.uniform(0.1, 1, (lines // 12 + 1, pixels // 12 + 1)), np.ones((12, 12)))[:lines, :pixels]
     light = np.clip(coarse * rng.uniform(0.9, 1, (lines, pixels)), 0.08, 1)[..., None]
-    return light * (np.array(base) - e.BLACK) + e.BLACK
+    return light * (np.array(base) - of.black) + of.black
 
 
-def exposed(frame: np.ndarray, exposure, noise: float = 0, seed: int = 6) -> np.ndarray:
-    light = e._light(frame - e.BLACK) * exposure
-    got = light * (1 + e.GROWS / 65535 * light) + e.BLACK + (np.random.default_rng(seed).normal(0, noise, frame.shape) if noise else 0)
+def exposed(frame: np.ndarray, exposure, noise: float = 0, seed: int = 6, of=m.OF8200I) -> np.ndarray:
+    light = e._light(frame - of.black) * exposure
+    got = light * (1 + e.GROWS / 65535 * light) + of.black + (np.random.default_rng(seed).normal(0, noise, frame.shape) if noise else 0)
     return np.clip(np.rint(got), 0, 65535).astype("<u2")
 
 
@@ -251,7 +313,7 @@ class Exposure(unittest.TestCase):
     def test_the_longest_the_film_takes(self):
         got = e.advise(exposed(negative(1139, 1660), 1), 1200)
         for limit, base in zip(got["limits"], (32000, 15000, 8600)):
-            self.assertAlmostEqual(limit, e._light(0.9 * 65535 - e.BLACK) / e._light(base - e.BLACK), delta=0.25)
+            self.assertAlmostEqual(limit, e._light(0.9 * 65535 - m.OF8200I.black) / e._light(base - m.OF8200I.black), delta=0.25)
         self.assertEqual(got["advised"], min(got["limits"]))
         self.assertEqual(got["sweep"], got["limits"])  # every colour a pass of its own
         self.assertEqual(e.advise(np.full((1139, 1660, 3), 700, "<u2"), 1200)["advised"], m.LONGEST)  # nothing let through
@@ -267,15 +329,29 @@ class Exposure(unittest.TestCase):
 
     def test_the_frames_of_a_film_stay_on_one_scale(self):
         frame = negative(600, 500)
-        np.testing.assert_allclose(e.at_one(exposed(frame, 1.8), 1.8), exposed(frame, 1), atol=1)
-        np.testing.assert_allclose(e.at_one(exposed(frame, 1.8), 1.8, m.OF8300I), exposed(frame, 1), atol=1)
+        for of in (m.OF8200I, m.OF8300I):
+            np.testing.assert_allclose(e.at_one(exposed(frame, 1.8, of=of), 1.8, of), exposed(frame, 1, of=of), atol=1)
+
+    def test_an_8300i_at_two_exposures(self):
+        """Our own passes of one frame at 1 and at 2 (2026-12-26): the longer brought to 1 is the shorter, the densest film too."""
+        one, two = (e.aligned(small_copy(f"own-longer-20261226-{at}"), 1200, m.FIRST_PIXEL) for at in ("201756", "201729"))
+        small = lambda a: a[48: 1128, 72: 1632].reshape(135, 8, 195, 8, 3)  # noqa: E731
+        x, y, full = small(one).astype(np.float32), small(e.at_one(two, 2, m.OF8300I)).mean((1, 3)), small(two).mean((1, 3))
+        mean = x.mean((1, 3))
+        even = x.std((1, 3)) < 0.12 * mean
+        for c in range(3):
+            here = np.flatnonzero((even[..., c] & (full[..., c] < 60000)).ravel())
+            here = here[np.argsort(mean[..., c].ravel()[here])]
+            for part in (here[:200], here[200:1000], here[1000: len(here) // 2], here[len(here) // 2:]):
+                self.assertLess(abs(np.median(y[..., c].ravel()[part] / mean[..., c].ravel()[part]) - 1), 0.016, c)
 
     def test_a_recorded_frame_at_two_exposures(self):
         """The longer pass brought to exposure 1 against the pass made at 1, by levels: an 8200i's at 2 (VueScan), an 8300i's at
-        4, whose black pyopticfilm had put near zero (ours will not)."""
-        cases = (((OWNER, "-exposure", 1200), m.OF8200I, 2, e.BLACK, 0.017), ((OWNER_8300I, "08-1200-long", 1200), m.OF8300I, 4, 30, 0.017))
-        for which, of, exposure, black, most in cases:
-            with self.subTest(of.name), mock.patch.object(e, "BLACK", black):
+        4, whose black pyopticfilm had put near zero (ours does not)."""
+        cases = (((OWNER, "-exposure", 1200), m.OF8200I, 2, 0.017), ((OWNER_8300I, "08-1200-long", 1200), m.OF8300I._replace(black=30), 4, 0.017))
+        for which, of, exposure, most in cases:
+            black = of.black
+            with self.subTest(of.name):
                 one, long = recorded(*which)
                 got = e.at_one(long, exposure, of)
                 small = lambda a: a[20: 1140, 40: 1640].reshape(280, 4, 400, 4, 3).mean((1, 3), dtype=np.float32)  # noqa: E731
@@ -327,9 +403,7 @@ class OnTheMadeUpScanner(unittest.TestCase):
         make = driver.Driver if io.model is models.OF8200I else e.Driver8200i
         drv = make(**{"open_io": lambda: io, "app_running": lambda: False, "sleep": io.sleep, "clock": io.clock, **more})
         drv.connect()
-        drv.log_dir, drv.environ = self.out, {**ALL, **ALL_8300I, models.TRIAL_VARIABLE: ",".join((*ALL.values(), *ALL_8300I.values()))}
-        if io.model is models.OF8200I:
-            drv.environ = {}  # a usual build: what models.PROVEN lets through
+        drv.log_dir, drv.environ = self.out, {}  # a usual build: what models.PROVEN lets through
         if environ is not None:
             drv.environ = {models.TRIAL_VARIABLE: environ}
         return drv
@@ -360,8 +434,11 @@ class OnTheMadeUpScanner(unittest.TestCase):
         drv.prepare()
         self.assertEqual(drv.stage()["stage"], "ready")
         got = drv.frame(600)
-        self.assertEqual(got["frame"].shape, (FRAME - e.lines_lost(600), of.windows[600].pixels, 3))
-        self.assertEqual((got["black"], got["not_recorded"]), (e.BLACK, drv.not_recorded(600)))
+        k = of.preview_dpi // 600  # an 8300i's preview is a pass at 1200, two pixels and lines of it made one
+        self.assertEqual(got["frame"].shape, ((FRAME - e.lines_lost(of.preview_dpi)) // k, of.windows[600].pixels, 3))
+        self.assertEqual((got["dpi"], got["black"], got["not_recorded"]), (600, of.black, ""))
+        self.assertEqual(json.loads((Path(got["folder"]) / "pass.json").read_text())["dpi"], {"8200i": 600, "8300i": 1200}[drv.key])
+        self.assertEqual(drv.live_shape(600), e.Live.shape(drv.windows[of.preview_dpi]))
         self.assertEqual(self.left(), [])
         self.assertTrue(list(Path(got["folder"]).glob("usb-*.log")))
         self.assertEqual(drv.stage()["stage"], "ready")
@@ -596,7 +673,7 @@ class OnTheMadeUpScanner(unittest.TestCase):
         self.assertEqual({e.BUTTON_ROUND[name] for name in drv.buttons.values()}, {"preview", "scan"})
         io.signals = [(0.0, 0x04), (0.0, 0x08), (0.0, 0x40)]
         self.assertEqual([drv.button(50) for _ in range(4)], [None, 0x08, 0x40, None])
-        self.assertEqual(FakeDriver(m.OF8300I).buttons, {})
+        self.assertEqual(FakeDriver(m.OF8300I).buttons, drv.buttons)
 
 
 class FakeDriver(e.ByHand):

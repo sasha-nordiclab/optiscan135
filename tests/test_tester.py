@@ -723,7 +723,7 @@ class TestEveryTrial(TesterCase):
             ("longer", ("start8300", "scan8300:exposure2", "scan8300:1200")), ("infraredlow", ("start8300", "scan8300:infrared1200")), ("plain", ("start8300", "scan8300:3600"))])
         for step in [s for s in run.steps() if s.kind == "drive"][1:]:
             self.assertIn("cut the power at once", " ".join(step.todo))
-        self.assertIn("on no recording", " ".join(run.step("cancel").todo))
+        self.assertIn("Only if Scan at 1200 dpi went well", " ".join(run.step("cancel").todo))
         self.assertEqual(self.drive("low", "scan8300:1200")["runs"][-1]["result"], "refused")   # not started
         self.system.driver.stops = {"scan8300:1200"}
         self.drive("low", "start8300")

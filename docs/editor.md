@@ -133,15 +133,16 @@ scanner reads the next one (`app/ahead.py`), and what is left at the end of a sc
 ## Scan: a scanner fed by hand (OpticFilm 8200i, 8300i)
 
 Written 2026-12-20 to 22, on the simulated scanner and owners' recorded passes; run by an owner on an 8200i Ai on
-2026-12-22 (`trial-3`), not on an 8300i. From 0.2.0 on the usual build scans with an 8200i, as an experiment; only a trial build
-sends anything to an 8300i ([linux-windows.md](linux-windows.md),
-`packaging/macos/build.sh`; the steps: [plan.md](plan.md), 5.3).
+2026-12-22 (`trial-3`). From 0.2.0 on the usual build scans with an 8200i, as an experiment. With an 8300i too, from the version
+after 0.3.4 on: its steps ran on an owner's scanner on 2026-12-26, one at a time in Scanner Tester; the editor has not met one
+yet. The steps: [plan.md](plan.md), 5.3.
 
 - **Connect** (`Driver8200i.prepare`): a scanner just switched on is started; an 8200i that another program or an earlier run
   left started is started again; an 8200i whose carriage is away from home gets it back. Each only where the build may send
   that step; else the page asks to switch the scanner off for 30 s, on, then Connect, and so it always does for an 8300i whose
   carriage is away: no recording has its way home. An 8300i that reads as ready is scanned as it is.
-- **Resolutions**: 1200, 1800, 3600 and 7200 on an 8200i, 1200, 3600 and 7200 on an 8300i, the preview at 600. 2400 is on an 8200i's
+- **Resolutions**: 1200, 1800, 3600 and 7200 on an 8200i, 1200, 3600 and 7200 on an 8300i. The preview is a picture of 600 dpi: a pass at
+  600 on an 8200i, one at 1200 with each two pixels and lines made one on an 8300i, on which 600 has never run (2 s more). 2400 is on an 8200i's
   recording and is refused: a stored pass has 3600 dpi across, and the pictures are made of whole numbers of its pixels.
 - **Exposure**: up to 8, at 7200 up to 4.6 on an 8200i and 4.3 on an 8300i. The lines of a pass take, at exposure 1:
 
@@ -151,8 +152,8 @@ sends anything to an 8300i ([linux-windows.md](linux-windows.md),
   | 8300i | 4.5 s | | 13.6 s | 54.4 s |
 
   The calibration, the moves and the way home take some 9 s more.
-- **On no recording**, and named so by the driver (`not_recorded`): exposures other than 1 and 2 on an 8200i, 1 and 4 on an 8300i;
-  infrared at 1200 on an 8200i; 600 and 7200 on an 8300i.
+- **On no recording**, and named so by the driver (`not_recorded`): exposures other than 1 and 2 on an 8200i, 1 and 4
+  on an 8300i, which has taken 2 at 1200 as well; infrared at 1200 on an 8200i; 7200 on an 8300i.
   A resolution or exposure on no recording is told once per resolution as a note and is in the frame's entry of `scan.json`.
 - **One scan per resolution of a film**: going from 1200 to 3600 and back adds to the earlier scan at 1200; New strip begins
   new ones. The scanner cannot tell two films apart: without New strip a changed film is added to the earlier scan.
@@ -162,8 +163,12 @@ sends anything to an 8300i ([linux-windows.md](linux-windows.md),
   `GET /api/scanner/hand`), lying as in the stored scan; then the scan opens at the frame just added. An infrared pass is not
   shown. A frame without its infrared picture is marked "no infrared" on its card in Edit and in the hint of Scan quality.
 - **On the page** the resolutions, the longest exposures and the times come from the scanner connected (`offers`); a resolution on
-  no recording says "not tried on this scanner yet" in its tip. The scanner's own buttons press Preview and Scan frame, an 8300i's
-  do nothing yet: which is which is not known. Scan quality says "Converter fill as scanned".
+  no recording says "not tried on this scanner yet" in its tip. The scanner's own buttons press Preview (QuickScan) and Scan frame
+  (IntelliScan); an 8300i sends the same two bytes, and that they mean the same buttons is taken from the 8200i. Scan quality says
+  "Converter fill as scanned".
+- **The window of an 8300i** is the whole width of the sensor, so its holder is seen around the film. Each frame's window in Cut is
+  put on what the holder leaves open, found by the light at its four edges (`editor8200i._opening`); film as dark as the holder
+  gets the place both holders seen so far leave open. The whole frame is stored.
 - A new frame can move the film's base, and with it the look of the frames before it: Edit says so once, at the foot of its column.
 - A pass that breaks off with the carriage home leaves the scanner ready: the frame is scanned again at once. Else the driver's
   way out is told (`way_out`), and after "switch off and on" the next Connect opens the scanner anew. A carriage that did not

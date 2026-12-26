@@ -20,8 +20,8 @@ called Zadig does the switch:
 3. Choose Options > List All Devices.
 4. In the list, pick the device with USB ID 07B3 1422. Its name may be
    "OpticFilm 135" or "Film Scanner". (An OpticFilm 135i is 07B3 1436,
-   an 8200i 07B3 1825, an 8300i 07B3 181F: with these only trial builds
-   of the program do more than read.)
+   an 8200i 07B3 1825, an 8300i 07B3 181F: the program scans with these
+   too, as an experiment.)
 5. Make sure the driver box on the right says WinUSB.
 6. Press Replace Driver and wait until it says it worked.
 

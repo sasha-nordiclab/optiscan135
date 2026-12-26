@@ -581,26 +581,27 @@ class SimulatedDriver8200i(editor8200i.ByHand):
                 raise Refused("not started", "state")
             if not self.started_here and not self.of.anew:
                 raise Refused(editor8200i.STARTED_ELSEWHERE, "state")
-            picture = self._seen(dpi)
+            of_pass = self.pass_dpi(dpi)
+            picture = self._seen(of_pass)
             if infrared:
                 darkest = picture.min(axis=2)
                 picture = np.repeat(np.where(darkest < np.percentile(darkest, 0.05), 20000, 62000).astype("<u2")[..., None], 3, axis=2)
             else:
                 picture = np.clip(picture * self.LEVEL, 0, 65535).astype("<u2")
                 if exposure != 1:
-                    picture = editor8200i.scaled(picture, of8200i.line_period(exposure, self.of) / self.of.line_period)
-            of_lines, how, steps = self.windows[dpi].lines, self._fails(infrared), 20
-            fine, (rows, width) = dpi // editor8200i.LIVE_DPI, self.live_shape(dpi)
+                    picture = editor8200i.scaled(picture, of8200i.line_period(exposure, self.of) / self.of.line_period, self.of)
+            of_lines, how, steps = self.windows[of_pass].lines, self._fails(infrared), 20
+            fine, (rows, width) = of_pass // editor8200i.LIVE_DPI, self.live_shape(dpi)
             for i in range(steps):
                 if self._cancel.is_set() or how and i == steps // 2:
                     raise self._broken("stopped" if self._cancel.is_set() else how, i * of_lines // steps, of_lines)
-                time.sleep(self.pass_seconds * (dpi / 3600) * exposure / steps)
+                time.sleep(self.pass_seconds * (of_pass / 3600) * exposure / steps)
                 first, end = i * rows // steps, (i + 1) * rows // steps
                 if live and end > first:
                     live(first, picture[first * fine: end * fine: fine, : width * fine: fine].copy())
                 if progress:
                     progress((i + 1) / steps)
-            return {"frame": picture, "dpi": dpi, "exposure": exposure, "infrared": infrared, "black": editor8200i.BLACK,
+            return {"frame": editor8200i.coarser(picture, of_pass // dpi), "dpi": dpi, "exposure": exposure, "infrared": infrared, "black": self.of.black,
                     "not_recorded": "", "folder": ""}
 
     def quit(self, standby: bool = True) -> dict:
