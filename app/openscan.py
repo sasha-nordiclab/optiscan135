@@ -125,6 +125,9 @@ def found_windows(samples, data, dpi: int, width: int, holder: str = "auto", pos
     return windows, {**about, "frames": kept, "count": len(windows), "label": framefind.describe({**about, "frames": kept}, len(windows))}
 
 
+_taken_out = {}  # folder of a scan -> {window: (settings, who turned it)} of the frames its last cut took out (Scan.put_cut)
+
+
 def validate_windows(windows, lines: int, width: int, dpi: int) -> list[tuple[int, int, int, int]]:
     """The windows (first line, line after the last, first pixel, pixel after the last; the units of frames.find_windows) as
     a list of int tuples, or ValueError saying what is wrong: inside the pass, a sane size, sorted along the pass, no overlap.
@@ -498,18 +501,23 @@ class Scan(Exports):
     def put_cut(self, windows, origin=None) -> None:
         """Keeps `windows` as the person's cut (ValueError if they are not sound). `origin[i]` is the number of the frame
         that the new frame i + 1 comes from (None for a new one); the settings of edit.json and the records of turns.json
-        follow it. Without it frame i keeps them while there is such a frame. The caller opens the scan again."""
+        follow it. Without it frame i keeps them while there is such a frame. A new frame in the very window of one that
+        the cut before took out is that frame put back, and has them again. The caller opens the scan again."""
         windows = validate_windows(windows, self.pass_lines(), self.width, self.dpi)
         if origin is None:
             origin = [i if i <= len(self.windows) else None for i in range(1, len(windows) + 1)]
         if not (isinstance(origin, list) and len(origin) == len(windows)):
             raise ValueError("origin must have one entry per window")
         with self.lock:
-            moved = {str(i): self.edits[str(n)] for i, n in enumerate(origin, 1) if n is not None and str(n) in self.edits}
-            self.edits = moved
-            atomic.write(self.dir / "edit.json", json.dumps({"frames": moved}, indent=1))
             by = self.turned_by()
-            turned = {str(i): by[str(n)] for i, n in enumerate(origin, 1) if n is not None and str(n) in by}
+            gone = {tuple(w): (self.edits.get(str(n)), by.get(str(n))) for n, w in enumerate(self.windows, 1) if n not in origin}
+            was = _taken_out.get(self.dir, {})
+            of = [was.get(w, (None, None)) if n is None else (self.edits.get(str(n)), by.get(str(n))) for w, n in zip(windows, origin)]
+            if windows != [tuple(w) for w in self.windows]:  # the same cut sent once more takes nothing out
+                _taken_out[self.dir] = gone
+            self.edits = moved = {str(i): s for i, (s, _) in enumerate(of, 1) if s is not None}
+            atomic.write(self.dir / "edit.json", json.dumps({"frames": moved}, indent=1))
+            turned = {str(i): who for i, (_, who) in enumerate(of, 1) if who is not None}
             if turned != by:
                 atomic.write(self.dir / TURNS_FILE, json.dumps(turned, indent=1))
             atomic.write(self.dir / CUT_FILE, json.dumps({"windows": [list(w) for w in windows]}))

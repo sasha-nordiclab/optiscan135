@@ -34,6 +34,15 @@ Settings › General › About and in `optiscan --version`.
 - **Cut: a frame turned twice in a row** no longer shows in the shape of the first turn with a second copy over it. Found and first repaired by sipkewoudstra.
 - **Cut says when the trim is not applied**: on a scan nobody has cut yet a note says that the remembered "Trim the edges" waits for Auto
   crop. Suggested by sipkewoudstra.
+- **Export has a Stop.** An export of a strip with dust repairs takes many minutes and could not be ended. The files already written stay, the
+  one in work is left out, and the pieces of a repair made so far are kept for the next time. Suggested and written by sipkewoudstra.
+- **Cut: a frame removed can be put back** with "Put it back" or Ctrl/Cmd+Z, with its corrections and dust marks, until the frames are
+  changed again. Suggested and first written by sipkewoudstra.
+- **Copy to all frames asks first** when another frame has corrections of its own that it would write over. Suggested and written by sipkewoudstra.
+- **"Not saved" is red and tried again** every two seconds; before, a correction that did not reach the program waited for the next one. The
+  Dust page goes on following its repair when a request fails; before, it stayed locked with Stop on it. Found and written by sipkewoudstra.
+- **Dust: a mark lets the speck under it show**, with a thin white edge, and the ring of the brush is seen on any picture. Suggested and
+  written by sipkewoudstra.
 - **A slow disk holds up the scanner less** (135 and 135i). The lines, and the log of a 135i, were written to the disk between two reads, and a
   write now and then takes a third of a second or more, which kept the scanner waiting. In a quick infrared pass that can leave the holder a
   frame off. They are now written beside the reading. Tried on models of the scanners only. Reported by sipkewoudstra.

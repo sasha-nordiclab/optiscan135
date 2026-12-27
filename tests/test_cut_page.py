@@ -213,6 +213,44 @@ console.log(JSON.stringify([during, note()]));""")
         self.assertTrue(got[0].startswith("Red boxes"), got)
         self.assertEqual(got[1], REMINDER)
 
+    def test_a_removed_frame_is_put_back_by_a_button_of_its_own(self):
+        """The page chooses the next frame as soon as the cut is made: Remove must go on meaning Remove then."""
+        got = self.table("""
+const sent = [], ask = globalThis.fetch;
+globalThis.fetch = (url, o) => { if (url.startsWith("/api/cut?")) sent.push(JSON.parse(o.body)); return ask(url, o); };
+const back = () => !$$("cut-back").hidden;
+let wins = 2; document.querySelectorAll = (q) => (q === "#strip-box .win" ? Array.from({ length: wins }, node) : []);
+const said = [back()];
+await press("cut-remove"); said.push(back());                       // frame 1 is out
+wins = 1; heard["optiscan:frame"]({ detail: { frame: 1 } }); // the page took the frames anew and chose one
+said.push(back(), $$("cut-remove").disabled);
+await press("cut-back"); said.push(back());                         // where it was, as a new frame
+await press("cut-back");                                            // nothing left to put back
+await press("cut-remove"); $$("cut-split").onclick(); await settle(); said.push(back());  // nothing chosen: no change
+heard["optiscan:frame"]({ detail: { frame: 1 } }); await press("cut-split"); said.push(back());  // any other change ends it
+console.log(JSON.stringify([said, sent]));""")
+        self.assertEqual(got[0], [False, True, True, False, False, True, False])
+        one, two = [0, 900, 100, 5000], [1000, 1900, 100, 5000]
+        self.assertEqual(got[1][:2], [{"windows": [two], "origin": [2]}, {"windows": [one, two], "origin": [None, 1]}])
+        self.assertEqual(len(got[1]), 4)
+
+    def test_the_second_click_of_a_double_click_is_none(self):
+        got = self.table("""
+const says = [], click = async (id, detail) => { $$(id).onclick({ detail }); await settle(); says.push(!$$("cut-back").hidden); };
+await click("cut-remove", 2); await click("cut-remove", 1); await click("cut-back", 2); await click("cut-back", 1);
+console.log(JSON.stringify(says));""")
+        self.assertEqual(got, [False, True, True, False])
+
+    def test_a_look_at_another_window_leaves_what_can_be_put_back(self):
+        got = self.table("""
+const ask = globalThis.fetch, says = [];
+let now = null; globalThis.fetch = (url, o) => { if (url.startsWith("/api/cut?")) now = JSON.parse(o.body).windows; return url === "/api/cut" && now ? Promise.resolve({ json: async () => ({ windows: now, custom: true }) }) : ask(url, o); };
+const away = async () => { $$("app").classes.delete("tab-cut"); observers[0](); $$("app").classes.add("tab-cut"); observers[0](); await settle(); says.push(!$$("cut-back").hidden); };
+await press("cut-remove"); for (const t of timers.splice(0)) t.f(); await settle();
+await away(); now = [[5, 900, 100, 5000]]; await away();   // cut anew elsewhere meanwhile
+console.log(JSON.stringify(says));""")
+        self.assertEqual(got, [True, False])
+
 
 if __name__ == "__main__":
     unittest.main()

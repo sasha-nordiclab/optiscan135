@@ -66,6 +66,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px;
 #base-note { font-size: 11px; }
 #base-note[hidden] { display: none; }
 footer { display: flex; justify-content: space-between; align-items: center; padding-top: 10px; }
+#saved.failed { color: #e8a0a0; }  /* "Not saved": not to be read past */
 #saved { color: var(--dim); min-width: 0; flex: 1; margin-right: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .text { user-select: text; white-space: normal; overflow-wrap: anywhere; margin: 4px 0; }
 .text .err { color: #e8a0a0; margin-top: 4px; }
@@ -440,6 +441,7 @@ button.primary:hover:not(:disabled), #ex-go:hover:not(:disabled) { background: v
 #ex-progress progress { display: block; width: 100%; height: 8px; margin-bottom: 6px; accent-color: var(--accent); }
 #ex-progress .time { color: var(--dim); font-variant-numeric: tabular-nums; }
 #ex-progress .dust:empty { display: none; }
+#ex-stop { margin-top: 6px; }
 
 #sc-frames-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }  /* the holder and the frames chosen: one line; the whole is the title */
 #sc-replace { color: #e0b070; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

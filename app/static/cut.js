@@ -70,6 +70,7 @@ function draw() {
   const b = boxes[selected];  // lines along the pass, sensor pixels across
   $("cut-chosen").textContent = b ? `Frame ${onFilm(number[selected])}: ${b.x1 - b.x0} × ${b.y1 - b.y0} pixels` : "None: click a box in the pass";
   $("cut-remove").disabled = !b;
+  $("cut-back").hidden = !removed;  // a button of its own: the page chooses another frame once it is cut, and Remove must not change its meaning under the hand
   $("cut-split").disabled = !b || b.x1 - b.x0 < 2 * minAlong();
   $("cut-merge").disabled = !b || next(selected) < 0;
   if (bad.size) $("cut-note").textContent = "Red boxes overlap another or are too small: not cut yet.";
@@ -106,11 +107,20 @@ function merge(i) {
   commit();
 }
 
+// One step back for a frame removed: its box where it was. The server knows the frame by its place and gives it its
+// corrections and dust marks again (Scan.put_cut, dust.Marks.rehome). Any other change of the boxes ends it.
 function remove(i) {
-  boxes.splice(i, 1);
+  const [gone] = boxes.splice(i, 1);
   selected = -1;
-  draw();
   commit();
+  removed = gone;
+  draw();
+}
+function putBack() {
+  if (!removed) return;
+  selected = boxes.push(removed) - 1;
+  commit();
+  draw();
 }
 
 // what a point (in px of the strip box) grabs: {i, zone} with zone one of "move", "top", "bottom", "left", "right", a corner
@@ -204,6 +214,8 @@ function key(e) {
   if (!layer || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName || "")) return;
   if (document.querySelector("dialog[open]")) return;  // the key is the dialog's: a shortcut recorded in the settings, a button in it
   if ((e.key === "Delete" || e.key === "Backspace") && selected >= 0) { e.preventDefault(); remove(selected); }
+  if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === "z" || (e.code === "KeyZ" && !/^[a-z]$/i.test(e.key))) && removed) {  // the key in its place on a layout of other letters, as in dust.html
+    e.preventDefault(); putBack(); }
 }
 
 // The boxes are kept as they are changed: each change is sent when the hand lets go, the server cuts the frames again
@@ -212,7 +224,7 @@ function key(e) {
 // at once and takes the place of the one being cut (the server gives that one up); only the last one is sent.
 // After a change that numbers the frames anew (one more, one less, two that changed places) main.js makes the row of
 // frames below again (inPlace); from before such a change is sent until then it takes no correction (leaveNumbers).
-let pending = false, sending = false, auto = null;
+let pending = false, sending = false, auto = null, removed = null;  // removed: the frame just taken out, for one step back (putBack)
 let uncut = false;  // no trim on these frames, nobody has cut them (start)
 const POLL = 150;  // ms between two looks at the scan being cut (the answer is small)
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -242,7 +254,7 @@ const AUTO_KEY = "cut_auto";  // in prefs.js: the scan and the windows of the la
 let scanName = "";
 const autoMark = (windows) => `${scanName}|${JSON.stringify(windows)}`;
 let edited = false;  // the boxes were changed by hand since the table opened: no longer what the program found
-function commit() { pending = true; edited = true; send(); }
+function commit() { removed = null; $("cut-back").hidden = true; pending = true; edited = true; send(); }
 // The server moves the corrections with the frames when these get other numbers. main.js knows the frames by their old
 // numbers until it has read them again: a turn made meanwhile would be written over another frame's corrections. So what
 // it has is saved under the old numbers first, and then it takes no more ("optiscan:opening") until inPlace.
@@ -271,7 +283,11 @@ async function send() {
         if (order.length !== count || order.some((b, i) => b.from !== i + 1)) await leaveNumbers();
         res = await post("/api/cut", { windows: order.map((b) => [b.x0, b.x1, b.y0, b.y1]), origin: order.map((b) => b.from) });
         data = await res.json();
-        if (res.ok) { order.forEach((b, i) => (b.from = i + 1)); summary = ""; }
+        if (res.ok) {
+          for (const b of [...boxes, removed]) if (b?.from && !order.includes(b)) b.from = null;  // the server has let that frame go; until it does, a frame put back is the one it was
+          order.forEach((b, i) => (b.from = i + 1));
+          summary = "";
+        }
       } else {
         res = await post("/api/cut/auto", { trim: job.trim });
         data = await res.json();
@@ -326,6 +342,7 @@ function inPlace() {
 }
 function setBoxes(windows) {
   boxes = windows.map(([x0, x1, y0, y1], i) => ({ x0, x1, y0, y1, from: i + 1 }));
+  removed = null;  // found or cut anew: the place it had is no longer its place
   if (selected >= boxes.length) selected = -1;
   draw();
 }
@@ -340,6 +357,8 @@ async function start() {
       [c, scan] = await Promise.all([fetch("/api/cut").then((r) => r.json()), fetch("/api/scan").then((r) => r.json())]);
     } catch { setTimeout(watch, 1000); return; }
     if (c.error || !scan.strip || !scan.ready) { setTimeout(watch, 1000); return; }
+    // Cut left and shown again with nothing changed meanwhile: what was removed can still be put back.
+    const still = (scan.name || "") === scanName && !pending && !sending && JSON.stringify(c.windows) === JSON.stringify(boxes.map(({ x0, x1, y0, y1 }) => [x0, x1, y0, y1])) ? removed : null;
     if ((scan.name || "") !== scanName) { auto = null; edited = false; $("cut-note").textContent = ""; }  // another scan opened in place: nothing of the last one's Auto crop, hand work or note
     cut = c; strip = scan.strip; scanName = scan.name || "";
     // c.custom as the server has it: an Auto crop is a kept cut too. The cut.json a scan writes for itself is not (custom is
@@ -361,6 +380,7 @@ async function start() {
     $("strip-box").classList.add("cutting");
     window.addEventListener("keydown", key, true);
     setBoxes(c.windows);
+    removed = still;
     selected = Math.max(0, +(document.querySelector("#strip-box .win.on")?.dataset.n || 1) - 1);
     draw();
     // the table opens on the chosen frame: in a scan frame by frame the first one may lie far down the pass
@@ -401,7 +421,9 @@ $("cut-trim").onchange = () => {  // the boxes move at once; the frames are cut 
   pending = { trim };
   send();
 };
-$("cut-remove").onclick = () => { if (selected >= 0) remove(selected); };
+// The second click of a double click is not one: the row changes under it, and it would take back what the first did.
+$("cut-remove").onclick = (e) => { if (!(e?.detail > 1) && selected >= 0) remove(selected); };
+$("cut-back").onclick = (e) => { if (!(e?.detail > 1)) putBack(); };
 $("cut-split").onclick = () => { if (selected >= 0) split(selected); };
 $("cut-merge").onclick = () => { if (selected >= 0) merge(selected); };
 $("cut-reset").onclick = async () => {

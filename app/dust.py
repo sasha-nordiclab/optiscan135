@@ -1709,11 +1709,11 @@ class Marks:
         finally:
             self.mending.release()
 
-    def mend(self, n: int, s: dict, words: np.ndarray, space: str | None, frame, progress=None) -> bool:
+    def mend(self, n: int, s: dict, words: np.ndarray, space: str | None, frame, progress=None, waiting=None) -> bool:
         """Puts the repair of frame n into `words`, in place: the frame developed with `s` as it is about to be
         written, 16 bit, mirrored and turned, burned into `space` ("prophoto", else sRGB). False when nothing is
-        marked. `frame` and `progress` as in `patch`, which also says what is raised."""
-        p = self.patch(n, s, frame, progress)
+        marked. `frame`, `progress` and `waiting` as in `patch`, which also says what is raised."""
+        p = self.patch(n, s, frame, progress, waiting=waiting)
         if p is None:
             return False
         words[p["rows"], p["cols"]] = develop.reburned(p["words"], space)

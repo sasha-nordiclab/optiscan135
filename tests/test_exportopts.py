@@ -252,6 +252,63 @@ class Served(Bed):
         status, body, _ = self.call("/api/export")
         self.assertEqual(json.loads(body), {"running": False})
 
+    def test_a_stopped_export_keeps_the_frames_written_and_leaves_the_one_in_work_out(self):
+        self.assertEqual(json.loads(self.call("/api/export/stop", {})[1]), {"stopping": False})  # none runs
+        real = openscan.Scan._dust
+
+        def watch(scan, n, *a, **k):
+            if n == 2:
+                self.assertEqual(json.loads(self.call("/api/export/stop", {})[1]), {"stopping": True})
+            return real(scan, n, *a, **k)
+
+        with mock.patch.object(openscan.Scan, "_dust", watch):
+            status, body, _ = self.call("/api/export", {"frames": [1, 2, 3], "targets": [{"format": "jpeg"}, {"format": "tiff"}]})
+        out = json.loads(body)
+        self.assertEqual((status, out.get("stopped")), (200, True))
+        self.assertEqual([r["files"] for r in out["results"]], [["export/jpeg/frame-1.jpg"], ["export/tiff-srgb/frame-1.tif"]])
+        self.assertEqual(sorted(p.name for p in (self.scan.dir / "export").rglob("frame-*")), ["frame-1.jpg", "frame-1.tif"])
+        self.assertEqual(json.loads(self.call("/api/export")[1]), {"running": False})
+        real_dng = openscan.Scan._dng
+
+        def raw(scan, data, n, *a, **k):  # a DNG is written without a step that says how far it is
+            real_dng(scan, data, n, *a, **k)
+            self.call("/api/export/stop", {})
+
+        with mock.patch.object(openscan.Scan, "_dng", raw):
+            out = json.loads(self.call("/api/export", {"frames": [1, 2, 3], "format": "dng"})[1])
+        self.assertEqual((out["files"], out.get("stopped")), (["export/dng/frame-1.dng"], True))
+        out = json.loads(self.call("/api/export", {"frames": [2], "format": "jpeg"})[1])  # the next one runs to its end
+        self.assertEqual((out["files"], "stopped" in out), (["export/jpeg/frame-2.jpg"], False))
+
+    def test_stop_and_the_bar_reach_an_export_of_a_scan_no_longer_open(self):
+        """The scanner's new scan is taken while the old one is exported: the page asks about the export that runs."""
+        real, other, said = openscan.Scan._dust, mock.Mock(ready=False), []
+
+        def watch(scan, n, *a, **k):
+            if n == 2:
+                for server.Handler.scan in (other, None):
+                    said.append(json.loads(self.call("/api/export")[1]).get("at"))
+                said.append(json.loads(self.call("/api/export/stop", {})[1]))
+            return real(scan, n, *a, **k)
+
+        with mock.patch.object(openscan.Scan, "_dust", watch):
+            out = json.loads(self.call("/api/export", {"frames": [1, 2, 3], "format": "jpeg"})[1])
+        self.assertEqual((said, out["files"], out["stopped"]), ([2, 2, {"stopping": True}], ["export/jpeg/frame-1.jpg"], True))
+        self.assertEqual((exports._at_work, exports._running), ([], []))
+        self.assertEqual(self.call("/api/export")[0], 503)  # none runs, none is open
+
+    def test_a_stop_while_the_sharpness_is_measured(self):
+        measured = []
+
+        def optisave(scan, n):
+            measured.append(n)
+            self.call("/api/export/stop", {})
+            return {"scale": 1.0}
+
+        with mock.patch.object(openscan.Scan, "optisave", optisave):
+            out = json.loads(self.call("/api/export", {"frames": [1, 2, 3], "format": "tiff", "optisave": True})[1])
+        self.assertEqual((measured, out["files"], out["stopped"]), ([1], [], True))
+
 
 if __name__ == "__main__":
     unittest.main()

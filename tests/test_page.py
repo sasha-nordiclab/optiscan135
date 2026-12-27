@@ -476,6 +476,7 @@ class EditAndExportControlsTests(unittest.TestCase):
     def test_export_has_progress_preview_and_instagram_options(self):
         """Export: a progress bar and a preview, and fit, border size and colour for Instagram, all with titles."""
         self.assertTrue(need(self, "ex-progress").inside(need(self, "export-section")))
+        self.assertTrue(need(self, "ex-stop").inside(need(self, "ex-progress")))  # only there while an export runs
         self.assertTrue(need(self, "ex-preview").inside(need(self, "export-view")))
         self.assertTrue(need(self, "ex-frames").inside(need(self, "export-view")))  # the strip beside the large picture
         self.assertIn('card.querySelector("label").onclick = (e) => e.stopPropagation()', SCRIPTS["export.js"])  # the box ticks, a click on the frame only shows it

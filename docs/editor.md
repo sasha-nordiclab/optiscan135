@@ -322,6 +322,9 @@ and their mean probability is at least `SURE`.
   under the sharp picture of the second).
 - A frame added, taken away, split or merged is taken in place: the page is not loaded anew, the chosen frame, the tab
   and the zoom stay. A frame dragged with the mouse becomes the chosen one.
+- One step back for a frame removed: Put it back, or Ctrl/Cmd+Z (issue 47). A button of its own beside Remove, there until the frames are
+  changed again. The server remembers what its last cut took out (`Scan.put_cut`, by the window, in memory) and gives a frame that comes back
+  in the very same window its corrections and turn again; the dust marks wait in `marks.json` as for every cut (`Marks.rehome`).
 - Auto crop, Find again and Trim the edges ask first when they would drop frames set by hand. A scan made frame by frame
   writes its own `cut.json`; that one is not taken for the person's (`Scan.cut_info`, `custom`).
 - The choice of Trim the edges is kept between scans, and a new scan is not cropped by itself: it takes its windows from
@@ -341,6 +344,9 @@ and their mean probability is at least `SURE`.
 - While another window is shown Edit draws nothing and asks for no picture: choosing a frame in Cut cost 24 MB of density
   and the drawing of them before 2026-12-22.
 - Moving and zooming the view does not end the one step back of Reset frame and Copy to all frames.
+- Copy to all frames asks first when another frame holds corrections of its own, other than those the last copy brought (issue 47).
+- A save that got no answer, or was refused, shows "Not saved" in red and is made again every two seconds, never while the frames get other numbers.
+- The Stop of a scan does not ask (considered in issue 47): it must work at once when something grinds, and the frames read to their end are kept.
 - The keys of the cells, the zoom and the steps work in Edit only; in another window they changed it unseen.
 - Held `\` shows the frame without its corrections, as Reset frame would leave it (its turn and its place in the view stay),
   and so does the picture pressed in the plain look (Space). A look only: no setting is changed (`setBefore`, 2026-12-24).
@@ -410,6 +416,9 @@ What it was compared with, on the author's own edits (read only):
   as its place on the screen; a click loads the frame at full size and shows it pixel for pixel (without the
   detail settings, as every preview). `GET /api/export/preview?size=` (0: full size). The same frame in the same format
   made again (the window shown again) does not go soft first; a tick changes the line under the picture only.
+- Stop, under the bar (`POST /api/export/stop`, issue 47): the export ends at its next step (a block of rows, a piece of the dust repair, a
+  file). Files that are whole stay, what was begun is removed. The bar and Stop are of the export that runs, also when another
+  scan was opened meanwhile (`exports.at_work`).
 - An export never writes over an earlier one: with `frame-1.tif` in the folder the next is `frame-1-v2.tif`, then `-v3`
   (`Exports.unused`, 2026-12-24).
 - The panel is three steps: the frames, the formats (each with its folder and options), Export.

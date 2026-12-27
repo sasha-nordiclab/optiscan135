@@ -372,11 +372,12 @@ async function bring(n) {
 // ---------- settings, saved by themselves ----------
 // One step back for Reset frame and Copy to all frames: the settings of every frame as they were. Any other change, or
 // another frame, ends it.
-let undo = null;
+let undo = null, copiedLast = "";  // what the last Copy to all frames wrote, as text: it is nobody's own work in the others
 function undoLast() {
-  const { before } = undo;
+  const { before, kind } = undo;
   for (const n of Object.keys(before).map(Number)) if (JSON.stringify(before[n]) !== JSON.stringify(state.settings[n])) { state.settings[n] = { ...before[n], patch: state.settings[n].patch }; dirty.add(n); onlyPlace.delete(n); }  // the place looked at stays
   changed(true);  // saves them and draws the frame the same way as any edit
+  if (kind === "copy") copiedLast = "";  // its corrections are left in the frame they came from: that one's own again
   undo = null;
   updateUi();
 }
@@ -403,6 +404,7 @@ function changed(flush = false) {
   state.settings[state.frame] = clean(cur());
   dirty.add(state.frame);
   $("saved").textContent = "Saving…";
+  $("saved").classList.remove("failed");
   clearTimeout(saveTimer);
   saveTimer = setTimeout(save, flush ? 0 : 400);
   updateUi();
@@ -440,10 +442,16 @@ async function send() {
       known[n] = kept;
     }));
   } catch {
-    for (const n of todo) dirty.add(n);
+    for (const n of todo) if (state.settings[n]) dirty.add(n);  // a frame cut away meanwhile has none
     $("saved").textContent = "Not saved";
+    $("saved").classList.add("failed");
+    // Once more, should the server only have been away for a moment. On the one timer of the saves, so that they do not pile
+    // up, and not while the frames get other numbers (between): it would land on another frame's corrections.
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { if (dirty.size && !between) save(); }, 2000);
     return;
   }
+  $("saved").classList.remove("failed");
   if (!dirty.size) $("saved").textContent = "Saved";
   if (looks.length) version = Date.now();
   for (const n of looks) {
@@ -583,11 +591,17 @@ function buildControls() {
   $("copy").onclick = () => {
     if (undo?.kind === "copy") { undoLast(); return; }
     const before = structuredClone(state.settings);
-    for (let n = 1; n <= state.scan.frames.length; n++) {
-      if (n === state.frame) continue;
-      state.settings[n] = clean({ ...cur(), patch: state.settings[n].patch, rotation: state.settings[n].rotation });
+    const text = (t) => JSON.stringify(clean(t)), copied = (n) => ({ ...cur(), patch: state.settings[n].patch, rotation: state.settings[n].rotation });
+    const others = [];  // the frames whose settings will change
+    for (let n = 1; n <= state.scan.frames.length; n++) if (n !== state.frame && text(state.settings[n]) !== text(copied(n))) others.push(n);
+    // corrections somebody made in them are written over (not those the last copy brought); the step back holds only until the next change
+    const bare = (t) => text({ ...t, patch: [0.5, 0.5, 1], rotation: 0 }), own = others.filter((n) => ![bare({}), copiedLast].includes(bare(state.settings[n]))).length;
+    if (own && !confirm(`${own} other frame${own === 1 ? " has" : "s have"} corrections of ${own === 1 ? "its" : "their"} own. Copy over them?`)) return;
+    for (const n of others) {
+      state.settings[n] = clean(copied(n));
       dirty.add(n);
     }
+    copiedLast = bare(cur());
     changed(true);
     undo = { kind: "copy", before, frame: state.frame };
     updateUi();
@@ -889,6 +903,7 @@ async function start() {
 // place, where loading the whole page anew made everything vanish and come back.
 async function openScan(want = 1) {  // want: the frame to show first
   undo = offer = null;  // what was kept belongs to the scan that was open
+  copiedLast = "";
   const mine = ++opening;
   if (state.scan) apart(true);
   let scan = await json("/api/scan");
@@ -914,6 +929,7 @@ async function openScan(want = 1) {  // want: the frame to show first
     if (!had) {
       clearTimeout(saveTimer);  // an edit made on the old scan while the settings were asked for
       dirty.clear();
+      $("saved").classList.remove("failed");
       version = Date.now();
       state.settings = {};
       state.frame = 1;
