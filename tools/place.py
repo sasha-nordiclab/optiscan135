@@ -5,8 +5,9 @@ enough for passes that lie a few lines apart. On a 135i a forward pass lies 116 
 backward one and is turned by 0.5 to 1.6 lines per 1000 pixels (measured 2026-12-26 on two strips): placed the old way,
 four averaged passes kept two thirds of a single pass's sharpness along the holder, or the pass was dropped.
 
-Here the shift is measured on tiles over the whole width (`field`), a line per row of tiles gives shift, tilt, shift
-across and width (`model`), and the pass is resampled with Lanczos 3 along and then across (`warp`). On the same passes
+Here the pass is first found as a whole (`whole`, as merge.global_shift does for the blocks), then the shift is measured
+on tiles over the whole width, each looked for near that place (`field`), a line per row of tiles gives shift, tilt,
+shift across and width (`model`), and the pass is resampled with Lanczos 3 along and then across (`warp`). On the same passes
 the average of four keeps the sharpness of one (MTF50 1265 against 1272 per inch along)."""
 
 from __future__ import annotations
@@ -16,16 +17,25 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path[:0] = [str(Path(__file__).resolve().parent.parent)]
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent)]
+import backtest as bt  # noqa: E402
 from optiscan.picture.threads import in_order  # noqa: E402
 
 TILE = 256          # pixels and lines a side
-REACH = (220, 12)   # lines, pixels within which a tile is looked for
-INSIDE = (0.174, 0.816)  # share of the width the tiles lie in: the window of the holder
+# Lines from one row of tiles to the next. Half a tile: the shift along wanders within a tile's length (a 135i, frame 3
+# of a strip: the fine detail of the placed pass matched the reference's by 0.67 to 0.92 with a row every 256 lines,
+# 0.86 to 0.93 every 128, 0.93 to 0.96 every 64, which takes twice the time of 128 again).
+STEP = 128
+# Lines, pixels within which a tile is looked for around the place of the whole pass. Within a frame a 135i's passes
+# wander 12 lines and are turned by up to 1.6 lines per 1000 pixels: 40 lines hold that twice over, at 7200 too.
+REACH = (40, 12)
+WIDE = (220, 12)    # the same when the pass was not found as a whole: around no shift, as before there was `whole`
+WHOLE_SHARE = 0.3   # of the lines: how far off the pass as a whole is looked for (merge.GLOBAL_SHARE: at 7200 a 135's later passes lay 203 and 397 lines late)
+INSIDE = (0.174, 0.816)  # shares of the width between which the tiles lie: the window of a 135's holder in its pass
 SKIP = (300, 200)   # lines left out at the start and at the end
 COHERENT = 0.3      # a tile's match that counts
-NEAR = (3.0, 1.5)   # lines, pixels a tile may lie from the median of its row
-MIN_TILES, MIN_ROWS = 6, 4  # rows: fewer cannot follow how the shift wanders along a frame (a frame at 3600 per inch has about 19)
+NEAR = (3.0, 1.5)   # lines, pixels a tile may lie from the line through its row
+MIN_TILES, MIN_ROWS = 6, 6  # rows: fewer cannot follow how the shift wanders along a frame (a frame at 3600 per inch has about 37)
 TAPS = 3
 
 
@@ -74,14 +84,29 @@ def shift_of(r: np.ndarray, p: np.ndarray, fmax: float = 0.2) -> tuple:
     return float(d[0]), float(d[1]), float(z.real.sum() / power) if power > 0 else 0.0
 
 
-def coarse(ref: np.ndarray, other: np.ndarray, y: int, x: int) -> tuple:
-    """(lines, pixels), whole, at which the green tile of `ref` at (y, x) is found in `other` within REACH."""
+def whole(ref: np.ndarray, other: np.ndarray) -> int | None:
+    """Lines by which `other` lies off `ref` as a whole (other[i + g] ~ ref[i]), looked for over WHOLE_SHARE of the
+    lines on the strip the blocks use; None when no place matches."""
+    margin = bt.REACH[1]
+    fa, fb = bt.feature(ref, 1, margin), bt.feature(other, 1, margin)
+    if min(fa.shape) < 1 or min(fb.shape) < 1:
+        return None
+    reach = max(bt.BLOCK_REACH, int(min(fa.shape[0], fb.shape[0]) * WHOLE_SHARE))
+    (g, _), c = bt.best_shift(fa, fb, (reach, margin), margin)
+    return int(g) if c >= bt.GOOD else None
+
+
+def coarse(ref: np.ndarray, other: np.ndarray, y: int, x: int, near: int = 0, reach: tuple = WIDE) -> tuple | None:
+    """(lines, pixels), whole, at which the green tile of `ref` at (y, x) is found in `other`, within `reach` of
+    `near` lines along; None where that part of `other` is not there."""
     t = ref[y:y + TILE, x:x + TILE, 1].astype(np.float64)
     t -= t.mean()
-    y0, x0 = max(0, y - REACH[0]), max(0, x - REACH[1])
-    w = other[y0:y + TILE + REACH[0], x0:x + TILE + REACH[1], 1].astype(np.float64)
+    y0, y1, x0 = max(0, y + near - reach[0]), y + near + TILE + reach[0], max(0, x - reach[1])
+    if y1 - y0 < TILE:
+        return None
+    w = other[y0:y1, x0:x + TILE + reach[1], 1].astype(np.float64)
     if w.shape[0] < TILE or w.shape[1] < TILE:
-        return 0, 0
+        return None
     w -= w.mean()
     pad = np.zeros_like(w)
     pad[:TILE, :TILE] = t
@@ -93,24 +118,45 @@ def coarse(ref: np.ndarray, other: np.ndarray, y: int, x: int) -> tuple:
 def field(ref: np.ndarray, other: np.ndarray) -> np.ndarray:
     """A row per tile: (line, pixel, lines along, pixels across, match, kept); other[y + dy, x + dx] ~ ref[y, x]."""
     h, w = ref.shape[:2]
-    res = []
-    for y in range(SKIP[0], h - SKIP[1] - TILE + 1, TILE):
-        for x in range(int(w * INSIDE[0]), int(w * INSIDE[1]) - TILE + 1, TILE):
-            iy, ix = coarse(ref, other, y, x)
-            if y + iy < 0 or y + iy + TILE > other.shape[0] or x + ix < 0 or x + ix + TILE > other.shape[1]:
-                continue
-            d = shift_of(spec(ref[y:y + TILE, x:x + TILE, 1]), spec(other[y + iy:y + iy + TILE, x + ix:x + ix + TILE, 1]))
-            res.append((y, x, iy + d[0], ix + d[1], d[2]))
+    g = whole(ref, other)
+    near, reach = (g, REACH) if g is not None else (0, WIDE)
+
+    def tile(at: tuple):
+        y, x = at
+        found = coarse(ref, other, y, x, near, reach)
+        if found is None:
+            return None
+        iy, ix = found
+        if y + iy < 0 or y + iy + TILE > other.shape[0] or x + ix < 0 or x + ix + TILE > other.shape[1]:
+            return None
+        d = shift_of(spec(ref[y:y + TILE, x:x + TILE, 1]), spec(other[y + iy:y + iy + TILE, x + ix:x + ix + TILE, 1]))
+        return y, x, iy + d[0], ix + d[1], d[2]
+
+    tiles = [(y, x) for y in range(SKIP[0], h - SKIP[1] - TILE + 1, STEP) for x in range(int(w * INSIDE[0]), int(w * INSIDE[1]) - TILE + 1, TILE)]
+    res = [found for found in in_order(tile, tiles) if found is not None]  # every tile stands on its own: on threads
     if not res:
         raise NotPlaced("no tile of the pass lies within reach")
     res = np.array(res)
     ok = res[:, 4] > COHERENT
-    for _ in range(2):  # a tile far from the others of its row found something else
-        for y in set(res[:, 0]):
-            row = res[:, 0] == y
-            if (ok & row).any():
-                ok &= ~row | ((np.abs(res[:, 2] - np.median(res[ok & row, 2])) < NEAR[0]) & (np.abs(res[:, 3] - np.median(res[ok & row, 3])) < NEAR[1]))
+    for y in set(res[:, 0]):  # a tile far from the others of its row found something else
+        row = np.flatnonzero(res[:, 0] == y)
+        ok[row] &= together(res[row], ok[row])
     return np.column_stack([res, ok])
+
+
+def together(row: np.ndarray, ok: np.ndarray) -> np.ndarray:
+    """Which tiles of a row lie on one line with most of the others, along and across: within NEAR of the line through
+    two of the matching tiles that the most tiles agree with. Not within NEAR of the row's median: where the holder
+    turns at the end of its way (a 135i, the last frame, a forward pass against a backward one: 9 lines per 1000 pixels)
+    the shift along differs by 30 lines from one edge of the row to the other."""
+    best, cand = np.zeros(len(row), bool), np.flatnonzero(ok)
+    for i, a in enumerate(cand):
+        for b in cand[i + 1:]:
+            t = (row[:, 1] - row[a, 1]) / (row[b, 1] - row[a, 1])
+            near = (np.abs(row[:, 2] - (row[a, 2] + t * (row[b, 2] - row[a, 2]))) < NEAR[0]) & (np.abs(row[:, 3] - (row[a, 3] + t * (row[b, 3] - row[a, 3]))) < NEAR[1])
+            if (near & ok).sum() > (best & ok).sum():
+                best = near
+    return best
 
 
 def model(res: np.ndarray, n: int, width: int) -> tuple:
@@ -135,7 +181,12 @@ def model(res: np.ndarray, n: int, width: int) -> tuple:
 
 
 def _lanczos(t: np.ndarray) -> np.ndarray:
-    return (np.sinc(t) * np.sinc(t / TAPS)).astype(np.float32)
+    return _KERNEL[np.clip((t + (TAPS + 1)) * _FINE + 0.5, 0, len(_KERNEL) - 1).astype(np.int32)]
+
+
+_FINE = 16384  # places of the kernel kept per line or pixel: its value is off by 0.00004 at the most
+_at = np.arange(-(TAPS + 1) * _FINE, (TAPS + 1) * _FINE + 1) / _FINE
+_KERNEL = np.where(np.abs(_at) < TAPS, np.sinc(_at) * np.sinc(_at / TAPS), 0).astype(np.float32)  # nothing beyond its taps
 
 
 def warp(other: np.ndarray, m: list, n: int, chunk: int = 256) -> tuple:
@@ -147,31 +198,39 @@ def warp(other: np.ndarray, m: list, n: int, chunk: int = 256) -> tuple:
     offs = np.arange(-TAPS + 1, TAPS + 1)
 
     def part(k0: int) -> None:
+        # Within a chunk of lines the pass lies off by much the same everywhere (a fraction of a line more or less), so
+        # every tap is a whole block of lines or pixels a fixed number further, weighted: no pixel is fetched by itself.
         k1 = min(n, k0 + chunk)
-        p = np.arange(k0, k1, dtype=np.float32)[:, None] + a[k0:k1, None].astype(np.float32) + b[k0:k1, None].astype(np.float32) * u[None, :]
-        i0 = np.floor(p).astype(np.int64)
-        r0, r1 = max(0, int(i0.min()) - TAPS), min(h, int(i0.max()) + TAPS + 2)
-        if r1 - r0 < 2 * TAPS + 2:
+        dy = a[k0:k1, None].astype(np.float32) + b[k0:k1, None].astype(np.float32) * u[None, :]  # lines along, per pixel
+        base = int(np.floor(dy.min()))
+        taps = range(base - TAPS + 1, int(np.floor(dy.max())) + TAPS + 1)
+        r0, r1 = k0 + taps[0], k1 + taps[-1]
+        if r0 >= h or r1 <= 0:
             return
-        src = other[r0:r1].astype(np.float32)
+        src = np.zeros((r1 - r0, w, 3), np.float32)
+        src[max(0, -r0):min(h, r1) - r0] = other[max(0, r0):min(h, r1)]
         tmp, wsum = np.zeros((k1 - k0, w, 3), np.float32), np.zeros((k1 - k0, w), np.float32)
-        along = (i0 - TAPS + 1 >= r0) & (i0 + TAPS < r1)
-        for o in offs:
-            wt = _lanczos(p - (i0 + o))
-            tmp += wt[:, :, None] * np.take_along_axis(src, np.clip(i0 + o - r0, 0, r1 - r0 - 1)[:, :, None], axis=0)
+        for o in taps:
+            wt = _lanczos(dy - o)
+            tmp += wt[:, :, None] * src[o - taps[0]:o - taps[0] + k1 - k0]
             wsum += wt
         tmp /= wsum[:, :, None]
-        q = np.arange(w, dtype=np.float32)[None, :] + c[k0:k1, None].astype(np.float32) + e[k0:k1, None].astype(np.float32) * u[None, :]
-        j0 = np.floor(q).astype(np.int64)
-        across = (j0 - TAPS + 1 >= 0) & (j0 + TAPS < w)
-        acc = np.zeros_like(tmp)
-        wsum = np.zeros_like(wsum)
-        for o in offs:
-            wt = _lanczos(q - (j0 + o))
-            acc += wt[:, :, None] * np.take_along_axis(tmp, np.clip(j0 + o, 0, w - 1)[:, :, None], axis=1)
+        i0 = np.arange(k0, k1)[:, None] + np.floor(dy).astype(np.int64)
+        along = (i0 - TAPS + 1 >= 0) & (i0 + TAPS < h)
+        dx = c[k0:k1, None].astype(np.float32) + e[k0:k1, None].astype(np.float32) * u[None, :]  # pixels across
+        taps = range(int(np.floor(dx.min())) - TAPS + 1, int(np.floor(dx.max())) + TAPS + 1)
+        wide = np.zeros((k1 - k0, w + len(taps) - 1, 3), np.float32)
+        lo = -taps[0]  # where pixel 0 lies in `wide`
+        d0, d1 = max(0, lo), min(wide.shape[1], lo + w)
+        wide[:, d0:d1] = tmp[:, d0 - lo:d1 - lo]
+        acc, wsum = np.zeros_like(tmp), np.zeros_like(wsum)
+        for o in taps:
+            wt = _lanczos(dx - o)
+            acc += wt[:, :, None] * wide[:, o + lo:o + lo + w]
             wsum += wt
+        j0 = np.arange(w)[None, :] + np.floor(dx).astype(np.int64)
         out[k0:k1] = acc / wsum[:, :, None]
-        valid[k0:k1] = along & across
+        valid[k0:k1] = along & (j0 - TAPS + 1 >= 0) & (j0 + TAPS < w)
 
     for _ in in_order(part, range(0, n, chunk)):  # every chunk of lines stands on its own: on threads
         pass
@@ -181,7 +240,7 @@ def warp(other: np.ndarray, m: list, n: int, chunk: int = 256) -> tuple:
 def fine(ref: np.ndarray, other: np.ndarray) -> tuple:
     """(`other` on `ref`'s place, valid, what was found: tiles matching, of how many, rows used, the range of the shift
     along and across). NotPlaced when too little of the two matches."""
-    if (ref.shape[0] - SKIP[0] - SKIP[1]) // TILE < MIN_ROWS:  # said before any tile is looked for: the plain way is the next thing tried
+    if (ref.shape[0] - SKIP[0] - SKIP[1] - TILE) // STEP + 1 < MIN_ROWS:  # said before any tile is looked for: the plain way is the next thing tried
         raise NotPlaced("the picture is too short for %d rows of tiles" % MIN_ROWS)
     res = field(ref, other)
     m, rows = model(res, ref.shape[0], ref.shape[1])
