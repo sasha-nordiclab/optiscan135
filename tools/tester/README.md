@@ -109,7 +109,9 @@ paper scanner; such a device is tested as unknown.
 
 `plan.py` models, programs and the texts of the steps; `run.py` the state of a test, the check of a recording, the archive;
 `infrared.py` whether a 135i's recording holds infrared; `drive.py` the trials of OptiScan's own driver on a 135i (`optiscan/plustek/model135i/of135i.py`, `optiscan/plustek/model135i/strip135i.py`), an 8200i and an 8300i (`optiscan/plustek/model8200i/driver8200i.py`);
-`mac.py` USB list, program copy and start; `windows.py` and `pcap.py` the same for Windows; `server.py` requests; `static/` the page; `entry.py` the window.
+`mac.py` USB list, program copy and start; `windows.py` and `pcap.py` the same for Windows; `server.py` requests; `static/` the page
+(`index.html`, `tester.js`, `tester.css`); `entry.py` the window; `build.sh` builds the Mac application and `build_windows.py` the
+Windows one.
 Tests: `tests/tooling/test_tester.py`.
 
 ## Not tried

@@ -50,3 +50,8 @@ All bulk OUT payloads are kept. Bulk IN payloads are kept until 64 MiB in total
 (enough for calibration reads), after that only their lengths are logged. Set
 `OPTISCAN_TRACE_KEEP_MB`, e.g. 2048, to keep a whole 3600 dpi pass of 1.1 GB.
 (The old names `OF135_TRACE` and `OF135_TRACE_KEEP_MB` are still read.)
+
+## Files
+
+`usbtrace.c` is the tracer library; `run-traced.sh` starts the re-signed copy of QuickScan Plus with it. The scanner tester
+(`tools/tester/`) builds and loads the same library.

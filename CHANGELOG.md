@@ -5,6 +5,10 @@ Settings › General › About and in `optiscan --version`.
 
 ## Not released yet
 
+- **For those who work from the sources: the code is in folders.** The driver, the editor, the page, the tools and the tests are sorted by
+  what they are for, each folder has a README that names every file in it, and docs/README.md says what to read for what. The program
+  and what is sent to a scanner are the same. Commands: `python -m optiscan` and `python app/server.py` as before; the tools have moved
+  (`tools/positive.py` is `tools/passes/positive.py`), joining the passes of a frame is `python -m optiscan.picture.merge`.
 - **Go on working while the scanner scans.** When a scan ends while you are in Cut, Edit, Dust or Export, you stay there, on your frame. The
   top bar says which frames are scanned; click it, or go to Scan, and they are added to the film with everything you changed meanwhile.
   Before, the page went over to the new scan by itself, and a correction made while it was being opened could stay behind in the old one. Raised by alfonscarpio.

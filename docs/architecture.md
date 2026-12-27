@@ -3,9 +3,26 @@
 A map for someone who opens the code for the first time: which parts there are, who talks to whom, what happens
 between a press of Preview and an exported file, and where each kind of change belongs. It stays at the level of
 files and classes; what a file does in detail is said at its top, and what the scanner does is in
-[protocol.md](protocol.md).
+[protocol.md](protocol.md). Every file has a line in the README of its folder; a word you do not know is in the
+[glossary](glossary.md). Names are the code's own.
 
-Written from a reading of the code on 2026-12-21, brought up to date on 2026-12-22. Names are the code's own.
+## The folders
+
+| Folder | What is in it | Its files |
+|---|---|---|
+| `optiscan/` | the driver, the `optiscan` command and the picture maths; it does not know the editor | [optiscan/README.md](../optiscan/README.md) |
+| `optiscan/plustek/` | the part of it that talks to Plustek's scanners, by chip, sequence and model | [optiscan/plustek/README.md](../optiscan/plustek/README.md) |
+| `app/` | the editor: its server and its page (`app/static/`) | [app/README.md](../app/README.md) |
+| `tests/` | the tests and what they share | [tests/README.md](../tests/README.md) |
+| `tools/` | programs run by hand: reading passes, trials and the vendor's program, the tester for owners | [tools/README.md](../tools/README.md) |
+| `packaging/` | the application's window and the builds for macOS, Linux and Windows | [packaging/README.md](../packaging/README.md) |
+| `captures/`, `recordings/` | recorded USB traffic: Plustek's program on the author's 135, and what owners of a 135i and an 8200i recorded of the programs they use and of this driver | [captures/README.md](../captures/README.md), [recordings/README.md](../recordings/README.md) |
+| `docs/` | this page and the others | [docs/README.md](README.md) |
+
+Who may use whom goes one way: `packaging/optiscan_app.py` → `app/server.py` → `app/scans/` → `app/scanning/` →
+`app/system/` → `optiscan/`; nothing in `optiscan/` imports the editor. Inside `optiscan/`, `core/` sends nothing and knows no
+scanner's sequences. `film/` and `picture/` send nothing to one, but take the width of a line, the resolutions and the model of a scan from
+`plustek/`: they were written for Plustek's scanners, and a scanner of another maker will meet these places first.
 
 ## The parts
 
@@ -17,9 +34,9 @@ flowchart LR
     person(["The person"])
     other(["Another program<br/>(NegPy)"])
     page["The application's window<br/>packaging/optiscan_app.py<br/>showing the page: app/static"]
-    server["The server<br/>app/server.py, openscan.py<br/>Handler, Scan"]
-    station["The scanner side<br/>app/scanning/scanner.py<br/>Station, one worker thread"]
-    driver["The driver<br/>optiscan/<br/>driver.py (Driver135i, Driver8200i),<br/>sequences, usbio.py"]
+    server["The server<br/>app/server.py, app/scans/<br/>Handler, Scan"]
+    station["The scanner side<br/>app/scanning/<br/>Station, one worker thread"]
+    driver["The driver<br/>optiscan/plustek/<br/>Driver, Driver135i, Driver8200i,<br/>sequences/, chip/usbio.py"]
     scanner(["The scanner<br/>(Plustek OpticFilm 135,<br/>135i, 8200i or 8300i)"])
     disk[("The scans folder")]
 
@@ -47,8 +64,8 @@ flowchart LR
   is read (`app/scanning/ahead.py`). With `--simulate` the station is given a `SimulatedDriver` (`app/scanning/simulated.py`), which
   replays a stored pass, in place of the driver: no USB at all. `--simulate-model` 135i, 8200i or 8300i takes the one of
   that model.
-- **The driver** (`optiscan/`) is what talks to the scanner. `Driver` is how a program calls it; the sequences are
-  the steps themselves; `usbio.py` is the only place that touches USB. On connect the same `Driver` becomes a
+- **The driver** (`optiscan/plustek/`) is what talks to the scanner. `Driver` (`driver.py`) is how a program calls it; the
+  sequences (`sequences/`) are the steps themselves; `chip/usbio.py` is the only place that touches USB. On connect the same `Driver` becomes a
   `Driver135i` (`optiscan/plustek/model135i/driver135i.py`) or a `Driver8200i` (`optiscan/plustek/model8200i/editor8200i.py`, for the 8300i too) when the
   scanner is one of those, and keeps the editor's calls; `close` makes it a plain `Driver` again. The command line (`optiscan/__main__.py`)
   calls the same sequences ([driver.md](driver.md)).
@@ -65,7 +82,7 @@ These are what the code says of itself; a change should leave them true.
 - Nothing opens USB until Connect is pressed. A job of the `Station` runs exactly the one driver method its button
   names; nothing is chained. Connect is the one exception: `Station.prepare` runs connect, start and load in a row,
   each the driver's own call with its own check.
-- All USB access happens on the `Station`'s worker thread, one job at a time. `snapshot()` and `strip_rows()`, which
+- All USB access happens on the `Station`'s worker thread, one job at a time. `snapshot()`, `strip_view()` and `strip_changes()`, which
   the page asks for all the time, only return what is stored.
 - Every `Driver` method first reads the scanner's state and sends nothing (`Refused`) when it is not the state the
   sequence was tried from. One call at a time (`Busy`).
@@ -186,7 +203,8 @@ Every step to these models goes through `models.step_allowed`: `models.PROVEN` o
 
 ## What lies in the scans folder
 
-The scans folder is `~/OptiScan` (up to 0.2.1 `~/Documents/OptiScan`; `leave_documents` of `packaging/optiscan_app.py`), or the one chosen in the settings, or `OPTISCAN_SCANS`, or `--scans`.
+The application keeps the scans in `~/OptiScan` (up to 0.2.1 `~/Documents/OptiScan`; `leave_documents` of `packaging/optiscan_app.py`), or in the
+folder chosen in the settings, or in `OPTISCAN_SCANS`. From a checkout `app/server.py` keeps them in `local/scans`, or in the folder of `--scans`.
 
 | File | Written by | What it is |
 |---|---|---|
@@ -242,7 +260,7 @@ places `app/system/desktop.py` names for each system.
 
 | To change | Look at |
 |---|---|
-| what is sent to the scanner | the sequence in `optiscan/` (`start.py`, `load.py`, `calibrate.py`, `scan.py`, `framescan.py`, `quit.py`), after [protocol.md](protocol.md); a test against a recording |
+| what is sent to the scanner | the sequence in `optiscan/plustek/sequences/` (`start.py`, `load.py`, `calibrate.py`, `scan.py`, `framescan.py`, `quit.py`), after [protocol.md](protocol.md); a test against a recording |
 | a button of the Scan panel | `app/static/scan/scanner.js` → `Handler.scanner_route` → `Station` |
 | how the frames are found | `optiscan/film/framefind.py`, `optiscan/film/frames.py` |
 | the colour of a negative | `optiscan/picture/develop.py`, `negative.py`, `chain.py`; the shader `app/static/edit/gl.js` must give the same |
@@ -256,8 +274,9 @@ places `app/system/desktop.py` names for each system.
 | the log, the problem report, the look for updates | `app/system/support.py` |
 | the window and the menus | `packaging/optiscan_app.py` |
 | frames for another program | `app/scans/handover.py` |
-| the 135i | `optiscan/plustek/models.py`, `of135i.py`, `driver135i.py`, `toggle.py` |
-| the 8200i and the 8300i (a frame at a time, the holder pushed by hand) | `optiscan/plustek/model8200i/of8200i.py` (a profile for each), `driver8200i.py`, `editor8200i.py`; `Station.frame` in `app/scanning/scanner.py`; [protocol.md](protocol.md), "The OpticFilm 8200i Ai", "The OpticFilm 8300i" |
+| the 135i | `optiscan/plustek/models.py`; `of135i.py`, `driver135i.py`, `toggle.py` in `optiscan/plustek/model135i/` |
+| the 8200i and the 8300i (a frame at a time, the holder pushed by hand) | `of8200i.py` (a profile for each), `driver8200i.py`, `editor8200i.py` in `optiscan/plustek/model8200i/`; `Station.frame` in `app/scanning/scanner.py`; [their notes](protocol/opticfilm-8200i.md) |
 | which steps a build may send to a model | `optiscan/plustek/models.py` (`STEPS`, `PROVEN`, `step_allowed`) |
 | what an owner of another model tries | `tools/tester/plan.py`, `drive.py` |
+| a scanner of another maker | a folder of its own beside `optiscan/plustek/`; what is known of the way: [how-to.md](how-to.md) |
 | working without a scanner | `SimulatedDriver` and one for each other model in `app/scanning/simulated.py`; `app/server.py --simulate <pass.raw>`, with `--simulate-model 135i`, `8200i` or `8300i` |

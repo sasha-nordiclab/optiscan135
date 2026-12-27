@@ -19,6 +19,8 @@ runs those steps one at a time and packs what it saw.
 
 ## Changing the code
 
+[docs/README.md](docs/README.md) says what to read for what; [docs/how-to.md](docs/how-to.md) has the common changes step by step.
+
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -e ".[editor,picture]"
 .venv/bin/python tests/run.py                         # every test, in several processes: about three minutes; no scanner needed
@@ -31,6 +33,9 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[editor,picture]"
   run on a real scanner.
 - Anything that moves the motor or writes registers is first read in Plustek's own driver, not carried over from
   drivers of related chips. `docs/protocol.md` is the place to read before changing a sequence.
+- A new file gets a line at its top on what it is for, and a line in the README of its folder. A file goes where its
+  neighbours do the same kind of thing; imports name the folder (`from optiscan.film import frames`), those of the same
+  folder start with a dot inside `optiscan/`.
 - A class with tests is not inherited by another file: its tests would run twice. What several files need goes into a
   class without tests (`Frames` in `tests/editor/test_scanner.py`).
 - `tests/page/test_page.py` describes the layout of the editor's page; a change of the page changes its tests.

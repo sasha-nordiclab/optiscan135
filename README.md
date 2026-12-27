@@ -183,18 +183,22 @@ Telling other people with this scanner about it helps as much.
 
 ## For developers
 
-- [docs/keypad.md](docs/keypad.md): the keys of the editor, and working it from a pad of keys and knobs
-- [docs/driver.md](docs/driver.md): the `optiscan` command (`status`, `start`, `load`, `scan`, …), a
-  session from a checkout, and what is in which file.
-- [docs/protocol.md](docs/protocol.md): what is known about the scanner's protocol, with the source of
-  every fact: Plustek's driver read in Ghidra, recordings of its USB traffic, and trials on the
-  scanner.
-- [docs/editor.md](docs/editor.md): what the parts of the editor do.
-- [docs/architecture.md](docs/architecture.md): how the parts fit together, the route from Preview to
-  an exported file, and where a change belongs.
-- [docs/plan.md](docs/plan.md): what comes next.
-- [CONTRIBUTING.md](CONTRIBUTING.md): running the tests and the editor without a scanner, and the
-  rules for anything that moves the motor.
+**[docs/README.md](docs/README.md) says what to read for what.** The code is in folders, each with a README that names every
+file in it:
+
+| Folder | What is in it |
+|---|---|
+| [optiscan/](optiscan/README.md) | the driver, the `optiscan` command, the picture maths |
+| [optiscan/plustek/](optiscan/plustek/README.md) | what talks to Plustek's scanners: the chip, the sequences, the models |
+| [app/](app/README.md) | the editor: a local server and the page it shows |
+| [tests/](tests/README.md) | the tests; no scanner is needed |
+| [tools/](tools/README.md) | programs run by hand: reading passes, trials, the vendor's program, the tester for owners |
+| [packaging/](packaging/README.md) | the application's window and its builds |
+| [captures/](captures/README.md), [recordings/](recordings/README.md) | recorded USB traffic the driver is checked against |
+
+The three pages to begin with: [how the parts fit together](docs/architecture.md), [recipes](docs/how-to.md) and
+[what the words mean](docs/glossary.md). How the scanner works, with the source of every fact, is in the
+[protocol notes](docs/protocol.md); the rules for anything that moves the motor are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```bash
 git clone https://github.com/sasha-nordiclab/optiscan135 && cd optiscan135

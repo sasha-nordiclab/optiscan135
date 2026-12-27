@@ -1,6 +1,6 @@
 # The driver and its command line
 
-This is the reference for the `optiscan` command and the driver's files, for people working from a checkout.
+This is the reference for the `optiscan` command, for people working from a checkout.
 
 ## What it does
 
@@ -214,61 +214,8 @@ has the calls of a 135. What differs is asked, not assumed:
   exposure and the seconds at each, what is on no recording), `frame(dpi, exposure, infrared=, live=, say=)`, `way_out` (what
   the person does about a carriage left away), and its own `buttons`.
 
-## Contents
+## Which file does what
 
-- `optiscan/plustek/chip/usbio.py`: USB transport and the motion guard
-- `optiscan/plustek/chip/init.py`, `optiscan/plustek/chip/tables.py`: start-up sequence and register tables
-- `optiscan/plustek/chip/sequence.py`: what the sequences share: replies checked against the
-  recordings, motor start with limits, motor stop
-- `optiscan/plustek/sequences/start.py`, `optiscan/plustek/chip/motor_tables.py`: the vendor's cold start with its
-  start-up move
-- `optiscan/plustek/sequences/load.py`: the vendor's holder load
-- `optiscan/plustek/chip/afe.py`: gain and offset codes of the analog front end from measured
-  levels
-- `optiscan/plustek/chip/shading.py`: shading tables from the dark and white lines
-- `optiscan/plustek/chip/session.py`: every transfer of a vendor scan session after the holder
-  load, checked against two traces
-- `optiscan/plustek/sequences/calibrate.py`, `optiscan/plustek/sequences/scan.py`: that session as sequences that read the
-  scanner's answers: calibration, shading, pass, return of the holder
-- `optiscan/plustek/sequences/quit.py`: what the vendor does on quit after a scan (one holder move,
-  standby)
-- `optiscan/film/meter.py`: the frames of a prescan measured, and the exposure the
-  film can take
-- `optiscan/film/preview.py`: a small positive picture of a prescan
-- `optiscan/plustek/sequences/framescan.py`: a scan frame by frame, each frame with its own
-  exposure
-- `optiscan/film/frames.py`, `optiscan/core/tiff.py`: the windows of the holder cut out of a
-  pass and written as 16-bit TIFF
-- `optiscan/core/dng.py`: a frame as a DNG, the scanner's samples with the editor's settings inside
-- `optiscan/picture/infrared.py`, `tools/passes/irdust.py`: a mask of dust from an infrared pass (for the 135i, the 8200i and the
-  8300i)
-- `optiscan/__main__.py`: the commands
-- `optiscan/plustek/driver.py`: the 135's sequences with their state checks, for programs
-- `optiscan/plustek/models.py`: the models by USB id, what is known of each, and which steps a build may send to it
-- `optiscan/plustek/model135i/of135i.py`, `optiscan/plustek/model135i/driver135i.py`: the 135i's commands, and the driver the editor calls for it;
-  `optiscan/plustek/model135i/toggle.py` its scan with infrared lines, `optiscan/plustek/model135i/strip135i.py` the passes over a strip for the scanner tester
-- `optiscan/plustek/model8200i/of8200i.py`, `optiscan/plustek/model8200i/driver8200i.py`, `optiscan/plustek/model8200i/editor8200i.py`: a scan of the 8200i and 8300i as lists, the driver
-  that sends them, and the calls of the editor
-- `optiscan/core/runlog.py`: the log of a step
-- `optiscan/core/behind.py`: the thread that writes the lines of a pass while the next are read
-- `tests/`: every sequence compared with the vendor traces (`trace_io.py` plays a
-  recording back in place of the scanner); guard tests
-- `tools/vendor/vendor_config.py`: decodes the vendor's per-model config file
-- `tools/vendor/regdump.py`: compares register dumps written by the vendor driver
-- `tools/usbtrace/`: records the USB traffic of Plustek's own application on macOS
-- `tools/ghidra/DecompileByName.java`: Ghidra script that writes chosen functions
-  of the vendor driver out as C (run with `analyzeHeadless`)
-- `tools/vendor/tracelog.py`: prints such a recording as scanner operations
-- `tools/vendor/scandata.py`: turns the image data of a recording into a picture
-  (needs numpy and Pillow)
-- `tools/passes/positive.py`: turns the stored pass of a colour negative into
-  positive pictures: orange mask out, colours balanced, brightness set, 16-bit
-  sRGB TIFF and a small preview (needs numpy and Pillow)
-- `captures/`: register dumps and USB traces of the vendor application (start with
-  and without a holder, two scans, a restart after the holder was pulled out)
-- `recordings/`: logs from owners of a 135i and an 8200i, published with their agreement, no pictures
-- `docs/protocol.md`: what is known about the protocol, with the source of each fact
-- `docs/editor.md`: what the parts of the editor do that the page does not say (the live strip, frames put
-  upright, export with OptiSave and DNG)
-- `docs/plan.md`: what comes next: trials on the scanner, the edits, dust removal, getting ready for publication
-
+Every file of the driver with a line on what it is for: [optiscan/README.md](../optiscan/README.md) and
+[optiscan/plustek/README.md](../optiscan/plustek/README.md). The tools for stored passes, trials and recordings:
+[tools/README.md](../tools/README.md).
