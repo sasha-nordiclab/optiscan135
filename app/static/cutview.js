@@ -250,6 +250,13 @@ function later(ms = 0, anew = false) {
 }
 
 for (const b of document.querySelectorAll("#cut-zoom button")) b.onclick = () => zoomTo(+b.dataset.v || b.dataset.v);
+window.addEventListener("optiscan:view", (e) => {  // the keys of the picture (keys.js), which work in every window
+  if (!shown() || !frame) return;
+  const go = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[e.detail], r = view.getBoundingClientRect(), z = scale();
+  if (go) { cx += (go[0] * r.width * 0.2) / (full[0] * z); cy += (go[1] * r.height * 0.2) / (full[1] * z); place(); sharpen(); }
+  else if (e.detail === "whole" || e.detail === "full") zoomTo(e.detail === "full" ? 1 : "whole");
+  else zoomBy(e.detail === "in" ? 1.25 : 0.8);
+});
 // the small window: click or drag sets the place
 function navTo(e) {
   const r = nav.getBoundingClientRect();

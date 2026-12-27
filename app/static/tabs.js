@@ -9,8 +9,8 @@ const tabs = $("tabs"), app = $("app"), dust = $("dust-tab"), strip = $("strip-i
 const KEPT = "optiscan-tab";
 let now = "scan";
 
-// The picture of the pass: large and raw in Scan, large and positive on the cut table, the small strip in Edit.
-const PICTURE = { scan: "/api/strip.jpg?size=table&look=raw", cut: "/api/strip.jpg?size=table", edit: "/api/strip.jpg" };
+// The picture of the pass: large and raw in Scan, large and positive on the cut table. The other windows show none: it stays as it was.
+const PICTURE = { scan: "/api/strip.jpg?size=table&look=raw", cut: "/api/strip.jpg?size=table" };
 function stripPicture() {
   const src = strip.getAttribute("src") || "";
   if (!src.startsWith("/api/strip.jpg") || !PICTURE[now]) return;

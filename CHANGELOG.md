@@ -11,6 +11,16 @@ Settings › General › About and in `optiscan --version`.
 - **Room on the disk.** Scan › Scans says how much is free, and the top bar when less than 10 GB is left. Every scan of frames is a
   folder with the whole strip in it; Earlier copies… lists the folders that a newer scan of the same film holds whole and removes those you
   tick, after comparing every line. Nothing is removed by itself.
+- **The frames stand upright in the column of Scan.** The strip beside the large picture shows each frame the way up it has in Edit. The large
+  picture stays the film as it was read.
+- **Edit without the strip on the left.** It showed the same frames as the row along the bottom; the picture has its room now.
+- **The whole program from the keyboard, or from a pad of keys and knobs.** Keys for the windows, Connect, Preview, Scan, Stop, Eject, the
+  exposure and OptiScan of a frame, moving and enlarging the picture, brightness, contrast, saturation and the colours. All of them are in
+  Settings › Keys, sorted by what they are for, and can be changed. Which open pads fit and a layout to begin with: docs/keypad.md.
+- **A journal of your actions for a report.** Off until you switch it on in Settings › General. The program then writes down which
+  controls you press, what you choose, the keys and the time, in a file on your computer: it shows where the program is in your way.
+  What you type, the names of scans and folders and pictures are never in it. Nothing is sent: Report a problem… offers to put the
+  journal into the zip, and Delete in the settings removes it.
 - **A scanned frame stays as it is when the one beside it is added** (135 and 135i). The pass of the new frame went over the last lines of its neighbour.
 - **Learn from my exports, being tried.** Off until you switch it on in Settings › General. The program then notes with what corrections
   you export each frame and offers them for other frames: Edit has a button Learned under the number of the frame, which applies

@@ -283,15 +283,15 @@ function count() {
 }
 $("ex-all").onclick = () => { for (const f of scan?.frames || []) tick(f.number, true); };
 $("ex-none").onclick = () => { for (const f of scan?.frames || []) tick(f.number, false); };
-// The arrow keys go through the frames, Space ticks the one shown.
+// The arrow keys go through the frames (left and right by the page's own keys of the frame, keys.js), Space ticks the one shown.
+window.optiscanExportStep = (by) => { const i = (scan?.frames.findIndex((f) => f.number === shownFrame()) ?? -1) + by; if (scan?.frames[i]) show(scan.frames[i].number); };
+window.optiscanExportTick = () => { const n = shownFrame(); if (n) tick(n, !ticked.has(n)); };
 window.addEventListener("keydown", (e) => {
   if (!scan || !$("app").classList.contains("tab-export") || document.querySelector("dialog[open]") || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.target.closest?.("select, textarea, input:not([type=checkbox])")) return;
-  const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key], n = shownFrame();
-  if (step) {
-    const i = scan.frames.findIndex((f) => f.number === n) + step;
-    if (scan.frames[i]) show(scan.frames[i].number);
-  } else if (e.key === " " && !e.target.closest?.("button, input")) tick(n, !ticked.has(n));
+  const step = { ArrowUp: -1, ArrowDown: 1 }[e.key], n = shownFrame();
+  if (step) window.optiscanExportStep(step);
+  else if (e.key === " " && !e.target.closest?.("button, input")) tick(n, !ticked.has(n));
   else return;
   e.preventDefault();
 });

@@ -334,7 +334,6 @@ async function show(n) {
   state.frame = n;
   undo = null;
   updateUi();
-  if ($("app").classList.contains("tab-edit")) document.querySelector("#strip-box .win.on")?.scrollIntoView({ block: "nearest" });  // a strip longer than the window
   window.dispatchEvent(new CustomEvent("optiscan:frame", { detail: { frame: n } }));
   askLearned();
   await bring(n);
@@ -643,8 +642,7 @@ function buildKeys() {
   const click = (selector) => () => document.querySelector(selector)?.click();
   const here = (f) => () => { if (!hidden()) f(); };  // what is seen in Edit only: pressed in another window it would change this one unseen
   const other = (id, now) => () => [...document.querySelectorAll(`#${id} button`)].find((b) => b.dataset.v !== String(now()))?.click();
-  action("frame-next", "Next frame", "ArrowRight", () => show(state.frame + 1), { repeat: true });
-  action("frame-prev", "Previous frame", "ArrowLeft", () => show(state.frame - 1), { repeat: true });
+  window.optiscanStep = (by) => { if (state.scan) show(state.frame + by); };  // the keys of the frame are in keys.js
   STEPS.forEach((v, i) => action(`step-${v}`, `Step ${v} (held: only while held)`, `Digit${i + 1}`, here(() => stepKey(v, true)), { up: () => stepKey(v, false) }));
   action("plain", "Plain look, no cells", "Space", here(() => setPlain(!state.plain)));
   action("before", "Without corrections (while held)", "Backslash", here(() => setBefore(true)), { up: () => setBefore(false) });
@@ -658,6 +656,17 @@ function buildKeys() {
   action("range-all", "Range: all", "", here(click('#range button[data-v="all"]')));
   action("rotate-left", "Rotate left", "BracketLeft", click("#rot-left"));
   action("rotate-right", "Rotate right", "BracketRight", click("#rot-right"));
+  // a pair of keys for each correction, or a knob of a pad: up and down (docs/keypad.md)
+  const nudge = (k, d) => here(() => { if (!state.scan) return; const el = $(k); cur()[k] = Math.min(+el.max, Math.max(+el.min, Math.round((cur()[k] + d) * 100) / 100)); changed(); });
+  for (const [k, name, d, more, less] of [["brightness", "Brightness", 2, "ArrowUp", "ArrowDown"], ["contrast", "Contrast", 0.05, "KeyR", "KeyF"], ["saturation", "Saturation", 0.05, "KeyY", "KeyH"]]) {
+    action(`${k}-more`, `${name}: more`, more, nudge(k, d), { repeat: true });
+    action(`${k}-less`, `${name}: less`, less, nudge(k, -d), { repeat: true });
+  }
+  [["cyan", "KeyQ", "KeyA"], ["magenta", "KeyW", "KeyS"], ["yellow", "KeyE", "KeyD"]].forEach(([name, more, less], i) => {
+    const bump = (button) => here(() => { if (state.scan) $("pack").children[i].children[button].click(); });
+    action(`${name}-more`, `More ${name}, by the step`, more, bump(2), { repeat: true });
+    action(`${name}-less`, `Less ${name}, by the step`, less, bump(0), { repeat: true });
+  });
   action("reset", "Reset frame", "", click("#reset"));
   action("export", "Export this frame", "", () => window.optiscanExport?.([state.frame]));
   window.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.plain && !document.querySelector("dialog[open]")) setPlain(false); });
@@ -800,6 +809,18 @@ function ensureZoom() {
   geom = layout();
 }
 
+// The keys of the picture (keys.js) while this window is shown.
+window.addEventListener("optiscan:view", (e) => {
+  if (hidden() || !state.scan || !geom) return;
+  if (e.detail === "whole") return setView("whole");
+  if (e.detail === "full") return setScale(1);
+  ensureZoom();
+  geom = layout();
+  const [dx, dy] = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[e.detail] || [0, 0], [x, y, size] = cur().patch, k = { in: 0.8, out: 1.25 }[e.detail] || 1;
+  cur().patch = clampPatch(geom, [x + dx * size * 0.2, y + dy * size * 0.2, Math.min(PATCH_SIZE[1], Math.max(PATCH_SIZE[0], size * k))]);
+  moved();
+});
+
 // ---------- the canvas: hover, click on a cell, drag to pan, wheel and pinch to zoom ----------
 function buildCanvasInput() {
   let down = null;  // {id, x, y, lx, ly, moved}
@@ -863,6 +884,7 @@ function buildCanvasInput() {
 // The number on the film of frame n of the scan (its window): a scan of frames 2, 3 and 5 shows 2, 3, 5, not 1, 2, 3.
 const label = (n) => state.scan?.frames?.find((f) => f.number === +n)?.label ?? n;
 window.optiscanLabel = label;
+window.optiscanTurn = (n) => state.settings[n]?.rotation;  // scanview.js draws the frames of its column upright by it
 // `from`: the frames before this one have their cards (a scan still being opened gives its frames one after another).
 // The picture of the strip and the boxes on it come when the scan is whole: the strip is made of all its frames.
 function buildStrips(from = 0) {
