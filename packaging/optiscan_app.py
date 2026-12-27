@@ -39,7 +39,7 @@ from app.system import desktop  # noqa: E402
 from app.system import jsonfile  # noqa: E402
 from app import server  # noqa: E402
 from app.system import support  # noqa: E402
-from optiscan.plustek.chip import usbio  # noqa: E402
+from optiscan.core import libusb  # noqa: E402
 
 NAME = "OptiScan 135"
 
@@ -105,7 +105,7 @@ def serve() -> tuple[ThreadingHTTPServer, str]:
         for name in ("libusb-1.0.dylib", "libusb-1.0.so", "libusb-1.0.so.0", "libusb-1.0.dll"):
             bundled = BUNDLE / name
             if bundled.is_file():  # the copy inside the application first
-                usbio._LIBUSB_CANDIDATES = (str(bundled), *usbio._LIBUSB_CANDIDATES)
+                libusb._LIBUSB_CANDIDATES = (str(bundled), *libusb._LIBUSB_CANDIDATES)
     scans = scans_folder()
     scanner.SCANS = scans
     server.SETTINGS_FILE, server.DEFAULT_SCANS = SETTINGS, DEFAULT_SCANS

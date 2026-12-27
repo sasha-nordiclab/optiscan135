@@ -69,8 +69,8 @@ def main() -> int:
     if frozen and sys.platform == "win32":
         unblock(BUNDLE)
     if frozen and (BUNDLE / "libusb-1.0.dylib").is_file():   # for the trials of OptiScan's own driver: the copy inside the application
-        from optiscan.plustek.chip import usbio
-        usbio._LIBUSB_CANDIDATES = (str(BUNDLE / "libusb-1.0.dylib"), *usbio._LIBUSB_CANDIDATES)
+        from optiscan.core import libusb
+        libusb._LIBUSB_CANDIDATES = (str(BUNDLE / "libusb-1.0.dylib"), *libusb._LIBUSB_CANDIDATES)
     run = server.here(BUNDLE / "libusbtrace-universal.dylib" if frozen else server.RECORDER)
     httpd = server.make(run, static=BUNDLE / "static" if frozen else server.STATIC)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
