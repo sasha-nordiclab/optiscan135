@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from . import message as m
 from .message import Message
+from .requests import is_trial
 
 ALWAYS = "read"
 STEPS = {
@@ -21,6 +22,7 @@ STEPS = {
     "calibrate": "the calibration without film, 45 s",
     "film": "take a strip in, find its frames, preview them",
     "frames": "focus and scan the frames",
+    "trial": "a fine scan with fields set as nobody was seen to set them",
     "eject": "give the strip back",
     "off": "switch off",
 }
@@ -78,5 +80,11 @@ def check(message: Message, steps: frozenset[str] | set[str]) -> None:
         raise Refused(f"not sent, it belongs to the step \"{step}\" ({STEPS[step]}), which was not asked for: {message}")
     if code == m.CARRIER_ON and any(message.body[4:]):
         raise Refused("not sent: a table of versions that is not empty makes the carrier ask for a new program")
+    if code == m.FINE and len(message.body) != 0x64:
+        raise Refused(f"not sent: a fine scan of {len(message.body)} bytes")
+    if code == m.FINE and is_trial(message.body) and "trial" not in steps:
+        raise Refused(f"not sent, it belongs to the step \"trial\" ({STEPS['trial']}), which was not asked for: {message}")
     if code == m.INITIALISE and not any(message.body[4:]):
         raise Refused("not sent: this request hands the unit its own counters and date back (requests.UnitRecord), and these are zeros")
+    if code == m.INITIALISE and message.body[12:28] == b"\xff" * 16:
+        raise Refused("not sent: counters of all ones are Fujifilm's for a unit without a record, and what the scanner keeps of them is not known")

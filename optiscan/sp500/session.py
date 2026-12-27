@@ -1,0 +1,573 @@
+"""One session with an SP-500, from the switch to the switch: a program that stays alive, answers the scanner all the time, and
+takes the steps one at a time as they are typed.
+
+A step is refused, with nothing sent, when it is not its turn (`NotNow`). Whatever goes otherwise than on the recorded scanner
+halts the session: nothing more is sent but what gives the film back and switches off. The scanner is not asked twice for
+anything. Everything is kept in the session's own folder: every byte (transcript.py), what was said here, the scanner's files,
+every picture as it came. The files hold the unit's number and calibration, so the folder belongs in `local/`.
+
+What the scanner does in each step, and where that is known from: docs/sp500.md, "From the switch to a warm light", "A strip"."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shlex
+import struct
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import asdict
+from datetime import datetime
+from pathlib import Path
+
+from . import message as m
+from . import requests as r
+from .blocks import BlockError
+from .client import Client, Undelivered
+from .guard import Refused
+from .link import Disconnected, Link, LinkError, Timeout
+from .transcript import Transcript
+
+BACK = 20.0         # seconds the application may take to start and come back to USB; 6 were seen
+WARM = 300.0        # the light; 130 were seen
+FILM_TIME = 120.0   # for somebody to put the strip in
+PLACED = 30.0
+OUT = 30.0
+LIVE_EVERY = 0.06
+IN_PASSING = {0x15ED, 0x15EE, 0x3202, 0x3203, 0x3204}  # messages that tell of work going on, not of a fault
+
+HELP = """\
+start               start the scanner's application (it goes from USB and comes back)
+power               power and carrier; no film may be inside
+init                hand the unit its own record back, take its files, warm the light up (some 3 minutes)
+calibrate           45 s, no film inside
+film                wait for a strip, then take it in up to the first frame
+preview             preview every frame of the strip
+focus               on the last frame
+fine FRAME ...      scan one frame, from the last to the first; `fine -h` has the settings
+eject               give the strip back
+off                 light off, scanner off
+state               what the scanner said last; sends nothing
+quit                end this program"""
+
+
+class NotNow(Exception):
+    """It is not the turn of this step. Nothing was sent."""
+
+
+class Trouble(Exception):
+    """The scanner did something else than expected."""
+
+
+class Stopped(Exception):
+    """Somebody asked for it."""
+
+
+def find_record(path: Path) -> r.UnitRecord:
+    return r.UnitRecord.from_file(Path(path).read_bytes())
+
+
+def write_picture(path: Path, scan: r.Fine, shots: list[bytes]) -> str:
+    """A frame as a TIFF of the scanner's own 10 bits, larger where the film is denser: its name, or why there is none. The shots
+    are kept whatever becomes of it."""
+    try:
+        from ..picture import honeycomb
+    except ImportError:
+        return "the shots are kept; numpy is needed to put them together"
+    if len(shots) == 8:
+        return "the shots are kept; eight are not put together here"
+    from ..tiff import write
+    try:
+        picture = honeycomb.picture(shots, *scan.window[2:])[:3].transpose(1, 2, 0) << 6
+        write(path, *scan.size, (row.astype("<u2").tobytes() for row in picture), 3900 if len(shots) == 4 else 1950)
+    except (OSError, ValueError) as e:
+        return f"the shots are kept, the picture could not be written: {e}"
+    return path.name
+
+
+class Session:
+    """`open_pipes` gives the pipes for link.Link and their clock, and is called again when the scanner comes back to USB. `record`
+    is the unit's own (requests.UnitRecord); without it the session goes no further than the carrier."""
+
+    ALWAYS = ("eject", "off")       # what is left when the session has halted
+
+    def __init__(self, open_pipes: Callable[[], tuple], folder: Path, say: Callable[[str], None] = print,
+                 record: r.UnitRecord | None = None, sleep: Callable[[float], None] = time.sleep, now: Callable[[], datetime] = datetime.now):
+        self.folder, self.record = Path(folder), record
+        self.halted: str | None = None
+        self.gone = False
+        self.state: r.State | None = None
+        self.shown: dict[int, str] = {}                 # messages of the scanner that it has not cleared
+        self.previews: dict[int, list[bytes]] = {}
+        self.done: set[str] = set()
+        self.stopping = self.busy = False
+        self.client: Client | None = None
+        self._open_pipes, self._say, self._sleep, self._now = open_pipes, say, sleep, now
+        self._last: dict[int, m.Message] = {}           # by code, what came last
+        self._leaving = False                           # in eject and off
+        self._ignored: set[int] = set()                 # what the scanner complained of before them
+        self._next_frame = 0                            # the highest that may be scanned: the strip runs back
+        self._fines = 0
+        self._writing = threading.Lock()
+        self._attended = self._transcript = self._pipes = None
+        self.folder.mkdir(parents=True, exist_ok=False)
+        self._lines = (self.folder / "session.txt").open("x", encoding="utf-8", buffering=1)
+
+    # ---- the connection
+
+    def connect(self) -> r.Versions:
+        """Find the scanner and ask what it is doing; nothing in it moves or starts."""
+        self._pipes, clock = self._open_pipes()
+        self._transcript = Transcript(self._pipes, self._free("bytes.txt"), clock)
+        self.client = Client(Link(self._transcript, clock), now=self._now, log=self._write, keep=self._keep, heard=self._heard)
+        self.client.greet()
+        versions = self.client.versions()
+        self.say(f"Programs in the scanner: {versions.main} | {versions.signal} | {versions.mechanics}")
+        self._attended = self.client.attended()
+        self._attended.__enter__()
+        return versions
+
+    def begin(self) -> None:
+        if self.connect().application:
+            self.halted = ("the scanner's application was running before this session, and what it is doing cannot be told. "
+                           "Take any film out (`eject`), `off`, switch it off, wait 30 s, switch it on, and begin again")
+            self.say(f"Halted: {self.halted}.")
+        else:
+            self.say("The scanner waits to be started. Next: start")
+
+    def _disconnect(self) -> None:
+        attended, self._attended = self._attended, None
+        if attended is not None:
+            attended.__exit__(None, None, None)
+        for thing in (self._transcript, self._pipes):
+            if hasattr(thing, "close"):
+                thing.close()
+        self._transcript = self._pipes = None
+
+    def close(self) -> None:
+        self._disconnect()
+        with self._writing:
+            self._lines.close()
+
+    # ---- what is said and kept
+
+    def say(self, words: str) -> None:
+        self._write(f"* {words}")
+        self._say(words)
+
+    def _write(self, line: str) -> None:
+        with self._writing:
+            if not self._lines.closed:
+                try:
+                    self._lines.write(f"{datetime.now():%H:%M:%S.%f} {line}\n")
+                except OSError:
+                    pass  # a full disk: the scan is worth more than its story
+
+    def _free(self, name: str) -> Path:
+        """A place in the folder where nothing is yet."""
+        path, n = self.folder / name, 1
+        while path.exists():
+            n += 1
+            path = self.folder / f"{Path(name).stem}-{n}{Path(name).suffix}"
+        return path
+
+    def _keep(self, name: str, data: bytes) -> None:
+        path = self._free(Path(name.replace("\\", "/")).name or "unnamed")
+        path.write_bytes(data)
+        self.say(f"The scanner gave its file {name}: {path.name}, {len(data)} bytes")
+
+    def _heard(self, message: m.Message) -> None:
+        """Called for every message for this side, by whichever thread took it."""
+        self._last[message.code] = message
+        if message.code == m.STATE:
+            before, self.state = self.state, r.State.unpack(message.body)
+            if before is None or (before.film, before.ready, before.stage, before.carrier_lost) != (
+                    self.state.film, self.state.ready, self.state.stage, self.state.carrier_lost):
+                self.say("  " + self._state_in_words())
+        elif message.code in (m.MESSAGE_SHOW, m.MESSAGE_CLEAR) and len(message.body) >= 8:
+            _, number = r.shown(message)
+            if message.code == m.MESSAGE_CLEAR:
+                self.shown.pop(number, None)
+                self._ignored.discard(number)
+            else:
+                self.shown[number] = r.in_words(number)
+                self.say(f"  The scanner says {r.in_words(number)}")
+
+    def _state_in_words(self) -> str:
+        if self.state is None:
+            return "The scanner has not told its state yet"
+        carrier = "carrier lost" if self.state.carrier_lost else "carrier ready" if self.state.carrier_known else "carrier starting"
+        light = "light warm" if self.state.ready else "calibration wanted" if self.state.calibration_wanted else "light not warm"
+        return f"{carrier}, {light}, film: {r.FILM.get(self.state.film, self.state.film)}"
+
+    # ---- taking a step
+
+    def stop(self) -> None:
+        """End the step after the request that is under way; a request itself cannot be taken back."""
+        self.stopping = True
+
+    def run(self, name: str, *args, **more) -> None:
+        """Take one step. Raises NotNow, or whatever went wrong after the session was halted for it."""
+        if name not in STEPS:
+            raise NotNow(f"no such step: {name}")
+        if self.gone:
+            raise NotNow("the scanner is gone from USB: this session is over")
+        if self.halted and name not in self.ALWAYS:
+            raise NotNow(f"the session has halted ({self.halted}); eject and off are left")
+        self.stopping = False
+        # What the scanner complains of must not keep the film inside.
+        self._leaving = name in self.ALWAYS
+        self._ignored = set(self.shown) if self._leaving else set()
+        self._write(f"--- {name} {args or ''}{more or ''}")
+        self.busy = True
+        try:
+            self._look()
+            STEPS[name](self, *args, **more)
+        except NotNow:
+            raise
+        except (Exception, KeyboardInterrupt) as e:
+            self.gone = self.gone or isinstance(e, Disconnected)
+            self.halted = f"{name}: {e or type(e).__name__}"
+            self.say(f"Halted in {name}: {e or type(e).__name__}")
+            if self.gone:
+                self.say("The scanner is gone from USB. Film inside it stays there: plug the cable in and begin a new session, which can `eject`")
+            raise
+        finally:
+            self.busy = False
+        self.done.add(name)
+
+    def _look(self) -> None:
+        """Between two requests: go on, or not."""
+        if self.stopping:
+            raise Stopped("stopped by hand")
+        for number, words in list(self.shown.items()):
+            if number not in IN_PASSING and number not in self._ignored:
+                raise Trouble(f"the scanner says {words}")
+        if self.state is not None and self.state.carrier_lost and not self._leaving:
+            raise Trouble("the carrier has lost its link")
+
+    def _ask(self, code: int, body: bytes | None = None, seconds: float = 5.0) -> bytes:
+        self._look()
+        reply = self.client.ask(code, body, seconds)
+        self._look()
+        return reply
+
+    def _wait(self, what: str, seconds: float, there: Callable[[], bool]) -> None:
+        until = self.client.link.clock() + seconds
+        while not there():
+            self._look()
+            if self.client.link.clock() >= until:
+                raise Timeout(f"waited {seconds:.0f} s for {what}")
+            self.client.listen(0.2)
+
+    def _need(self, *steps: str) -> None:
+        missing = [step for step in steps if step not in self.done]
+        if missing:
+            raise NotNow(f"first: {', '.join(missing)}")
+
+    def _no_film(self) -> None:
+        if self.state is not None and self.state.film:
+            raise NotNow(f"film is in the scanner ({r.FILM.get(self.state.film, self.state.film)}): eject first")
+
+    def _once(self, step: str) -> None:
+        if step in self.done:
+            raise NotNow(f"{step} was done")
+
+    # ---- the steps
+
+    def _start(self) -> None:
+        self._once("start")
+        attended, self._attended = self._attended, None
+        attended.__exit__(None, None, None)
+        with self.client.step("start"):
+            self.client.request(m.LOADER_START, m.START_APPLICATION)
+        try:
+            self.client.listen(10)
+        except LinkError:
+            pass  # gone, as it should be; what the system calls that differs
+        else:
+            raise Trouble("the scanner did not leave USB to start its application")
+        self._disconnect()
+        self.say("  It is starting")
+        until = time.monotonic() + BACK
+        while True:
+            self._sleep(1.0)
+            try:
+                versions = self.connect()
+                break
+            except (LinkError, OSError) as e:
+                self._disconnect()
+                if time.monotonic() > until:
+                    raise Disconnected(f"the scanner did not come back in {BACK:.0f} s: {e}") from e
+        if not versions.application:
+            raise Trouble("the scanner came back, and its application does not run")
+        self._wait("the scanner's main object and the carrier's", 10, lambda: {m.MAIN, m.CARRIER} <= self.client.objects)
+        self.say("Started. Next: power")
+
+    def _power(self) -> None:
+        self._need("start")
+        self._once("power")
+        client = self.client
+        with client.step("power"):
+            self._ask(m.POWER_ON, seconds=30)
+            self.done.add("powered")
+            for code, body, seconds in ((m.CARRIER_ON, r.carrier_on(), 60), (m.CARRIER_FEED, r.carrier_feed(), 10)):
+                self._look()
+                if client.ask_carrier(code, body, seconds).lost:
+                    raise Trouble("the carrier has no link: off, seat it again, and begin anew")
+            self._ask(m.MODE, r.mode(0))
+        self.say("The scanner and its carrier are on. Next: init")
+
+    def _init(self) -> None:
+        self._need("power")
+        self._once("init")
+        if self.record is None:
+            raise NotNow(f"this step hands the unit its own counters and date back, and this session has none: begin with --record and the unit's {r.UNIT_FILE}")
+        self._no_film()
+        self.say(f"  The unit's record: counters {self.record.counters}, set up {self.record.set_up}")
+        with self.client.step("power"):
+            self._ask(m.INITIALISE, r.initialise(self.record), 90)
+            self.client.tell(m.MAIN, m.ENGINE_START, r.engine_start())
+        self._compare()
+        self.say("  The light warms up, two minutes and more")
+        self._wait("a warm light", WARM, lambda: self.state is not None and self.state.ready)
+        self.say("Ready. Next: calibrate")
+
+    def _compare(self) -> None:
+        """The record the scanner gave in this start, beside the one it was handed."""
+        kept = sorted(self.folder.glob(f"{Path(r.UNIT_FILE).stem}*"), key=lambda path: path.stat().st_mtime_ns)
+        if not kept:
+            raise Trouble("the scanner did not give its record")
+        try:
+            given = find_record(kept[-1])
+        except ValueError as e:
+            raise Trouble(f"the record the scanner gave cannot be read: {e}") from None
+        self.say(f"  The record it gave: counters {given.counters}, set up {given.set_up}")
+        if given.set_up != self.record.set_up:
+            raise Trouble("the day of setting up is not the one it was handed: is the record of another unit?")
+
+    def _calibrate(self) -> None:
+        self._need("init")
+        self._no_film()
+        if not self.state.ready:
+            raise NotNow("the light is not warm")
+        with self.client.step("calibrate"):
+            self._ask(m.CALIBRATE, r.calibrate(), 120)
+        with self.client.step("power"):
+            self._ask(m.MODE, r.mode(1))
+        self.say("Calibrated. Next: film")
+
+    def _film(self) -> None:
+        self._need("calibrate")
+        if self.state.film > 3:
+            raise NotNow("there is a strip in the scanner")
+        for step in ("film", "preview", "focus"):
+            self.done.discard(step)
+        self.previews, self._next_frame = {}, 0
+        self.say("  Put the strip into the carrier")
+        try:
+            self._wait("a strip", FILM_TIME, lambda: self.state.film == 3)
+        except (Timeout, Stopped) as e:  # nothing was sent for it
+            raise NotNow(str(e)) from None
+        client, taken = self.client, m.reply_to(m.TAKE_FILM)
+        with client.step("film"):
+            self._ask(m.LIVE_START, r.live_start())
+            self._live()
+            self._last.pop(taken, None)
+            self._look()
+            client.tell(m.MAIN, m.TAKE_FILM, r.plain())
+            until = client.link.clock() + PLACED
+            while taken not in self._last:
+                self._live()
+                if client.link.clock() > until:
+                    raise Timeout(f"the strip was not in its place after {PLACED:.0f} s")
+                client.listen(LIVE_EVERY)
+            r.check_status(self._last[taken])
+            self._ask(m.SET_FRAME)
+            self._ask(m.LIVE_END)
+        self.say("The strip is in. Next: preview")
+
+    def _live(self) -> None:
+        self._look()
+        area = r.live_area(self.client.request(m.MAIN, m.LIVE_GET, r.plain()))
+        if area is not None:
+            self.client.read(area)
+
+    def _preview(self) -> None:
+        self._need("film")
+        self._once("preview")
+        client, ended, last = self.client, m.reply_to(m.PREVIEW), False
+        with client.step("film"):
+            self._look()
+            client.tell(m.MAIN, m.PREVIEW, r.preview())
+            while True:
+                notice = client.receive(30)
+                if notice.code == m.PREVIEW_DONE:
+                    done = r.PreviewDone.unpack(notice.body)
+                    self.previews[done.frame] = client.preview_pictures(done)
+                    for data, which in zip(self.previews[done.frame], ("", "-second"), strict=False):
+                        self._free(f"preview-{done.frame:02}{which}.bin").write_bytes(data)
+                    last = done.last
+                    self.say(f"  Frame {done.frame}{', dense, with a second picture' if len(done.areas) > 1 else ''}")
+                elif notice.code == ended:
+                    r.check_status(notice)
+                    break
+        if not last:
+            raise Trouble("the preview ended before the last frame")
+        self._next_frame = max(self.previews)
+        self.say(f"{len(self.previews)} frames. Next: focus, then fine {self._next_frame}")
+
+    def _focus(self) -> None:
+        self._need("preview")
+        with self.client.step("frames"):
+            word = self._ask(m.FOCUS, r.focus(max(self.previews)), 30)[8:12].hex()
+        self.say(f"Focused; the scanner's word for it: {word}. Next: fine {max(self.previews)}")
+
+    def _fine(self, frame: int, trial: bool = False, light: tuple[int, int, int] | None = None, **settings) -> None:
+        self._need("focus")
+        if frame not in self.previews:
+            raise NotNow(f"frame {frame} was not previewed: there are {', '.join(map(str, sorted(self.previews)))}")
+        if frame > self._next_frame and not trial:
+            raise NotNow(f"the strip runs back: after frame {self._next_frame} only that one and those before it (or --trial)")
+        try:
+            scan = r.Fine(frame, light or self._light(frame), **settings)
+        except ValueError as e:
+            raise NotNow(str(e)) from None
+        if r.is_trial(scan.pack()) and not trial:
+            raise NotNow("nobody was seen to scan with these settings: --trial, if that is meant")
+        self.say(f"  Frame {frame}: {scan.shots} shots, light {scan.light}, {scan.size[0]} x {scan.size[1]}")
+        self._look()
+        began = self.client.link.clock()
+        with self.client.step("frames"):
+            if trial:
+                with self.client.step("trial"):
+                    came = self.client.fine(scan)
+            else:
+                came = self.client.fine(scan)
+        self._next_frame = frame
+        self._fines += 1
+        name = f"scan-{self._fines:02}-frame-{frame:02}"
+        for number, shot in enumerate(came.shots, 1):
+            (self.folder / f"{name}-shot-{number}.bin").write_bytes(shot)
+        (self.folder / f"{name}-small.bin").write_bytes(came.small)
+        told = {**asdict(scan), "light_the_scanner_named": came.light, "seconds": round(self.client.link.clock() - began, 2)}
+        (self.folder / f"{name}.json").write_text(json.dumps(told, indent=1), encoding="utf-8")
+        picture = write_picture(self.folder / f"{name}.tif", scan, came.shots)
+        self.say(f"{name}: {told['seconds']} s, {picture}. " + (f"Next: fine {frame - 1}, or eject" if frame > min(self.previews) else "Next: eject"))
+
+    def _light(self, frame: int) -> tuple[int, int, int]:
+        try:
+            from ..picture import honeycomb
+        except ImportError:
+            raise NotNow("without numpy the light has to be given: --light RED GREEN BLUE") from None
+        return honeycomb.light_for(honeycomb.preview(self.previews[frame][0]))
+
+    def _on(self) -> None:
+        if "powered" not in self.done and not self.halted:
+            raise NotNow("the scanner was not powered in this session")
+
+    def _eject(self) -> None:
+        self._on()
+        with self.client.step("eject"):
+            self._ask(m.EJECT, seconds=30)
+        self.client.listen(1)
+        if self.state is not None and self.state.film:
+            try:
+                self._wait("the film to come out", OUT, lambda: not self.state.film)
+            except Timeout:
+                raise Trouble("the film did not come out: take the carrier out of the scanner with the film in it, then switch the scanner off") from None
+        for step in ("film", "preview", "focus"):
+            self.done.discard(step)
+        self.previews = {}
+        self.say("No film in the carrier. Next: film for another strip, or off" if not self.halted else "No film in the carrier. Next: off")
+
+    def _off(self) -> None:
+        self._on()
+        self._no_film()
+        if "init" in self.done or self.halted:
+            with self.client.step("eject"):
+                self.client.tell(m.MAIN, m.ENGINE_STOP, r.engine_stop())
+        with self.client.step("off"):
+            self._ask(m.POWER_OFF, seconds=30)
+        self.done.clear()
+        self.halted = "it is off"
+        self.say("The scanner is off: now its own switch, then quit")
+
+
+STEPS = {"start": Session._start, "power": Session._power, "init": Session._init, "calibrate": Session._calibrate, "film": Session._film,
+         "preview": Session._preview, "focus": Session._focus, "fine": Session._fine, "eject": Session._eject, "off": Session._off}
+
+
+# ---- typed by a person
+
+class _Parser(argparse.ArgumentParser):
+    """One that does not end the program when a line is wrong."""
+
+    def exit(self, status=0, message=None):
+        raise NotNow((message or "").strip())
+
+    def error(self, message):
+        raise NotNow(message)
+
+
+def fine_parser() -> argparse.ArgumentParser:
+    parser = _Parser(prog="fine", description="Scan one frame. Lengths are in 0.01 mm.")
+    parser.add_argument("frame", type=int)
+    parser.add_argument("--shots", type=int, default=4, help="1, 2 or 4 (default); 8 is a trial")
+    parser.add_argument("--light", type=int, nargs=3, metavar=("RED", "GREEN", "BLUE"), help="0 to 4000 each; otherwise from the preview, as Fujifilm's program")
+    parser.add_argument("--window", type=int, nargs=4, metavar=("X", "Y", "WIDTH", "HEIGHT"), default=r.FULL_WINDOW, help="on the sensor")
+    parser.add_argument("--whole-gate", action="store_const", const=r.WHOLE_GATE, dest="window", help="to the edges of the mask")
+    parser.add_argument("--shift", type=int, default=0, help="move the film for this frame")
+    parser.add_argument("--no-refocus", action="store_false", dest="refocus")
+    parser.add_argument("--focus-offset", type=int, default=0)
+    parser.add_argument("--no-infrared-cleaning", action="store_false", dest="infrared_cleaning", help="Fujifilm's two flags off")
+    parser.add_argument("--trial", action="store_true", help="allow what follows, which nobody was seen to use, and frames out of order")
+    parser.add_argument("--infrared-light", type=int, default=0)
+    parser.add_argument("--corrections", type=lambda text: int(text, 0), default=0x0F, help="four bits, 0xf is all")
+    parser.add_argument("--kind", type=int, default=1)
+    parser.add_argument("--slot", type=int, default=0)
+    return parser
+
+
+def converse(session: Session, ask: Callable[[str], str] = input) -> int:
+    """Take steps as they are typed until `quit`. 1 when the session had halted for a fault."""
+    session.say(HELP)
+    while True:
+        try:
+            line = ask("sp500> ")
+        except KeyboardInterrupt:
+            session.say("`quit` ends this program")
+            continue
+        except EOFError:  # nobody is there to type any more
+            line = "quit anyway"
+        try:
+            name, *args = shlex.split(line) or [""]
+        except ValueError as e:
+            session.say(str(e))
+            continue
+        if name == "quit":
+            film = session.state is not None and session.state.film and not session.gone
+            if film and args != ["anyway"]:
+                session.say("Film is in the scanner: eject first, or `quit anyway`")
+                continue
+            return int(session.halted not in (None, "it is off"))
+        try:
+            if name == "state":
+                session.say(session._state_in_words() + "".join(f"; {words}" for words in session.shown.values()) + (f". Halted: {session.halted}" if session.halted else ""))
+            elif name in ("help", "?"):
+                session.say(HELP)
+            elif name == "fine":
+                settings = vars(fine_parser().parse_args(args))
+                settings["window"] = tuple(settings["window"])
+                settings["light"] = settings["light"] and tuple(settings["light"])
+                session.run("fine", **settings)
+            elif name:
+                if args:
+                    raise NotNow(f"{name} takes nothing after it")
+                session.run(name)
+        except NotNow as e:
+            if str(e):
+                session.say(f"Not now: {e}")
+        except (LinkError, BlockError, r.ScannerError, Undelivered, Trouble, Stopped, Refused, OSError, struct.error, KeyboardInterrupt):
+            pass  # said and written down by the session

@@ -16,7 +16,7 @@ BODY_MAX = 0xFF8
 # Objects of this side
 SCAN_PROGRAM = 0x3101   # Fujifilm's ScanMain: the scanner sends its replies and notices here
 CLOCK = 0x1021          # the scanner asks it for the time and fails without an answer (0x14b4, the carrier's link)
-HELPER = 0x3800         # a program beside ScanMain; the scanner's 0x3c01 sends it one empty notice after the start
+HELPER = 0x3800         # a program beside ScanMain that takes the scanner's own logs. Not here, so not announced: a file sent to it would wait
 OUR_GATEWAY = 0x1053
 # Objects of the scanner
 MAIN = 0x3201           # takes every request for a scan, and those for the carrier too
@@ -54,6 +54,7 @@ MODE = 0x3130
 CARRIER_FEED, CARRIER_ON = 0x3440, 0x3493
 STATE, PREVIEW_DONE, STRIP_END, MESSAGE_SHOW, MESSAGE_CLEAR = 0xB105, 0xB10E, 0xB11E, 0xB129, 0xB12A
 ENGINE_STOP, ENGINE_START = 0xB389, 0xB38A
+LOG_NOTICE = 0x7001       # of the logger to Fujifilm's helper, empty; nothing asks for it
 
 CODES = {
     RESOLVE: "resolve", NOTIFY: "notify", UNDELIVERED: "undelivered", VERSIONS: "versions", START_APPLICATION: "start application",
@@ -62,12 +63,17 @@ CODES = {
     PREVIEW: "preview", FINE: "fine scan", EJECT: "eject", CALIBRATE: "calibrate", TAKE_FILM: "take film", SET_FRAME: "set frame",
     UPLOAD: "upload", FIRMWARE_WANTED: "firmware wanted", MODE: "mode", CARRIER_FEED: "carrier feed", CARRIER_ON: "carrier on",
     STATE: "state", PREVIEW_DONE: "preview done", STRIP_END: "strip end", MESSAGE_SHOW: "message", MESSAGE_CLEAR: "message cleared",
-    ENGINE_STOP: "engine stop", ENGINE_START: "engine start",
+    ENGINE_STOP: "engine stop", ENGINE_START: "engine start", LOG_NOTICE: "log notice",
 }
 
 
 def reply_to(code: int) -> int:
     return code & 0x3FFF | REPLY
+
+
+def asked_by(reply: int) -> int:
+    """The request a reply is to; 0 for what is no reply."""
+    return next((code for code in CODES if not code & 0xC000 and reply_to(code) == reply), 0)
 
 
 def is_code(code: int, routing: int) -> bool:

@@ -1,15 +1,29 @@
 """`python -m optiscan.sp500 status`: what a Frontier SP-500 is doing and which programs it has. Only reads: nothing in the
-scanner moves, lights or starts. `--simulate` asks a scanner made of code (simulated.py) instead."""
+scanner moves, lights or starts.
+
+`python -m optiscan.sp500 session --record Luke_U_idfile.bin`: from the switch to the switch, a step for every word typed
+(session.py). `--simulate` takes a scanner made of code (simulated.py) for either.
+
+`python -m optiscan.sp500 read RECORDING` and `compare RECORDING RECORDING`: what Fujifilm's program said to a scanner, from a file of
+Wireshark's (capture.py). No scanner is touched."""
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import signal
+import subprocess
 import sys
+import time
+from datetime import datetime
+from pathlib import Path
 
 from . import message as m
+from .blocks import BlockError
 from .client import Client, Undelivered
 from .link import Link, LinkError
-from .requests import ScannerError
+from .requests import ScannerError, UnitRecord
+from .session import Session, converse, find_record
 
 
 def status(client: Client, out) -> int:
@@ -27,12 +41,92 @@ def status(client: Client, out) -> int:
     return 0
 
 
-def main(argv: list[str] | None = None, out=sys.stdout) -> int:
-    parser = argparse.ArgumentParser(prog="python -m optiscan.sp500", description=__doc__.split("\n\n")[0])
-    parser.add_argument("command", choices=["status"])
+@contextlib.contextmanager
+def awake():
+    """A computer that goes to sleep does not answer the scanner. macOS only; elsewhere the person has to see to it."""
+    if sys.platform != "darwin":
+        yield
+        return
+    held = subprocess.Popen(["/usr/bin/caffeinate", "-dims"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        yield
+    finally:
+        held.terminate()
+        held.wait(5)
+
+
+@contextlib.contextmanager
+def interruptible(session: Session):
+    """Ctrl-C in a step ends it after the request under way: cut in the middle, the exchange could not go on."""
+    def interrupted(number, frame):
+        if not session.busy or session.stopping:
+            raise KeyboardInterrupt
+        session.stop()
+        session.say("Stops after the request under way. Ctrl-C again stops at once; the scanner then has to be switched off and on")
+
+    before = signal.signal(signal.SIGINT, interrupted)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, before)
+
+
+def run_session(args, open_pipes, faults: tuple, out, ask=input) -> int:
+    def say(words):
+        print(words, file=out, flush=True)
+
+    try:
+        record = find_record(args.record) if args.record else None
+    except (OSError, ValueError) as e:
+        say(f"The record cannot be read: {e}")
+        return 1
+    more, held = {}, awake()
+    if args.simulate:
+        from .simulated import COUNTERS, SET_UP, Paced, Scanner
+        scanner = Scanner()
+        open_pipes, held = Paced(scanner, args.speed).open, contextlib.nullcontext()
+        record, more, typed = record or UnitRecord(COUNTERS, SET_UP), {"sleep": lambda seconds: None}, ask
+
+        def ask(prompt):
+            line = typed(prompt)
+            if line.strip() != "insert":
+                return line
+            if scanner.film:
+                say("There is a strip in it")
+            else:
+                session.client.aside(scanner.insert)
+            return ""
+    session = Session(open_pipes, args.folder / f"{datetime.now():%Y%m%d-%H%M%S-%f}", say, record, **more)
+    say(f"Everything is kept in {session.folder}")
+    if args.simulate:
+        say(f"A scanner made of code, its time {args.speed:g} times as fast. `insert` puts a strip of six frames into it")
+    try:
+        with held, interruptible(session):
+            session.begin()
+            return converse(session, ask)
+    except faults as e:
+        say(str(e))
+        return 1
+    finally:
+        session.close()
+
+
+def main(argv: list[str] | None = None, out=sys.stdout, ask=input) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] in ("read", "compare"):
+        from .capture import main as recording
+        return recording(argv, out)
+    parser = argparse.ArgumentParser(prog="python -m optiscan.sp500", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("command", choices=["status", "session"])
     parser.add_argument("--simulate", action="store_true", help="a scanner made of code, not the one on USB")
-    parser.add_argument("--log", action="store_true", help="print every message")
+    parser.add_argument("--speed", type=float, default=20.0, help="of the time of that scanner in a session")
+    parser.add_argument("--log", action="store_true", help="status: print every message")
+    parser.add_argument("--record", type=Path, help="session: the unit's own Luke_U_idfile.bin, for the step init")
+    parser.add_argument("--folder", type=Path, default=Path("local/sp500"), help="session: where its folder goes (local/sp500)")
     args = parser.parse_args(argv)
+    faults = (LinkError, ScannerError, BlockError, OSError)
+    if args.command == "session" and args.simulate:
+        return run_session(args, None, faults, out, ask)
     log = (lambda line: print(line, file=out)) if args.log else None
     if args.simulate:
         from .simulated import Scanner
@@ -40,6 +134,8 @@ def main(argv: list[str] | None = None, out=sys.stdout) -> int:
         return status(Client(Link(scanner, scanner.clock), log=log), out)
     from ..usbio import LibusbNotFound
     from .usb import NotFound, Usb
+    if args.command == "session":
+        return run_session(args, lambda: (Usb.open(), time.monotonic), (*faults, NotFound, LibusbNotFound), out, ask)
     try:
         pipes = Usb.open()
     except (NotFound, LibusbNotFound) as e:

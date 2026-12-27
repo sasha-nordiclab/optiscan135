@@ -23,6 +23,7 @@ MESSAGES, CONTROL, DATA = 0, 1, 2  # channels: messages, requests for blocks, th
 CHANNELS = 4
 
 INLINE, ANNOUNCED, ANSWER, ANSWER_SHORT = 1, 2, 3, 4  # kinds
+WAITING, KIND_6 = 5, 6  # Fujifilm's program knows both and answers neither; never seen on the wire
 HEADER = struct.Struct(">4BI")
 INLINE_MAX = 0x1000
 LONGEST = 0x2000000    # Fujifilm's own limit for a message
@@ -60,7 +61,7 @@ class Header:
         if len(data) < HEADER.size:
             raise LinkError(f"a header of {len(data)} bytes: {data.hex()}")
         channel, kind, number, _, length = HEADER.unpack_from(data)
-        if channel >= CHANNELS or kind not in (INLINE, ANNOUNCED, ANSWER, ANSWER_SHORT) or length > LONGEST:
+        if channel >= CHANNELS or kind not in (INLINE, ANNOUNCED, ANSWER, ANSWER_SHORT, WAITING, KIND_6) or length > LONGEST:
             raise LinkError(f"not a header: {data[:HEADER.size].hex()}")
         return cls(channel, kind, number, length)
 
@@ -78,7 +79,8 @@ class Link:
         self.pipes = pipes
         self.clock = clock
         self.numbers = [1] * CHANNELS  # of the next message sent; Fujifilm's program and the scanner both begin with 1
-        self.dropped = []              # what came where nothing should: (channel, number, bytes), kept to be reported
+        self.dropped = []              # what came where nothing should: (channel, number, its first bytes), kept to be reported
+        self._rest = b""               # what a transfer held after a whole message: the next one
         self._came = [deque() for _ in range(CHANNELS)]
 
     def send(self, channel: int, body: bytes) -> None:
@@ -112,30 +114,54 @@ class Link:
                 raise Timeout(f"nothing on channel {'/'.join(map(str, channels))} in {seconds:.1f} s")
             self._read_one(left)
 
+    def discard(self, channels: tuple[int, ...]) -> int:
+        """Drop what waits on `channels`, and say how many messages it was."""
+        count = 0
+        for channel in channels:
+            while self._came[channel]:
+                self.dropped.append((channel, None, self._came[channel].popleft()[:16]))
+                count += 1
+        return count
+
     def _read_one(self, seconds: float) -> Header | None:
         """Read one header and what belongs to it. An answer is returned; a message is answered and kept, and None says so
         (as it does when nothing came)."""
-        try:
-            data = self.pipes.read(MESSAGE_IN, HEADER.size + INLINE_MAX, seconds)
-        except Timeout:
-            return None
+        data, self._rest = self._rest, b""
+        if not data:
+            try:
+                data = self.pipes.read(MESSAGE_IN, HEADER.size + INLINE_MAX, seconds)
+            except Timeout:
+                return None
         if not data:
             return None  # the empty packet that ends a transfer of whole packets
         header = Header.unpack(data)
-        if header.kind in (ANSWER, ANSWER_SHORT):
-            return header
         body = data[HEADER.size:]
+        if header.kind in (ANSWER, ANSWER_SHORT):
+            self._keep_rest(header, body)
+            return header
+        if header.kind in (WAITING, KIND_6):
+            self.dropped.append((header.channel, header.number, data[:HEADER.size]))
+            self._keep_rest(header, body)
+            return None
         if header.kind == INLINE:
             while len(body) < header.length:  # a wait that ran out in the middle of a message gives its beginning
                 body += self._more(MESSAGE_IN, header, len(body), ANSWER_TIME)
-            if len(body) > header.length:
-                raise LinkError(f"{len(body)} bytes in a message of {header.length}, channel {header.channel}, number {header.number}")
+            self._keep_rest(header, body[header.length:])
+            body = body[:header.length]
             self._answer(header)
         else:
+            self._keep_rest(header, body)
             self._answer(header)
             body = self._long(header)
         self._came[header.channel].append(body)
         return None
+
+    def _keep_rest(self, header: Header, rest: bytes) -> None:
+        """A message that ends on the edge of a packet does not end its transfer, and the next one may come with it."""
+        if len(rest) >= HEADER.size:
+            self._rest = rest
+        elif rest:
+            self.dropped.append((header.channel, header.number, rest))
 
     def _answer(self, header: Header) -> None:
         self.pipes.write(MESSAGE_OUT, Header(header.channel, ANSWER, header.number, header.length).pack(), ANSWER_TIME)

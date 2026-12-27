@@ -25,10 +25,21 @@ class Area:
     blocks: int
     size: int
     used: int
+    words: tuple[int, int, int] = (0, 0, 0)  # what stands after it in a notice or a reply about a picture
 
     def __post_init__(self):
         if not self.tag or not 1 <= self.blocks <= 64 or not 0 < self.used <= self.size <= 0x2000000:
             raise BlockError(f"not an area: tag {self.tag:#010x}, {self.blocks} blocks of {self.size}, {self.used} used")
+
+
+def areas(body: bytes, *places: int) -> tuple[Area, ...]:
+    """The areas a notice names at `places`, seven numbers each, without those that are all zeros: not every scan fills each."""
+    found = []
+    for at in places:
+        tag, blocks, size, used, *more = struct.unpack_from(">4I3i", body, at)
+        if tag or blocks or size or used:
+            found.append(Area(tag, blocks, size, used, tuple(more)))
+    return tuple(found)
 
 
 def words(*values: int) -> bytes:

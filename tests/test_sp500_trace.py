@@ -113,6 +113,7 @@ class Recording:
 def client(recording: Recording) -> tuple[Client, dict]:
     files = {}
     c = Client(recording.link(), now=recording.told_time, keep=files.__setitem__)
+    c.HOSTED = (*Client.HOSTED, m.HELPER)  # Fujifilm's program has it, this driver does not
     return c, files
 
 

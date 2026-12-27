@@ -7,12 +7,13 @@ meaning nobody knows is a constant and says so."""
 
 from __future__ import annotations
 
+import math
 import struct
 from dataclasses import dataclass
 from datetime import date
 
 from . import message as m
-from .blocks import Area
+from .blocks import Area, areas
 
 UNIT_FILE = "Luke_U_idfile.bin"
 UNIT_FILE_SIZE = 7112
@@ -112,6 +113,100 @@ def focus(frames: int) -> bytes:
     return _body(m.MAIN, "6I", 58, 0x0F, 1, frames, 0, 0)
 
 
+FULL_WINDOW = (148, 118, 1752, 1300)   # x, y, width, height on the sensor: Fujifilm's for the 135 mask, 3502 x 5198 pixels of four shots
+WHOLE_GATE = (112, 84, 1824, 1368)     # to the edges of the mask's opening
+SENSOR, MARGIN = (2048, 1536), 16
+_SHOTS = {1: 0x400, 2: 0x800, 4: 0x1000, 8: 0x2000}
+
+
+def _round(value: float) -> int:
+    """Halves away from 0, as Fujifilm's program rounds."""
+    return int(math.copysign(math.floor(abs(value) + 0.5), value))
+
+
+@dataclass(frozen=True)
+class Fine:
+    """A fine scan of one frame, with every field of the request that has a known meaning (docs/sp500.md, "The fine scan").
+
+    `light`: red, green, blue, 0 to 4000, in thousandths of a density by which the light is raised (honeycomb.light_for gives
+    Fujifilm's choice from the preview). `shift`: the film moved for this frame, 0.01 mm; which sign is which way is to be tried.
+    `refocus`: focus before the scan; `focus_offset`: from there, 0.01 mm. `infrared_cleaning`: Fujifilm's two flags; the infrared
+    plane comes either way.
+
+    The rest is known by name or by a guess only, and with anything but the default the guard wants the step "trial":
+    `infrared_light`; `corrections`, four bits that may switch off the scanner's own (dark, pixel, density, light); `kind` 2 and
+    3; `slot` 1; and eight shots."""
+    frame: int
+    light: tuple[int, int, int]
+    shots: int = 4
+    window: tuple[int, int, int, int] = FULL_WINDOW
+    shift: int = 0
+    refocus: bool = True
+    focus_offset: int = 0
+    infrared_cleaning: bool = True
+    infrared_light: int = 0
+    corrections: int = 0x0F
+    kind: int = 1
+    slot: int = 0
+
+    def __post_init__(self):
+        x, y, width, height = self.window
+        for wrong, said in (
+            (not 1 <= self.frame <= 99, f"frame {self.frame}"),
+            (self.shots not in _SHOTS, f"{self.shots} shots: 1, 2 or 4"),
+            (len(self.light) != 3 or not all(0 <= light <= 4000 for light in (*self.light, self.infrared_light)), "light goes from 0 to 4000"),
+            (width <= 0 or height <= 0 or width % 24 or height % 4 or y % 2,
+             f"window {self.window}: the width divides by 24, the height by 4, y is even"),
+            (x < MARGIN or y < MARGIN or x + width > SENSOR[0] - MARGIN or y + height > SENSOR[1] - MARGIN,
+             f"window {self.window} leaves the sensor's {SENSOR[0]} x {SENSOR[1]} less {MARGIN} on each side"),
+            (abs(self.shift) > 30000, f"a shift of {self.shift / 100} mm"),
+            (abs(self.focus_offset) > 100, f"a focus offset of {self.focus_offset / 100} mm: 1 mm is the most until it is measured"),
+            (not 0 <= self.corrections <= 0x0F, f"corrections {self.corrections:#x}"),
+            (self.kind not in (1, 2, 3), f"kind {self.kind}"),
+            (self.slot not in (0, 1), f"slot {self.slot}"),
+        ):
+            if wrong:
+                raise ValueError(said)
+
+    @property
+    def shot_bytes(self) -> int:
+        """Of one shot: four planes, three samples of 10 bits in four bytes."""
+        return self.window[2] // 3 * self.window[3] * 16
+
+    @property
+    def size(self) -> tuple[int, int]:
+        """Width and height of the picture put together."""
+        width, height = self.window[2:]
+        return {1: (width - 1, 2 * height - 1), 2: (width - 1, 2 * height), 4: (2 * width - 2, 4 * height - 2),
+                8: (2 * width - 2, 4 * height - 1)}[self.shots]
+
+    def pack(self) -> bytes:
+        x, y, width, height = self.window
+        cleaning = int(self.infrared_cleaning)
+        return _body(m.MAIN, "3Ii4I I4I I Ii 2I 2i 4I", 1, self.frame, _SHOTS[self.shots] | self.corrections, self.shift, x, y, width, height,
+                     self.kind, *self.light, self.infrared_light, 0, int(self.refocus), self.focus_offset, cleaning, cleaning,
+                     _round(1023.5 - x), _round((1535.5 if self.shots == 1 else 1536) - 2 * y), *self.size, 58, self.slot)
+
+
+    @classmethod
+    def unpack(cls, body: bytes) -> Fine:
+        """A request read back. ValueError for one this class cannot say."""
+        if len(body) != 0x64:
+            raise ValueError(f"a fine scan of {len(body)} bytes")
+        n = struct.unpack(">3Ii4I5I2Ii2I2i4I", body[4:])
+        shots = next((shots for shots, flag in _SHOTS.items() if flag == n[2] & ~0x0F), 0)
+        scan = cls(n[1], n[9:12], shots, n[4:8], n[3], bool(n[14]), n[15], bool(n[16]), n[12], n[2] & 0x0F, n[8], n[23])
+        if scan.pack() != body:
+            raise ValueError(f"a fine scan with something else in it than is known: {body.hex()}")
+        return scan
+
+
+def is_trial(fine: bytes) -> bool:
+    """Whether the body of a FINE request has a field set as neither Fujifilm's program nor anybody else was seen to set it."""
+    flags, kind, infrared_light, zero, slot = (struct.unpack_from(">I", fine, at)[0] for at in (0x0C, 0x24, 0x34, 0x38, 0x60))
+    return flags not in (0x40F, 0x80F, 0x100F) or (kind, infrared_light, zero, slot) != (1, 0, 0, 0)
+
+
 # ---- replies and notices
 
 def check_status(reply: m.Message) -> bytes:
@@ -143,28 +238,69 @@ class Versions:
         return cls(bool(struct.unpack_from(">I", body)[0]), _text(body[4:36]), _text(body[36:68]), _text(body[68:100]))
 
 
+FILM = {0: "none", 1: "at the entrance", 3: "put in", 5: "taken in", 7: "frames found", 9: "being scanned", 11: "on its way out"}
+
+
+@dataclass(frozen=True)
+class Carrier:
+    """What the carrier says of itself, in a state and in the replies to CARRIER_ON and CARRIER_FEED: six bytes."""
+    data: bytes
+
+    @classmethod
+    def unpack(cls, body: bytes) -> Carrier:
+        if len(body) < 14:
+            raise ScannerError(f"a reply of {len(body)} bytes about the carrier: {body.hex()}")
+        return cls(bytes(body[8:14]))
+
+    @property
+    def known(self) -> bool:
+        """It has told what it is; until then the first bits say so."""
+        return self.data[1] & 0xC0 != 0x40
+
+    @property
+    def lost(self) -> bool:
+        """Its link is down: it is to be taken out and put back while this side goes on answering."""
+        return self.data[5] >> 4 == 3
+
+    @property
+    def film(self) -> int:
+        """Where the film is (FILM)."""
+        return self.data[4] >> 4
+
+
 @dataclass(frozen=True)
 class State:
     """A STATE notice: 1 waiting, 2 film being placed, 3 strip previewed (`stage`); the carrier's own six bytes; whether the
-    light is warm (`ready`)."""
+    light is warm (`ready`) or the scanner wants to be calibrated first; a word that went 3, 2, 0, 2, 0 while the light warmed up."""
     stage: int
     carrier: bytes
     ready: bool
+    calibration_wanted: bool = False
+    light: int = 0
 
     @classmethod
     def unpack(cls, body: bytes) -> State:
         if len(body) != 0x44:
             raise ScannerError(f"a state of {len(body)} bytes: {body.hex()}")
-        return cls(struct.unpack_from(">I", body, 0x38)[0], bytes(body[8:14]), struct.unpack_from(">H", body, 0x28)[0] == 1)
+        return cls(struct.unpack_from(">I", body, 0x38)[0], Carrier.unpack(body).data, *_light(body))
 
     @property
     def carrier_known(self) -> bool:
         """The carrier has told what it is; until then the first bits say so."""
-        return self.carrier[1] & 0xC0 != 0x40
+        return Carrier(self.carrier).known
+
+    @property
+    def film(self) -> int:
+        return Carrier(self.carrier).film
 
     @property
     def carrier_lost(self) -> bool:
-        return self.carrier[5] >> 4 == 3
+        return Carrier(self.carrier).lost
+
+
+def _light(body: bytes) -> tuple[bool, bool, int]:
+    light, now, calibration = struct.unpack_from(">3H", body, 0x26)
+    return now == 1, 2 in (now, calibration), light
 
 
 @dataclass(frozen=True)
@@ -195,20 +331,53 @@ def live_area(reply: m.Message) -> Area | None:
 
 @dataclass(frozen=True)
 class PreviewDone:
-    """One frame previewed: its picture, its place on the strip (0.01 mm from where the count began), whether it is the last."""
+    """One frame previewed. `areas`: its picture, and for a dense frame a second one with another exposure; all of them have to be
+    fetched. `place` on the strip in pulses of the carrier's motor, some 0.11 mm each; `film_edge` is what was read of the
+    film's DX code; `passed` the frames the carrier skipped; `density` 0 for normal, 2 dense, 3 fogged."""
     frame: int
-    area: Area
+    areas: tuple[Area, ...]
     place: int
     last: bool
+    film_edge: int = 0
+    passed: int = 0
+    density: int = 0
+
+    @property
+    def area(self) -> Area:
+        return self.areas[0]
 
     @classmethod
     def unpack(cls, body: bytes) -> PreviewDone:
         if len(body) != 0x188:
             raise ScannerError(f"a preview notice of {len(body)} bytes")
-        status, _, frame, tag, blocks, size, used = struct.unpack_from(">7I", body, 4)
+        status, _, frame = struct.unpack_from(">3I", body, 4)
         if status:
             raise ScannerError(f"status {status:#x} for the preview of frame {frame}")
-        return cls(frame, Area(tag, blocks, size, used), struct.unpack_from(">H", body, 0x184)[0], bool(struct.unpack_from(">I", body, 0x180)[0]))
+        found = areas(body, 0x10, 0x2C)
+        if not found:
+            raise ScannerError(f"frame {frame} was previewed, and the notice names no picture")
+        film_edge, passed, density = struct.unpack_from(">HxxII", body, 0x164)
+        last, place = struct.unpack_from(">IH", body, 0x180)
+        return cls(frame, found, place, bool(last), film_edge, passed, density)
+
+
+@dataclass(frozen=True)
+class FineDone:
+    """The reply to a fine scan: the picture, a block for each shot, and a small one, each None when the reply names none; both
+    have to be fetched. `light` red, green, blue as the scanner says it: 97 less than asked for where that was seen."""
+    frame: int
+    picture: Area | None
+    small: Area | None
+    light: tuple[int, int, int]
+
+    @classmethod
+    def unpack(cls, reply: m.Message) -> FineDone:
+        body = check_status(reply)
+        if len(body) < 0x4C:
+            raise ScannerError(f"a reply of {len(body)} bytes to a fine scan: {body.hex()}")
+        small, picture = (next(iter(areas(body, at)), None) for at in (0x10, 0x2C))
+        blue, green, red = picture.words if picture else (0, 0, 0)
+        return cls(struct.unpack_from(">I", body, 0x0C)[0], picture, small, (red, green, blue))
 
 
 def shown(notice: m.Message) -> tuple[int, int]:
@@ -217,11 +386,33 @@ def shown(notice: m.Message) -> tuple[int, int]:
     return source, number
 
 
-MESSAGES = {  # what the numbers mean, for the ones a start and a strip can bring; the rest is in docs/sp500.md
+MESSAGES = {  # what the numbers mean, in the words of docs/sp500.md; from sp500-native's table, 1.6.0
     0x0FB8: "the mask for half frames is not in the carrier", 0x0FB9: "the mask was not recognised", 0x0FBA: "the mask was not recognised",
-    0x1388: "the carrier was taken out", 0x13C8: "the carrier did not start", 0x13CC: "the carrier's upper part is not locked",
-    0x1452: "no mask in the carrier", 0x145B: "the carrier's cover is open", 0x14B4: "no link to the carrier",
+    0x0FBB: "the carrier is not in the state it should be in", 0x1388: "the carrier was taken out",
+    0x1392: "the carrier's sensors are not calibrated: clean the glass of its lane", 0x13B4: "the carrier's own program failed its check",
+    0x13BA: "the film is in the wrong lane", 0x13C8: "the carrier did not start", 0x13CC: "the carrier's upper part is not locked",
+    0x1451: "an unknown mask", 0x1452: "no mask in the carrier", 0x145B: "the carrier's cover is open", 0x14B4: "no link to the carrier",
+    0x1518: "the mask's motor did not find its place", 0x1519: "the mask's motor did not find its place",
+    0x151A: "the strip is too long", 0x151C: "too many frames on the strip", 0x152A: "the film was put in too early",
+    0x1536: "the strip is too long", 0x1537: "the strip is too short",
+    0x15E0: "the lane's sensors could not be calibrated: clean its glass", 0x15E1: "the lane's sensors could not be calibrated: clean its glass",
     0x15E7: "the carrier is not in its place", 0x15ED: "the carrier is being given its calibration", 0x15EE: "the carrier is giving its data",
+    0x1BA6: "the mask and the diffusion box do not belong together",
     0x3201: "the scanner cannot do this now", 0x3205: "the scanner's memory is full: blocks were left in it", 0x3206: "the scanner's memory is faulty",
     0x3210: "a file was not taken in time",
 }
+_MESSAGE_RANGES = (
+    ("the lane's position sensor failed", ((0x15EA, 0x15EC),)),
+    ("the film is jammed in the carrier", ((0x13EE, 0x13FF), (0x1402, 0x1402), (0x1411, 0x1411), (0x1415, 0x1415), (0x152C, 0x152F), (0x153A, 0x153B),
+                                           (0x154F, 0x1568))),
+    ("film is left in the carrier", ((0x13ED, 0x13ED), (0x1408, 0x1408), (0x140B, 0x140C), (0x1526, 0x1529), (0x15E2, 0x15E2), (0x15E4, 0x15E6))),
+    ("the film stopped half way, take the carrier out with it", ((0x14D2, 0x14D2), (0x15F0, 0x15F0))),
+    ("the film did not go in", ((0x1409, 0x1409), (0x1538, 0x1539))),
+    ("the film's perforation is torn", ((0x1406, 0x1407), (0x1540, 0x154A))),
+)
+
+
+def in_words(number: int) -> str:
+    """The number of a message shown, with its meaning where that is known."""
+    words = MESSAGES.get(number) or next((words for words, ranges in _MESSAGE_RANGES if any(a <= number <= b for a, b in ranges)), "not known")
+    return f"{number:#06x}: {words}"

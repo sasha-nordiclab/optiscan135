@@ -4,8 +4,12 @@
 import errno
 import io
 import struct
+import tempfile
+import threading
+import time
 import unittest
 from datetime import date, datetime
+from pathlib import Path
 from unittest import mock
 
 import usb.core
@@ -18,7 +22,15 @@ from optiscan.sp500 import requests as r
 from optiscan.sp500 import usb as u
 from optiscan.sp500.client import Client, Undelivered
 from optiscan.sp500.message import Message
-from optiscan.sp500.simulated import COUNTERS, SET_UP, Protest, Scanner, unit_file
+from optiscan.sp500.simulated import (
+    COUNTERS,
+    MEMORY,
+    SET_UP,
+    Protest,
+    Scanner,
+    unit_file,
+)
+from optiscan.sp500.transcript import Transcript
 
 NOON = datetime(2026, 12, 27, 12, 0, 5)
 UNIT = r.UnitRecord(COUNTERS, SET_UP)
@@ -110,6 +122,24 @@ class Framing(unittest.TestCase):
             with self.subTest(data.hex()), self.assertRaises(l.LinkError):
                 Pipes(data).link().receive((0,), 1)
 
+    def test_two_messages_in_one_transfer(self):
+        first, second = header(0, l.INLINE, 1, 504) + bytes(504), header(0, l.INLINE, 2, 3) + b"abc"
+        pipes = Pipes(first + second + header(1, l.ANSWER, 1, 1))
+        link = pipes.link()
+        self.assertEqual([link.receive((0,), 1), link.receive((0,), 1)], [(0, bytes(504)), (0, b"abc")])
+        self.assertEqual([data[2] for _, data in pipes.written], [1, 2])
+        link.send(1, b"x")  # its answer came with them
+
+    def test_bytes_after_a_message_are_remembered_and_do_no_harm(self):
+        link = Pipes(header(0, l.INLINE, 1, 3) + b"abc\0").link()
+        self.assertEqual((link.receive((0,), 1), link.dropped), ((0, b"abc"), [(0, 1, b"\0")]))
+
+    def test_the_kinds_fujifilms_program_only_notes(self):
+        for kind in (l.WAITING, l.KIND_6):
+            pipes = Pipes(header(0, kind, 1, 0), header(0, l.INLINE, 1, 1) + b"a")
+            self.assertEqual(pipes.link().receive((0,), 1), (0, b"a"))
+            self.assertEqual(len(pipes.written), 1)
+
     def test_a_long_message_is_never_sent(self):
         pipes = Pipes()
         with self.assertRaises(l.LinkError):
@@ -175,6 +205,20 @@ class Guard(unittest.TestCase):
 
     def test_a_unit_is_not_given_zeros_for_its_counters(self):
         self.refused(Message(m.SCAN_PROGRAM, m.MAIN, m.INITIALISE, r.plain() + bytes(32)))
+        self.refused(Message(m.SCAN_PROGRAM, m.MAIN, m.INITIALISE, r.initialise_unknown(date(2026, 12, 27))))
+
+    def test_what_nobody_was_seen_to_ask_of_a_fine_scan_is_a_trial(self):
+        def scan(**more):
+            return Message(m.SCAN_PROGRAM, m.MAIN, m.FINE, r.Fine(1, (400, 700, 1100), **more).pack())
+        for fields in ({}, {"shots": 1}, {"shots": 2}, {"shift": -100, "focus_offset": 5, "refocus": False, "infrared_cleaning": False}, {"window": r.WHOLE_GATE}):
+            with self.subTest(fields):
+                self.assertTrue(self.goes(scan(**fields), {"frames"}))
+        for fields in ({"shots": 8}, {"corrections": 0x0E}, {"kind": 2}, {"slot": 1}, {"infrared_light": 1}):
+            with self.subTest(fields):
+                self.refused(scan(**fields), self.ALL - {"trial"})
+                self.refused(scan(**fields), {"trial"})
+                self.assertTrue(self.goes(scan(**fields), {"frames", "trial"}))
+        self.refused(Message(m.SCAN_PROGRAM, m.MAIN, m.FINE, r.plain()))
 
     def test_every_request_belongs_to_a_step_that_is_explained(self):
         self.assertLessEqual({step for _, step in guard._REQUESTS.values()}, {guard.ALWAYS, *guard.STEPS})
@@ -208,6 +252,56 @@ class Bodies(unittest.TestCase):
             state = r.State.unpack(bytes(body))
             with self.subTest(carrier):
                 self.assertEqual((state.carrier_known, state.carrier_lost), (known, lost))
+
+
+    def test_a_state(self):
+        body = bytearray.fromhex("32013101000000001201101432100000ffff000e0000000000520000ffff0000330132010001000000010000000100010000000000000000"
+                                 "000000010000000200000001")  # recorded, number 102
+        state = r.State.unpack(bytes(body))
+        self.assertEqual((state.stage, state.ready, state.calibration_wanted, r.FILM[state.film]), (1, True, False, "put in"))
+        body[0x29] = 2
+        self.assertEqual((r.State.unpack(bytes(body)).ready, r.State.unpack(bytes(body)).calibration_wanted), (False, True))
+
+    def test_a_preview_with_a_second_picture(self):
+        body = bytearray(0x188)
+        struct.pack_into(">3I", body, 4, 0, 1, 3)
+        struct.pack_into(">4I3i", body, 0x10, 21, 1, 555264, 555264, 496, 299, -2)
+        self.assertEqual([area.tag for area in r.PreviewDone.unpack(bytes(body)).areas], [21])
+        struct.pack_into(">4I3i", body, 0x2C, 22, 1, 555264, 555264, 0, 0, 0)
+        struct.pack_into(">I", body, 0x16C, 2)
+        done = r.PreviewDone.unpack(bytes(body))
+        self.assertEqual(([area.tag for area in done.areas], done.area.words, done.density), ([21, 22], (496, 299, -2), 2))
+        with self.assertRaisesRegex(r.ScannerError, "names no picture"):
+            r.PreviewDone.unpack(bytes(0x188))
+
+    def test_a_fine_scan_as_fujifilms_program_asks_for_it(self):
+        # Put together by hand from what sp500-native says of a recording it did not publish, not from recorded bytes.
+        self.assertEqual(r.Fine(6, (410, 763, 1138)).pack().hex(" ", -4), (
+            "31013201 00000001 00000006 0000100f 00000000 00000094 00000076 000006d8 00000514 00000001 0000019a 000002fb 00000472 00000000 "
+            "00000000 00000001 00000000 00000001 00000001 0000036c 00000514 00000dae 0000144e 0000003a 00000000"))
+        for shots, flags, centre, size in ((1, 0x40F, 1300, (1751, 2599)), (2, 0x80F, 1300, (1751, 2600)), (4, 0x100F, 1300, (3502, 5198))):
+            scan = r.Fine(1, (0, 0, 0), shots)
+            self.assertEqual((struct.unpack_from(">I", scan.pack(), 0x0C)[0], *struct.unpack_from(">i2I", scan.pack(), 0x50)), (flags, centre, *size))
+            self.assertEqual((scan.size, scan.shot_bytes), (size, 12147200))
+        self.assertEqual(r.Fine(1, (0, 0, 0), window=r.WHOLE_GATE).size, (3646, 5470))
+
+    def test_every_field_of_a_fine_scan_has_its_place(self):
+        scan = r.Fine(2, (1, 2, 3), 2, (1048, 800, 240, 400), -150, False, -7, False, 9, 0x0A, 3, 1)
+        self.assertEqual(struct.unpack(">3Ii11Ii2I2i4I", scan.pack()[4:]),
+                         (1, 2, 0x80A, -150, 1048, 800, 240, 400, 3, 1, 2, 3, 9, 0, 0, -7, 0, 0, -25, -64, 239, 800, 58, 1))
+
+    def test_a_fine_scan_out_of_range(self):
+        for fields in ({"frame": 0}, {"shots": 3}, {"light": (0, 0, 4001)}, {"light": (0, -1, 0)}, {"window": (148, 118, 1750, 1300)},
+                       {"window": (148, 118, 1752, 1302)}, {"window": (148, 119, 1752, 1300)}, {"window": (8, 118, 1752, 1300)},
+                       {"window": (296, 118, 1752, 1300)}, {"window": (148, 222, 1752, 1300)}, {"shift": 30001}, {"focus_offset": 101},
+                       {"corrections": 16}, {"kind": 0}, {"slot": 2}, {"infrared_light": 5000}):
+            with self.subTest(fields), self.assertRaises(ValueError):
+                r.Fine(**{"frame": 1, "light": (0, 0, 0), **fields})
+
+    def test_messages_in_words(self):
+        self.assertEqual(r.in_words(0x14B4), "0x14b4: no link to the carrier")
+        self.assertEqual(r.in_words(0x1550), "0x1550: the film is jammed in the carrier")
+        self.assertEqual(r.in_words(1), "0x0001: not known")
 
 
 class OnAScanner(unittest.TestCase):
@@ -290,6 +384,235 @@ class OnAScanner(unittest.TestCase):
             with self.assertRaises(l.Timeout):
                 c.ask(m.INITIALISE, r.initialise(UNIT), seconds=30)
         self.assertEqual((scanner.errors, scanner.memory, scanner.initialised), ([0x3210], {}, False))
+
+    def test_a_program_without_a_place_for_files_does_not_say_it_kept_one(self):
+        scanner = Scanner(application=True)
+        c = self.client(scanner, keep=None)
+        c.greet()
+        with c.step("power"):
+            c.ask_carrier(m.CARRIER_ON, r.carrier_on(), seconds=60)
+            with self.assertRaises(l.Timeout):
+                c.ask(m.INITIALISE, r.initialise(UNIT), seconds=30)
+        self.assertEqual((scanner.errors, scanner.memory), ([0x3210], {}))
+
+    def test_the_program_beside_fujifilms_is_not_claimed(self):
+        scanner, _ = self.started()
+        self.assertNotIn(m.HELPER, scanner._ways)
+
+    def test_a_block_left_by_a_program_that_is_gone_is_not_taken_for_the_one_asked_for(self):
+        scanner = Scanner(application=True)
+        scanner.left = b"\xee" * 21904
+        c = self.client(scanner)
+        c.greet()
+        tag = scanner._store([bytes(21904)])
+        self.assertEqual(c.read(blocks.Area(tag, 1, 21904, 21901)), bytes(21901))
+        self.assertEqual([about[:2] for about in c.link.dropped], [(l.DATA, None)])
+
+    def test_a_block_that_stops_is_let_go_and_the_ones_after_it_too(self):
+        scanner, c = self.started()
+        tag = scanner._store([bytes(8192)] * 3)
+        real, stopped = scanner.read, []
+
+        def read(endpoint, size, seconds):
+            if endpoint == l.DATA_IN and not stopped:
+                stopped.append(real(endpoint, size, seconds))
+                raise l.Timeout("nothing")
+            return real(endpoint, size, seconds)
+        with mock.patch.object(scanner, "read", read), self.assertRaisesRegex(l.LinkError, "stopped after 0"):
+            c.read(blocks.Area(tag, 3, 8192, 8192))
+        self.assertEqual(scanner.memory, {})
+        tag = scanner._store([bytes(100)])  # and the exchange goes on
+        self.assertEqual(c.read(blocks.Area(tag, 1, 100, 100)), bytes(100))
+
+    def test_a_request_without_a_reply_is_not_sent_twice(self):
+        scanner, c = self.started()
+        with c.step("power"):
+            with self.assertRaises(l.Timeout):
+                c.ask(m.POWER_ON, seconds=2)
+            with self.assertRaisesRegex(l.LinkError, "not sent twice"):
+                c.ask(m.POWER_ON, seconds=2)
+            self.assertEqual(sum(line.startswith("> ") and "power on" in line for line in self.lines), 1)
+            c.listen(10)  # the late reply
+            with self.assertRaisesRegex(r.ScannerError, "status 0x1"):  # the answer to the second and not to the first
+                c.ask(m.POWER_ON)
+        self.assertEqual(scanner.errors, [0x3201])
+
+    def test_a_carrier_without_its_link_is_told_from_a_failure(self):
+        scanner, c = self.started()
+        scanner._HANDLERS = {**Scanner._HANDLERS, m.CARRIER_FEED: lambda self, message: self._reply(
+            message, struct.pack(">HHI", m.CARRIER, m.SCAN_PROGRAM, 0x10) + bytes.fromhex("120110040230") + bytes(10))}
+        with c.step("power"):
+            self.assertTrue(c.ask_carrier(m.CARRIER_FEED, r.carrier_feed()).lost)
+
+    def test_the_scanner_is_answered_while_the_caller_does_something_else(self):
+        for attended in (True, False):
+            scanner = Scanner(application=True)
+            slow, real = threading.Event(), scanner.read
+
+            def read(endpoint, size, seconds, real=real, slow=slow):
+                try:
+                    return real(endpoint, size, seconds)
+                except l.Timeout:
+                    slow.wait(0.0005)  # time of its own runs a hundred times as fast
+                    raise
+            scanner.read = read
+            c = self.client(scanner)
+            c.greet()
+            with self.subTest(attended=attended):
+                if not attended:
+                    with c.step("power"):
+                        c.tell(m.MAIN, m.POWER_ON, r.plain())
+                    self.assertEqual(scanner.told_time, [NOON])
+                    continue
+                with c.attended():
+                    with c.step("power"):
+                        c.tell(m.MAIN, m.POWER_ON, r.plain())
+                    until = time.monotonic() + 10
+                    while scanner.time < 12 and time.monotonic() < until:
+                        time.sleep(0.005)
+                    self.assertGreaterEqual(scanner.time, 12)
+                    with c.step("power"):
+                        c.ask_carrier(m.CARRIER_ON, r.carrier_on(), seconds=60)
+                self.assertEqual((scanner.told_time, scanner.errors), ([NOON, NOON], []))
+                self.assertIn(m.reply_to(m.POWER_ON), [n.code for n in c.notices])
+                self.assertFalse(any(t.name == "sp500" for t in threading.enumerate()))
+
+    def test_what_ended_the_thread_reaches_the_caller(self):
+        scanner, c = self.started()
+        with c.attended():
+            scanner.gone_until = 99
+            until = time.monotonic() + 10
+            while c._fault is None and time.monotonic() < until:
+                time.sleep(0.002)
+            with self.assertRaises(l.Disconnected):
+                c.listen(1)
+
+    def test_a_transcript_has_every_byte(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "run.txt"
+            scanner = Scanner(application=True)
+            transcript = Transcript(scanner, path, scanner.clock)
+            c = Client(l.Link(transcript, scanner.clock), now=lambda: NOON)
+            c.greet()
+            tag = scanner._store([bytes(range(256)) * 80])
+            c.read(blocks.Area(tag, 1, 20480, 20480))
+            transcript.say("the end")
+            transcript.close()
+            lines = path.read_text(encoding="utf-8").splitlines()
+            self.assertRegex(lines[0], r"^0\.000000 > 03 \d+ 00010100")
+            self.assertTrue(any(line.endswith(" < 82 20480 @0") for line in lines))
+            self.assertTrue(lines[-1].endswith("# the end"))
+            self.assertEqual((Path(folder) / "run.txt.bulk").read_bytes(), bytes(range(256)) * 80)
+            with self.assertRaises(FileExistsError):
+                Transcript(scanner, path)
+
+    def test_a_transcript_that_cannot_be_written_does_not_end_the_scan(self):
+        with tempfile.TemporaryDirectory() as folder:
+            transcript = Transcript(Pipes(header(0, l.INLINE, 1, 1) + b"a"), Path(folder) / "run.txt")
+            real, transcript._lines = transcript._lines, mock.Mock(write=mock.Mock(side_effect=OSError("full")))
+            self.assertEqual(l.Link(transcript).receive((0,), 1), (0, b"a"))
+            self.assertIsNotNone(transcript.failed)
+            real.close()
+
+    def warm(self, **more):
+        scanner, c = self.started()
+        for name, value in more.items():
+            setattr(scanner, name, value)
+        with c.step("power"):
+            c.ask(m.POWER_ON, seconds=30)
+            c.ask_carrier(m.CARRIER_ON, r.carrier_on(), seconds=60)
+            c.ask_carrier(m.CARRIER_FEED, r.carrier_feed())
+            c.ask(m.MODE, r.mode(0))
+            c.ask(m.INITIALISE, r.initialise(UNIT), seconds=60)
+            c.tell(m.MAIN, m.ENGINE_START, r.engine_start())
+            c.listen(140)
+        with c.step("calibrate"):
+            c.ask(m.CALIBRATE, r.calibrate(), seconds=90)
+        with c.step("power"):
+            c.ask(m.MODE, r.mode(1))
+        return scanner, c
+
+    def previewed(self, scanner, c, frames=3):
+        """A strip put in and previewed; its frames with their pictures."""
+        scanner.insert(frames)
+        c.listen(2)
+        found = []
+        with c.step("film"):
+            c.ask(m.LIVE_START, r.live_start())
+            self.assertIsNone(r.live_area(c.request(m.MAIN, m.LIVE_GET, r.plain())))
+            c.ask(m.TAKE_FILM)
+            self.assertEqual(len(c.read(r.live_area(c.request(m.MAIN, m.LIVE_GET, r.plain())))), 121 * 181)
+            c.ask(m.SET_FRAME)
+            c.ask(m.LIVE_END)
+            c.tell(m.MAIN, m.PREVIEW, r.preview())
+            while not found or not found[-1][0].last:
+                notice = c.receive(10)
+                if notice.code == m.PREVIEW_DONE:
+                    done = r.PreviewDone.unpack(notice.body)
+                    found.append((done, c.preview_pictures(done)))
+            c.listen(1)
+        return found
+
+    def ejected(self, c):
+        with c.step("eject"):
+            c.ask(m.EJECT)
+        c.listen(10)
+
+    def test_a_strip_from_the_light_to_the_film_given_back(self):
+        scanner, c = self.warm(dense={2})
+        for _ in range(8):  # what is not let go adds up from strip to strip
+            found = self.previewed(scanner, c)
+            self.assertEqual([len(pictures) for _, pictures in found], [1, 2, 1])
+            self.assertEqual([done.density for done, _ in found], [0, 2, 0])
+            with c.step("frames"):
+                c.ask(m.FOCUS, r.focus(3), seconds=10)
+                for frame, shots in ((3, 1), (2, 2), (1, 4)):
+                    scan = r.Fine(frame, (410, 763, 1138), shots, (148, 118, 240, 40))
+                    came = c.fine(scan)
+                    self.assertEqual(([len(shot) for shot in came.shots], came.light), ([240 // 3 * 40 * 16] * shots, (313, 666, 1041)))
+            self.ejected(c)
+            self.assertEqual((scanner.memory, scanner.errors), ({}, []))
+        self.assertEqual([scan.frame for scan in scanner.scans[:3]], [3, 2, 1])
+
+    def test_a_whole_frame_of_four_shots_and_its_picture(self):
+        try:
+            from optiscan.picture import honeycomb
+        except ImportError:
+            self.skipTest("numpy is not installed")
+        scanner, c = self.warm()
+        found = self.previewed(scanner, c, 1)
+        light = honeycomb.light_for(honeycomb.preview(found[0][1][0]))
+        with c.step("frames"):
+            scan = r.Fine(1, light)
+            came = c.fine(scan)
+        self.assertEqual(len(came.small), 427052)
+        picture = honeycomb.picture(came.shots, *scan.window[2:])
+        self.assertEqual(picture.shape, (4, *scan.size[::-1]))
+        self.assertEqual([int(channel.max()) for channel in picture], [400 - round(light[0] * 0.256), 500 - round(light[1] * 0.256),
+                                                                       600 - round(light[2] * 0.256), 100])
+
+    def test_frames_are_not_scanned_out_of_turn(self):
+        scanner, c = self.warm()
+        with c.step("frames"), self.assertRaises(r.ScannerError):
+            c.fine(r.Fine(1, (0, 0, 0)))
+        self.assertEqual((scanner.errors, scanner.memory), ([0x3201], {}))
+
+    def test_a_reply_with_other_shots_than_asked_for_is_an_error_and_is_let_go(self):
+        scanner, c = self.warm()
+        self.previewed(scanner, c, 1)
+        scanner.shots = lambda scan: [bytes(scan.shot_bytes)] * 3
+        with c.step("frames"), self.assertRaisesRegex(l.LinkError, "in 4 of"):
+            c.fine(r.Fine(1, (0, 0, 0), window=(148, 118, 240, 40)))
+        self.assertEqual(scanner.memory, {})
+
+    def test_the_made_up_scanner_runs_out_of_memory(self):
+        scanner, c = self.warm()
+        self.previewed(scanner, c, 1)
+        for _ in range(MEMORY):
+            scanner._store([b"left"])
+        with c.step("frames"), self.assertRaises(r.ScannerError):
+            c.fine(r.Fine(1, (0, 0, 0)))
+        self.assertEqual(scanner.errors, [0x3205])
 
     def test_a_carrier_that_asks_for_a_program_gets_no_answer(self):
         scanner, c = self.started()

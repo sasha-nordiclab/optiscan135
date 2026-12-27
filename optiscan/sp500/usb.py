@@ -18,8 +18,8 @@ VENDOR_ID, PRODUCT_ID = 0x04CB, 0x6121
 CLAIM_TIME = 0.5  # seconds macOS may take to show an interface after the configuration was set
 
 
-class NotFound(Exception):
-    pass
+class NotFound(LinkError):
+    """No scanner that can be used on USB, or not yet."""
 
 
 class Usb:
