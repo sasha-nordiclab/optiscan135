@@ -64,7 +64,22 @@ EXPORT_EXT = {"tiff-prophoto": "tif", "tiff": "tif", "dng": "dng"}  # the others
 EXPORT_ROWS, EXPORT_ROWS_MENDING, EXPORT_MENDED = 0.9, 0.1, 0.95
 
 
+class Stopped(Exception):
+    """The person stopped the export (Exports.stop_export)."""
+
+
 class Exports:
+    export_stop = False  # Stop was pressed: the running export ends at its next step
+    export_stopped = False  # the last export was ended that way
+
+    def stop_export(self) -> bool:
+        """Ends the running export at its next step (a block of rows, a piece of the dust repair, a file). The files
+        of the frames already written stay; what was begun of the frame in work is taken away. False when none runs."""
+        running = self.export_lock.locked()
+        if running:
+            self.export_stop = True
+        return running
+
     @staticmethod
     def unused(path: Path) -> Path:
         """`path`, or with "-v2", "-v3"... before its ending when such a file is there: an export never writes over the one before."""
@@ -119,10 +134,13 @@ class Exports:
         written three ways), and for the two spaces together the frame is rendered once and burned twice: the files
         are those of one export per format, byte for byte. The dust repair is laid in once per space, before any
         file of it is written. Returns for each target {"format", "files", and "note", "optisave" when there is
-        something to say}; None when another export is running. export_state follows the rows of the frame."""
+        something to say}; None when another export is running. export_state follows the rows of the frame. An export
+        that was stopped (stop_export) returns what it had written, and export_stopped says so."""
         if not self.export_lock.acquire(blocking=False):
             return None
         _running.append(self.dir)
+        self.export_stop = self.export_stopped = False
+        begun = []  # the files of the frame in work
         try:
             from optiscan import tiff
 
@@ -149,7 +167,12 @@ class Exports:
             raw, dev = [j for j in jobs if not j["space"]], [j for j in jobs if j["space"]]
             spaces = [sp for sp in ("srgb", "prophoto") if any(j["space"] == sp for j in dev)]  # sRGB first: the dust repair is made on it
 
+            def go_on():
+                if self.export_stop:
+                    raise Stopped
+
             def say(**now):  # only this thread writes the state while the export runs, and always as one new dict
+                go_on()
                 self.export_state = {**self.export_state, **now}
 
             def rows(lo, hi):  # develop's progress(done, in all) as the share lo..hi of the frame; the bar never goes back
@@ -159,11 +182,13 @@ class Exports:
             def work(samples, data):
                 pitch = develop.pitch_dpi(self.dpi, data.shape[1])
                 for i, n in enumerate(numbers, 1):
+                    go_on()
                     own = self.settings(n)  # read once: an edit made while the frame is written does not part the picture from its key
                     s = self.look(own)
                     label = self.labels[n - 1] if n <= len(self.labels) else n  # the number on the film
                     window = self.windows[n - 1]
                     path = {id(j): self.unused(j["folder"] / f"{j['stem']}-{label}.{j['ext']}") for j in jobs}
+                    begun[:] = path.values()
 
                     def done(job, p):
                         job["out"]["files"].append(str(p.relative_to(self.dir)) if p.is_relative_to(self.dir) else str(p))
@@ -197,6 +222,7 @@ class Exports:
                                          "of": len(numbers), "what": "developing", "done": 0, "total": 0, "share": 0.0,
                                          "file": path[id(lead)].name, "started": self.export_started}
                     for job in raw:  # the scanner's samples as they are: nothing developed, no dust repair, no grain
+                        go_on()
                         self._dng(data, n, s, label, path[id(job)])
                         done(job, path[id(job)])
                     if dev:
@@ -234,7 +260,14 @@ class Exports:
                     self.export_ends.append(time.time())
                     self.exported(n, own, bool(dev))
 
-            self.with_pass(work)
+            try:
+                self.with_pass(work)
+            except Stopped:
+                self.export_stopped = True
+                written = {self.dir / f for j in jobs for f in j["out"]["files"]}
+                for p in begun:  # a file of the frame in work that is whole is kept
+                    if p not in written:
+                        p.unlink(missing_ok=True)
             for kind, said in self.export_dust.items():  # once for a frame, whatever the number of its spaces
                 first = {}
                 for e in said:
@@ -349,7 +382,9 @@ class Exports:
             self.export_dust["unrepaired"].append({"frame": label, "why": str(e) or type(e).__name__})
             return None
 
-        def progress(done, total):  # an export that could be stopped would raise from here
+        def progress(done, total):
+            if self.export_stop:
+                raise Stopped
             self.export_state = {**self.export_state, "what": "dust", "done": done, "total": total}
 
         def touch(words):
@@ -359,6 +394,8 @@ class Exports:
             try:
                 if marks.mend(n, s, words, space, frame, progress):
                     self.export_dust["repaired"].append(label)
+            except Stopped:
+                raise
             except Exception as e:  # whatever goes wrong here, the file is written all the same
                 self.export_dust["unrepaired"].append({"frame": label, "why": str(e) or type(e).__name__})
 

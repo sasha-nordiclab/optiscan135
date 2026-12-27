@@ -340,6 +340,8 @@ async function run(numbers) {
   }
   running = true;
   $("ex-go").disabled = true;
+  $("ex-stop").disabled = false;
+  $("ex-stop").textContent = "Stop";
   const done = [];
   try {
     await window.optiscanSave?.();
@@ -369,15 +371,16 @@ async function run(numbers) {
     // one answer for all the targets: the time and the dust are of the whole export, said with the first
     list.forEach((t, i) => done.push({ t, out: { ...out.results[i], seconds: i ? 0 : out.seconds, ...(i ? {} : { dust: out.dust }) } }));
     const files = done.reduce((n, d) => n + d.out.files.length, 0), seconds = done.reduce((n, d) => n + d.out.seconds, 0);
+    const end = out.stopped ? "Export stopped" : "Exported";  // stopped: the frames written until then are whole files
     const where = done.map((d) => `${SHORT[d.t.format]}: ${d.t.folder ? d.t.folderText || d.t.folder : `export/${SUB[d.t.format]} beside the scan`}`).join("; ");
     const title = done.map((d) => d.out.files.join(", ") + (d.out.note ? `. ${d.out.note}` : "")).join("\n");
     const dust = dustText(done);  // said in the line itself, not in its tooltip: dust left in a file is to be seen
     const small = done.flatMap((d) => (d.out.optisave || []).map((o) => `${o.frame}: ${Math.round(100 * o.scale)} %`));
     const saved = done.some((d) => d.out.optisave) ? `. OptiSave: ${small.length ? `frame${plural(small.length)} ${[...new Set(small)].join(", ")} of the full size` : "every frame needed the full size"}` : "";
-    note(`${files} file${plural(files)} in ${Math.round(seconds)} s. ${where}${saved}${dust ? `. ${dust}` : ""}`, title);
-    $("saved").textContent = `Exported: ${files} file${plural(files)}${dust ? `. ${dust}` : ""}`;
+    note(`${out.stopped ? "Stopped: " : ""}${files} file${plural(files)} in ${Math.round(seconds)} s. ${where}${saved}${dust ? `. ${dust}` : ""}`, title);
+    $("saved").textContent = `${end}: ${files} file${plural(files)}${dust ? `. ${dust}` : ""}`;
     $("saved").title = title;
-    $("ex-delete").hidden = false;  // an export is done: the temporary project can go
+    if (!out.stopped) $("ex-delete").hidden = false;  // an export is done: the temporary project can go
   } catch (e) {
     note(`Export failed: ${e.message}`);
     $("saved").textContent = `Export failed: ${e.message}`;
@@ -388,6 +391,12 @@ async function run(numbers) {
   }
 }
 window.optiscanExport = run;
+// Stop in the box with the bar: the export ends at its next step, and its request answers with what was written.
+$("ex-stop").onclick = async () => {
+  $("ex-stop").disabled = true;
+  $("ex-stop").textContent = "Stopping…";
+  try { await fetch("/api/export/stop", { method: "POST", body: "{}" }); } catch { $("ex-stop").disabled = false; $("ex-stop").textContent = "Stop"; }
+};
 
 // ---------- deleting the project: the strip just scanned is temporary ----------
 // Asked inside the page (a dialog): which folder, how large, that it cannot be undone. Keep is the default, and so is

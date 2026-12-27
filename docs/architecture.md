@@ -116,7 +116,7 @@ sequenceDiagram
     S->>F: cut.json, edit.json, turns.json, dust-marks/
 
     P->>Pg: Export
-    Pg->>S: POST /api/export, then GET /api/export (how far)
+    Pg->>S: POST /api/export, then GET /api/export (how far); POST /api/export/stop ends it
     S->>F: the export folder beside the pass, or the folder chosen
 ```
 
