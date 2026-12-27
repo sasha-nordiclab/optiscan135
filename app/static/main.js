@@ -586,9 +586,14 @@ function buildControls() {
   $("copy").onclick = () => {
     if (undo?.kind === "copy") { undoLast(); return; }
     const before = structuredClone(state.settings);
-    for (let n = 1; n <= state.scan.frames.length; n++) {
-      if (n === state.frame) continue;
-      state.settings[n] = clean({ ...cur(), patch: state.settings[n].patch, rotation: state.settings[n].rotation });
+    const text = (t) => JSON.stringify(clean(t)), copied = (n) => ({ ...cur(), patch: state.settings[n].patch, rotation: state.settings[n].rotation });
+    const others = [];  // the frames whose settings will change
+    for (let n = 1; n <= state.scan.frames.length; n++) if (n !== state.frame && text(state.settings[n]) !== text(copied(n))) others.push(n);
+    // corrections somebody made in them are written over; the step back holds only until the next change
+    const own = others.filter((n) => text(state.settings[n]) !== text({ patch: state.settings[n].patch, rotation: state.settings[n].rotation })).length;
+    if (own && !confirm(`${own} other frame${own === 1 ? " has" : "s have"} corrections of ${own === 1 ? "its" : "their"} own. Copy over them?`)) return;
+    for (const n of others) {
+      state.settings[n] = clean(copied(n));
       dirty.add(n);
     }
     changed(true);

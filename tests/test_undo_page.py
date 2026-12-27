@@ -41,6 +41,18 @@ class UndoPage(unittest.TestCase):
         self.assertEqual(html.count("job = await get('repair');"), 1)  # only the guarded one: the others keep the job they had
         self.assertIn("try { job = await get('repair'); } catch { continue; }", html)
 
+    def test_copy_asks_before_it_writes_over_corrections_of_other_frames(self):
+        js = (STATIC / "main.js").read_text()
+        i = js.index('$("copy").onclick')
+        part = js[i:i + 1400]
+        self.assertLess(part.index("undoLast()"), part.index("confirm("))  # the step back does not ask
+        self.assertLess(part.index("if (own && !confirm("), part.index("dirty.add(n)"))
+
+    def test_the_stop_of_a_scan_of_frames_asks_first(self):
+        js = (STATIC / "scanner.js").read_text()
+        self.assertIn('if (stopper() !== "sc-frames-go") scanFrames(); else if (confirm(STOP_ASK)) stopNow();', js)
+        self.assertIn('if (stopper() === "sc-preview") { stopNow(); return; }', js)  # a preview takes a minute: no question
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -433,7 +433,9 @@ function scanFrames(only, preview) {
   resetLive();
   press("frames", { name: plan.name, frames: picks, mirror: mirror(), ...(preview ? { preview: true } : { ultra: ultra(), half: half() }) });
 }
-$("sc-frames-go").onclick = (e) => { if (e.detail > 1) return; if (stopper() === "sc-frames-go") stopNow(); else scanFrames(); };
+// The Stop of a scan of frames asks first: it sits where Scan was, and a strip takes an hour. Eject stops without a question.
+const STOP_ASK = "Stop the scan? The frames read to the end are kept.";
+$("sc-frames-go").onclick = (e) => { if (e.detail > 1) return; if (stopper() !== "sc-frames-go") scanFrames(); else if (confirm(STOP_ASK)) stopNow(); };
 // The row of the frame shown; marked again when the table is made anew (loadPlan).
 let frameNow = null;
 function markShown() {
