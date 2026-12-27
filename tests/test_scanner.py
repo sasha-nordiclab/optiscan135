@@ -35,7 +35,7 @@ def write_pass(path: Path) -> np.ndarray:
     return data
 
 
-def wait(station, timeout=60.0):  # how long a job may take on a busy machine; it ends when the job does
+def wait(station, timeout=180.0):  # how long a job may take on a busy machine; it ends when the job does
     end = time.time() + timeout
     while station.snapshot()["busy"] and time.time() < end:
         time.sleep(0.01)
