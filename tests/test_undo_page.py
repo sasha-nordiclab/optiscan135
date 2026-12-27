@@ -53,6 +53,14 @@ class UndoPage(unittest.TestCase):
         self.assertIn('if (stopper() !== "sc-frames-go") scanFrames(); else if (confirm(STOP_ASK)) stopNow();', js)
         self.assertIn('if (stopper() === "sc-preview") { stopNow(); return; }', js)  # a preview takes a minute: no question
 
+    def test_a_removed_frame_can_be_put_back_until_the_next_change(self):
+        js = (STATIC / "cut.js").read_text()
+        self.assertIn("function commit() { removed = null;", js)  # any change of the boxes ends it
+        i = js.index("function remove(i)")
+        self.assertIn("commit();\n  removed = { ...gone, from: null };", js[i:i + 200])  # kept after the commit that would end it
+        self.assertIn('$("cut-remove").onclick = () => { if (selected >= 0) remove(selected); else putBack(); };', js)
+        self.assertIn('e.key.toLowerCase() === "z" && removed', js)
+
 
 if __name__ == "__main__":
     unittest.main()

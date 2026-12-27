@@ -69,7 +69,10 @@ function draw() {
   $("cut-count").title = found && cut.found.notes?.length ? cut.found.notes.join("; ") : "";
   const b = boxes[selected];  // lines along the pass, sensor pixels across
   $("cut-chosen").textContent = b ? `Frame ${onFilm(number[selected])}: ${b.x1 - b.x0} × ${b.y1 - b.y0} pixels` : "None: click a box in the pass";
-  $("cut-remove").disabled = !b;
+  const back = removed && !b;  // nothing chosen since the frame went: the button brings it back
+  $("cut-remove").disabled = !b && !back;
+  $("cut-remove").textContent = back ? "Put the frame back" : "Remove this frame";
+  $("cut-remove").title = back ? "Put the frame just removed back where it was (Ctrl/Cmd+Z does the same). Its corrections and dust marks went with it" : "Take the chosen frame out of the cut (the Delete key does the same)";
   $("cut-split").disabled = !b || b.x1 - b.x0 < 2 * minAlong();
   $("cut-merge").disabled = !b || next(selected) < 0;
   if (bad.size) $("cut-note").textContent = "Red boxes overlap another or are too small: not cut yet.";
@@ -106,11 +109,20 @@ function merge(i) {
   commit();
 }
 
+// One step back for a frame removed: its box where it was, as a new frame (the server has dropped its corrections by
+// then). Any other change of the boxes ends it.
 function remove(i) {
-  boxes.splice(i, 1);
+  const [gone] = boxes.splice(i, 1);
   selected = -1;
-  draw();
   commit();
+  removed = { ...gone, from: null };
+  draw();
+}
+function putBack() {
+  if (!removed) return;
+  selected = boxes.push(removed) - 1;
+  commit();
+  draw();
 }
 
 // what a point (in px of the strip box) grabs: {i, zone} with zone one of "move", "top", "bottom", "left", "right", a corner
@@ -204,6 +216,7 @@ function key(e) {
   if (!layer || /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName || "")) return;
   if (document.querySelector("dialog[open]")) return;  // the key is the dialog's: a shortcut recorded in the settings, a button in it
   if ((e.key === "Delete" || e.key === "Backspace") && selected >= 0) { e.preventDefault(); remove(selected); }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && removed) { e.preventDefault(); putBack(); }
 }
 
 // The boxes are kept as they are changed: each change is sent when the hand lets go, the server cuts the frames again
@@ -212,7 +225,7 @@ function key(e) {
 // at once and takes the place of the one being cut (the server gives that one up); only the last one is sent.
 // After a change that numbers the frames anew (one more, one less, two that changed places) main.js makes the row of
 // frames below again (inPlace); from before such a change is sent until then it takes no correction (leaveNumbers).
-let pending = false, sending = false, auto = null;
+let pending = false, sending = false, auto = null, removed = null;  // removed: the frame just taken out, for one step back (putBack)
 let uncut = false;  // no trim on these frames, nobody has cut them (start)
 const POLL = 150;  // ms between two looks at the scan being cut (the answer is small)
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -242,7 +255,7 @@ const AUTO_KEY = "cut_auto";  // in prefs.js: the scan and the windows of the la
 let scanName = "";
 const autoMark = (windows) => `${scanName}|${JSON.stringify(windows)}`;
 let edited = false;  // the boxes were changed by hand since the table opened: no longer what the program found
-function commit() { pending = true; edited = true; send(); }
+function commit() { removed = null; pending = true; edited = true; send(); }
 // The server moves the corrections with the frames when these get other numbers. main.js knows the frames by their old
 // numbers until it has read them again: a turn made meanwhile would be written over another frame's corrections. So what
 // it has is saved under the old numbers first, and then it takes no more ("optiscan:opening") until inPlace.
@@ -326,6 +339,7 @@ function inPlace() {
 }
 function setBoxes(windows) {
   boxes = windows.map(([x0, x1, y0, y1], i) => ({ x0, x1, y0, y1, from: i + 1 }));
+  removed = null;  // found or cut anew: the place it had is no longer its place
   if (selected >= boxes.length) selected = -1;
   draw();
 }
@@ -401,7 +415,7 @@ $("cut-trim").onchange = () => {  // the boxes move at once; the frames are cut 
   pending = { trim };
   send();
 };
-$("cut-remove").onclick = () => { if (selected >= 0) remove(selected); };
+$("cut-remove").onclick = () => { if (selected >= 0) remove(selected); else putBack(); };
 $("cut-split").onclick = () => { if (selected >= 0) split(selected); };
 $("cut-merge").onclick = () => { if (selected >= 0) merge(selected); };
 $("cut-reset").onclick = async () => {
