@@ -1,4 +1,4 @@
-# The tests run against recordings of the scanner (captures/), so no scanner is needed.
+# The tests run against recordings of scanners (captures/, recordings/), so no scanner is needed.
 name: tests
 on:
   push:

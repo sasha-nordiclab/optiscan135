@@ -13,7 +13,7 @@ clear-halt requests the vendor sends last are left out.
 The move is made in the step of optiscan/plustek/chip/moves.py (half steps as recorded, eighth
 steps in the commands; `--half-step-moves`).
 
-Run on the scanner once, 2026-12-07: the move took 0.915 s and brought the
+First run on the scanner 2026-12-07: the move took 0.915 s and brought the
 holder out to the slot (docs/protocol.md,
 "Quit after a scan"). It leaves the chip initialised (reg 0x31 = 77), so
 the cold start cannot follow without the scanner being switched off and on.

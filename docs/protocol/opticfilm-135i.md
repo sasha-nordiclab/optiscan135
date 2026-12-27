@@ -9,7 +9,7 @@ are explained there.
 
 From the installer `OpticFilm135i_V2.8.8.2_12L` (QuickScan Plus 2.8.8.2,
 `ScanApi` built 2025-11-18, x86_64 and arm64; the driver read everywhere else
-in this file is the one of QuickScan Plus 2.5.3.2, built 2020-06-05) and the
+in these notes is the one of QuickScan Plus 2.5.3.2, built 2020-06-05) and the
 help guide of the 135i, version 1.3. Unpacked and read, not installed, not
 run. **[cfg]** **[mac]**
 
@@ -31,8 +31,8 @@ run. **[cfg]** **[mac]**
   - The last number of `AREASHADING` is 0 (the 135 has 1).
   - Reg 0x90 = 00 2a f8 in every mode: `EXPB` = 11000, with reg 0x17 left at
     0c (`TGMODE` 0) and nothing written to `EXPR` and `EXPG`. What `EXPB`
-    does with `TGMODE` 0 is not known; by the arithmetic of "Exposure per
-    colour" it would leave blue 3000 of the 14000 ticks, which fits no
+    does with `TGMODE` 0 is not known; by the arithmetic of ["Exposure per
+    colour"](exposure.md#exposure-per-colour-read-2026-12-07-tried-once-that-day) it would leave blue 3000 of the 14000 ticks, which fits no
     reading of the film's colours, so the register most likely serves the infrared lamp
     there: its on-time within the line, if the lamp hangs on the chip's
     output for the blue exposure. The driver's code does not say so: it
@@ -55,7 +55,8 @@ run. **[cfg]** **[mac]**
   write (reg 0x19). So the register set of `calibrate --sensor-speed 1` is
   one the vendor does use, on the 135i. The guide gives the 135 a hardware
   resolution of 3600 and the 135i 7200: whether the sensor of the 135 has
-  the second row of pixels is still not known.
+  the second row of pixels is still not known. (It has, by the trials of
+  2026-12-07 and 08: ["Sensor speed 1 on the scanner"](sensor-rows.md#sensor-speed-1-on-the-scanner-2026-12-07-1930).)
 - The guide: the 135i takes about 360 s for a strip at 3600 with infrared
   and 25 minutes at 7200, the 135 about 205 s at 3600; 7200 is offered on
   64-bit Windows only. Nothing in it about exposure or calibration.
@@ -104,7 +105,7 @@ the vendor's strip at 3600 on the 135 (`usb-20261207-005531-full-strip-3600`). *
 - **There is no infrared in them.** Reg 0x32 bit 5 is never set in any recording. The pass called infrared has the
   registers of the plain one (only one gain code of the front end is one step off), the same 36219 lines in the same time
   and a visible-light picture. Whether the option was off in the program, or this version makes no infrared pass with it,
-  the recording does not say. So nothing above about infrared is confirmed or refuted.
+  the recording does not say. So nothing in ["How the 135i scans infrared"](infrared.md#how-the-135i-scans-infrared-read-2026-12-12) is confirmed or refuted.
 - The order of the work is that of the 135: wake, the two moves of the load, the gain and offset search on lines of 512
   and 5184 pixels, 128 dark lines (reg 0x03 = 20) and 128 white ones, the pass with reg 0x01 = 23 and 0x02 = 30, the move
   out. The load is made of the same two moves (FEEDL 6690, then 71490) and reg 0x101 goes through the same values.
@@ -318,7 +319,7 @@ sequences follow (7200, 600, 2400, a cancel, an empty holder are on record from 
 **On an owner's scanner** (2026-12-20, Scanner Tester 0.6.1; `recordings/135i-schabert68/run4`): whole scans at 1200
 (12073 lines, pass 45.1 s, way home 15.3 s) and 3600 (36219 lines, 135.2 s, 15.3 s), then the quit and the eject (0.88 s
 each). The load took the holder in 3 times of 5; twice reg 0x101 read f8 for f0 after the way in (the holder still on the
-home sensor), as in "Two loads that failed"; cause not known. The scan with infrared came as far as the white lines (infrared
+home sensor), as in "Two loads that failed" (["Holder load"](session.md#holder-load)); cause not known. The scan with infrared came as far as the white lines (infrared
 48300, 34100, 37900; colour 50800, 51300, 51500) and gave up there: reg 0x100 read f1 and 0x101 dd 0.5 ms after the scan bit was
 cleared, where the recording has f0. It now waits for the chip (`Scan._white_lines_end`). A scan given up there leaves the
 holder inside; `start.BringOut135i` (`out`) is written for it, for a scanner switched off and on with the holder in it (gpio
@@ -454,7 +455,7 @@ its trace tests pass unchanged.
   lines. The shading table is 21352 bytes announced. A read request asks for as many lines as fit 0x80000
   bytes: 49 (16 at 3600, on the 135 too). The replay with reads and pauses passes on both.
 - **The other resolutions** (`session._DPIS_135I`, written 2026-12-22; 7200 is behind the step `ultra` besides; none of 600,
-  1800, 2400 and 7200 was sent to a scanner). The third owner's `ladder` (600, then 1800 and 2400 as later scans) and `top`
+  1800, 2400 and 7200 was sent to a scanner; since then 7200 ran whole, 2026-12-22: ["The second run"](#the-second-run-of-our-driver-on-that-135i-2026-12-22-scanner-tester-0100-hw)). The third owner's `ladder` (600, then 1800 and 2400 as later scans) and `top`
   (`recordings/135i-jlwilliamsomaha`) are replayed with their reads and pauses. `MAXWD` = 10807 + pixels / 4 up to 1800,
   pixels / 2 above. At 600 regs 0x3b-0x3c are 02 00.
 
@@ -476,7 +477,8 @@ its trace tests pass unchanged.
   fc) and the register line of the move carried `EXPB` of an earlier scan (regs 0x91-0x92 = 2a f8); ours sends
   the quit's line (zeros) and takes the status with the lamp on or off.
 - **A second scan in a session** (`session.later`, `after_pass=True` of `calibrate.FrontEnd`, `scan.Scan` and
-  `toggle.ToggleScan`; written 2026-12-22 behind the step `again`; sent to no scanner) calibrates anew and differs from a
+  `toggle.ToggleScan`; written 2026-12-22 behind the step `again`; sent to no scanner; the plain scan ran that day, after a whole and after a
+  stopped one: ["The second run"](#the-second-run-of-our-driver-on-that-135i-2026-12-22-scanner-tester-0100-hw)) calibrates anew and differs from a
   first one in two things. The scan-mode table goes in rising order, regs 0x90-0x92, 0x03, 0x31, 0x88 and 0x89 last and regs
   0x8a-0x8f not at all. Reg 0x2b of the shots before the white lines is reckoned for 8 lines where a first scan has 1; an
   earlier reading here took it for what the last scan had left. Reg 0x101 reads f8 before it and dc after the reset of the front end.
@@ -490,7 +492,8 @@ its trace tests pass unchanged.
 - **Reg 0x32 after a scan** follows its resolution: 95 at 1200 to 3600 and after the scan with infrared, 8d at 600, 15 at
   7200 (the home sensor selected; 97, 8f, 17 with the loader's). The quit takes each (`163231-top`; `082425-irpreview` for a
   stopped scan at 600, from e8).
-- **The load after a scan and its eject** (`load.Reload135i`, the step `reload`; written 2026-12-22, sent to no scanner). Four
+- **The load after a scan and its eject** (`load.Reload135i`, the step `reload`; written 2026-12-22, sent to no scanner; it ran that day:
+  ["The second run"](#the-second-run-of-our-driver-on-that-135i-2026-12-22-scanner-tester-0100-hw)). Four
   recordings of the second unit: QuickScan's `093954-empty` 6.21 s, `094146-cancel` 5.82 s and `093142-panorama` 7.49 s,
   VueScan's `221505-panorama` 92.2 s, the last two after a stopped scan. The eject leaves reg 0x32 = 9f. The load writes 9d,
   both moves with the long register line (`LPERIOD` 14000, regs 0x91-0x92 = 2a f8) and the fast table of the scan clock
@@ -558,12 +561,14 @@ brings the holder home) run on a 135i's numbers (`scan.Scan.own`, `session.Shape
   Every call is behind the gate (steps `preview` and `frames` for the passes) and logged into `135i-logs` of the
   scans folder. A second run of passes with the holder home (another preview, frames after a way home) is calibrated as a later
   scan of the session and needs the step `again`; a load straight after an Eject needs `reload`; `out` brings out a holder the
-  scanner was switched on with. Each has run on made-up scanners only. In a build without `again` and `reload` it goes as
+  scanner was switched on with. Each has run on made-up scanners only. (The three steps ran on 2026-12-22 as commands of the Scanner
+  Tester: ["The second run"](#the-second-run-of-our-driver-on-that-135i-2026-12-22-scanner-tester-0100-hw).) In a build without `again` and `reload` it goes as
   before: Eject, Connect, the holder in again.
 - **What it is asked for** (`Driver135i.limits`): the frames at 3600 or 1800, no pass over the whole holder, exposure 8 at the
   longest; a pass planned longer is made at 8. At 300 dpi a pass at an exposure below 1.30 is made at 1.5: the steps up to
   speed go into one byte, and at 1.29 they are 256. What was changed is told in "notes" of the result, and each pass
   keeps the exposure planned under "asked". No exposure of ours above 2 has run on a 135i; VueScan's passes at 3 are on record.
+  (Exposure 4 ran on 2026-12-22: ["The second run"](#the-second-run-of-our-driver-on-that-135i-2026-12-22-scanner-tester-0100-hw).)
 - Where the pictures of the passes lie was taken from the 135 (`frames.PREVIEW_LATE`, `FAR_END_EARLY`, `PREVIEW_EARLY`) and is
   measured now for one run ("Where the pictures of a strip lie" below); the editor places the frames by the preview.
 
@@ -774,7 +779,7 @@ What it showed, and what was written for it the same day (on made-up scanners on
   good load the home sensor goes out after 0.65 s (d1). The holder has not moved. The motor stop leaves 031=f7 032=1d 100=f0 101=d8
   002=08 033=8e: the stage "not taken in". From there `load` selects the loader's sensor again (`load.LoaderSensor135i`), waits for
   the holder and makes the warm load (`Load135i(again=True)`); before, the scanner had to be switched off. The two loads of
-  "Two loads that failed" on the 135 read the same (d9, f9, f8).
+  "Two loads that failed" on the 135 read the same (d9, f9, f8; ["Holder load"](session.md#holder-load)).
 - **A holder still being pushed** when the load reads the state (032=1b 100=70 101=f0; two loads refused) is waited for, 5 s at most.
 - **Taken out after the start** (031=ff 032=1b 100=70 101=f0, "started, holder out"): the load waits for it.
 - **Taken out of a closed scanner and put back**: reg 0x101 = d8, reg 0x32 = 07. **Closed after a stopped scan**: 101=e8. Both have the
@@ -784,6 +789,7 @@ What it showed, and what was written for it the same day (on made-up scanners on
   step `reload` loads the next holder from there at once, as the vendor's program does ("The load after a scan and its eject").
 - **`out`** brought the holder out and stopped only because reg 0x32 read 1f after the move: bits 3 and 4 are set once the motor has
   run. The scanner then reads "started, holder", and the load that followed went through. With the check corrected `out` has not run.
+  (It ran on 2026-12-22, with the holder in the slot and deep inside: ["The second run"](#the-second-run-of-our-driver-on-that-135i-2026-12-22-scanner-tester-0100-hw).)
 
 **Where the pictures of a strip lie: one rule for both models** (`framescan.ahead_of`). The three passes of the 135i lay 118 lines
 before, 2 and 102 lines after the lines they were sent over, where the 135 has a steady 230; the plan sent all of them 230 early, and
@@ -794,7 +800,7 @@ gives 115, 0 and -104 for the 135i, and for the runs of the 135 of 2026-12-13 23
 forward after a crossing (242 measured). `from_where` now plans each frame's stretch by its own passes, on both models; passes back
 and forth over a frame take 104 lines more so that both have it whole. Not changed, for want of a measurement: runs that begin at the
 home sensor without a preview, the passes at 7200 (`ultra_weave`) and the preview of the frames (`preview_weave`). Not run on either
-scanner; the 135i's figures are from one run, read off copies of 12 lines a step. Its preview lies 87 to 135 lines before a whole
+scanner (it has since on the 135i, 2026-12-22, six frames in a row: ["The second run"](#the-second-run-of-our-driver-on-that-135i-2026-12-22-scanner-tester-0100-hw)); the 135i's figures are from one run, read off copies of 12 lines a step. Its preview lies 87 to 135 lines before a whole
 pass at 3600 (the 135: 97). The infrared pass forward lay 92 lines after its colour frame backward.
 
 **Every pass of a frame forward** (`from_where(..., forward=True)`, written 2026-12-25, not run on a scanner as a run). The holder
@@ -820,8 +826,6 @@ exposure and the shading table to 81920, 83968, 87552 (`scan.flat`), so that fil
 exposure 1, 0.46 at 2, 0.90 at 3.9 and over it at 5 (`picture/fill.py`, `scale_of`; by the 135's numbers it was shown as 0.72 at
 3.9). Open light in its own white line is about 22300, 30700, 27900 on the measure of `meter.OPEN_UNIT`. How full a pixel can get
 nobody has measured on a 135i: the exposures are planned with the 135's number, and the editor names it as not measured.
-
-### Pins that differ from one 135i to another (2026-12-21)
 
 ### The second run of our driver on that 135i (2026-12-22, Scanner Tester 0.10.0) **[hw]**
 
@@ -851,6 +855,10 @@ scanner stood elsewhere. For the first time on a real 135i:
   So exposure 2 takes most of what there is to take in the light parts, 4 still helps in the dense ones.
 
 Not seen yet: a load that is asked for again after the rollers missed, the app itself on a 135i, and any of this on a second unit.
+(Since then: the app of `trial-3` previewed and scanned on this first unit the same day, but its page showed nothing; another owner's 135i, none of
+the three in the table below, ran the app from the sources, with changes of the owner's, on Windows 11 on 2026-12-23, by the owner's report: `docs/plan.md`, item 3.)
+
+### Pins that differ from one 135i to another (2026-12-21)
 
 A third owner's 135i (Apple silicon Mac, QuickScan Plus 2.8.8.1, Scanner Tester 0.5.0; `recordings/135i-jlwilliamsomaha`,
 the analysis in `journal/2026-12-21/135i-jlwilliamsomaha.md`) reads two registers otherwise than the first owner's:
@@ -936,7 +944,8 @@ ours did twice on the first unit.
   (schabert68 2026-12-17 at 87.5 s, jlwilliamsomaha at 54.0 s) have another load after an eject, with the lamp on and a whole
   register table before the way in (reg 0x32 1f to 1d, 0x03 = 30, 0x101 dd, d5, f5, f4, then d5, dd, dc): both in a session
   with no scan. That form is not written.
-- **The next Scanner Tester** (written 2026-12-22, not released, run only on made-up scanners): the holder in the slot at power-on
+- **The next Scanner Tester** (written 2026-12-22, not released, run only on made-up scanners; it became 0.10.0, and all of these steps ran
+  that day: ["The second run"](#the-second-run-of-our-driver-on-that-135i-2026-12-22-scanner-tester-0100-hw)): the holder in the slot at power-on
   (`out`), two scans and two previews with the holder left inside, a scan after a stopped one (`again`), the next strip
   straight after an eject (`reload`), a holder left inside on purpose, 7200 (`ultra`). The steps and what each is to answer:
   `docs/plan.md`, item 3.

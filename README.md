@@ -155,6 +155,8 @@ your own risk.** The project is not affiliated with Plustek.
   Windows one owner has scanned with a 135i, from the sources; the builds themselves have not met a scanner yet ([docs/linux-windows.md](docs/linux-windows.md)).
 
 If the holder ever gets stuck: switch the scanner off, wait 30 seconds, switch it on and press Eject.
+Is it still inside? On a 135 do the whole round once more; on a 135i press Eject again, it comes out an inch at a time. On an 8200i or
+8300i the holder has no motor: pull it out by hand.
 
 ## When something goes wrong
 
@@ -199,6 +201,8 @@ file in it:
 The three pages to begin with: [how the parts fit together](docs/architecture.md), [recipes](docs/how-to.md) and
 [what the words mean](docs/glossary.md). How the scanner works, with the source of every fact, is in the
 [protocol notes](docs/protocol.md); the rules for anything that moves the motor are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Python 3.11 or newer; libusb from Homebrew on a Mac ([on Linux](docs/linux-windows.md#from-the-sources-on-linux)):
 
 ```bash
 git clone https://github.com/sasha-nordiclab/optiscan135 && cd optiscan135

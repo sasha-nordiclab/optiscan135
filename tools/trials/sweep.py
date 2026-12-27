@@ -3,7 +3,7 @@ to line and cut-off of open light at each set of gain codes and line period.
 
     python3 tools/trials/sweep.py local/captures/sweep-<time>
 
-Needs numpy (the system python3 has it). Nothing here talks to the scanner.
+Needs numpy (it comes with the extra "editor"). Nothing here talks to the scanner.
 
 Per block and channel (red, green, blue), over the pixels that see the light:
 

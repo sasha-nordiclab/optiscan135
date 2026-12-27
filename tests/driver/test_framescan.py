@@ -1,6 +1,6 @@
 """The scan frame by frame against a model of the scanner. No recording has
-such a scan and none has been run: the model answers as the recordings and
-the runs on the scanner did for the parts they share (status bits around a
+such a scan; it has run on the scanner since 2026-12-07 (docs/protocol/passes.md).
+The model answers as the recordings and the runs on the scanner did for the parts they share (status bits around a
 scan with motor power off, a fast move, a pass, the return to the home
 sensor), so this shows that the sequence hangs together, not that the scanner
 agrees."""
@@ -75,7 +75,7 @@ class Model:
                     self.regs[0x33] = self.regs.get(0x33, 0x0E) | 0x20
                 elif reg == 0x01 and self.regs[0x01] & 0x01 and not v & 0x01 and self.data:
                     self.data, self.cut = 0, True       # ended early without AGOHOME: the motor stops where the holder is
-                                                        # (a guess: no cancel in such a pass has run on the scanner)
+                                                        # (Stop in such a pass has run on the scanner, 2026-12-13)
                 self.regs[reg] = v
 
     cut = False
@@ -228,7 +228,7 @@ class FrameByFrame(unittest.TestCase):
 
 
 class Preview(unittest.TestCase):
-    """The frames by quick passes at 300 dpi: not the vendor's; run once on the scanner (docs/protocol.md)."""
+    """The frames by quick passes at 300 dpi: not the vendor's; run on the scanner since 2026-12-10 (docs/protocol.md)."""
 
     FRAMES = [{"window": [3648, 8760, 939, 4430], "pixels": [919, 4450], "sweep": [3, 8]},
               {"window": [9012, 14124, 944, 4431], "pixels": [924, 4451], "sweep": [3]}]
@@ -430,7 +430,8 @@ class Model135i(Model):
 
 
 class OnA135i(unittest.TestCase):
-    """The 135's passes and moves with a 135i's numbers (optiscan/plustek/sequences/scan.py, `own`). Never run on a 135i."""
+    """The 135's passes and moves with a 135i's numbers (optiscan/plustek/sequences/scan.py, `own`). Such passes ran on an
+    owner's 135i on 2026-12-21 and 22."""
 
     PASSES = [{"first_line": 0, "lines": 3018, "exposure": 1.5, "dpi": 300, "home": True, "stay": True},
               {"first_line": 30000, "lines": 5500, "exposure": 3, "here": True, "reverse": True, "stay": True},

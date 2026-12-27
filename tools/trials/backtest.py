@@ -4,7 +4,7 @@ pixels?
 
     python3 tools/trials/backtest.py local/scans/<time>-backtest
 
-Needs numpy (the system python3 has it). Nothing here talks to the scanner.
+Needs numpy (it comes with the extra "editor"). Nothing here talks to the scanner.
 
 frame-1.raw ... frame-N.raw are the passes as the scanner sent them; passes.json
 (when there) says which ran backwards (key "reverse"), otherwise pass 1 is

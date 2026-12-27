@@ -19,8 +19,9 @@ calibration (["Sensor speed 1 on the scanner"](#sensor-speed-1-on-the-scanner-20
   at 7200 per inch, twice the 5184 pixels of a line. With `StaggeredLine` -4
   this reads like a sensor of two rows of 3600 per inch set half a pixel
   apart, 7200 per inch across when both are read. Whether this scanner's
-  sensor is one is not known.
-- `SoftwareAverage` 1, `MULTITG` 0, `MultiExposure` 1 (see ["Longer exposure"](exposure.md#longer-exposure-in-the-vendor-driver-read-2026-12-07-not-tried)).
+  sensor is one is not known. (It is: ["Sensor speed 1 on the scanner"](#sensor-speed-1-on-the-scanner-2026-12-07-1930),
+  ["A pass at sensor speed 1 on the scanner"](#a-pass-at-sensor-speed-1-on-the-scanner-2026-12-08-1030).)
+- `SoftwareAverage` 1, `MULTITG` 0, `MultiExposure` 1 (see ["Longer exposure"](exposure.md#longer-exposure-in-the-vendor-driver-read-2026-12-07)).
 - The driver has the code for such a sensor. `CAsic::SensorDpi` is `HWDPI`
   (7200); the resolution across is that divided by the sensor speed.
   `CScan::SetScanBuf`: when the resolution asked equals the sensor's, the odd
@@ -217,7 +218,7 @@ whole pass and the scan frame by frame each ran on the scanner once (below).
   ends as at speed 2, the chip bringing the holder home, and then writes the
   registers of speed 2 back as the end of a whole pass does, so that the
   eject can follow (it reads reg 0x32 = 9d). Written 2026-12-11; not run on
-  the scanner.
+  the scanner. (It ran that evening, frame 4 in ["Both rows by default"](#both-rows-by-default-the-normal-scan-and-ultra-resolution-2026-12-11).)
 - The stripe correction of the pictures smooths over a number of pixels, so
   on a pass at 7200 across it reaches half as far over the film. Not
   adjusted.

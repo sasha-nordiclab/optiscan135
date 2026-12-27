@@ -1,6 +1,8 @@
 # Infrared and dust
 
-The infrared bit on a 135, how a 135i scans infrared, and how its picture is read for dust.
+The infrared bit on a 135, how the vendor's program scans infrared on a 135i, and how that picture is read for dust. Our own
+infrared passes are with their scanners: [the 135i](opticfilm-135i.md#the-scan-with-infrared-toggle-written-2026-12-19),
+[the 8200i and 8300i](opticfilm-8200i.md).
 
 Part of the [protocol notes](../protocol.md); the marks in square brackets that say where a statement comes from
 are explained there.
@@ -37,7 +39,8 @@ without it. Before that the bit was set once from the state after `start`
 
 So what switches the infrared lamp of the 135i lights nothing the sensor of
 the 135 sees: no lamp, or none on that output of the chip. Which of the two
-cannot be told from the outside.
+cannot be told from the outside. (Opened on 2026-12-11: the places for infrared LEDs on the lamp board, D1, D3, D5, D7 and
+D9, are empty: ["The sweep with the slot empty"](exposure.md#the-sweep-with-the-slot-empty-2026-12-11).)
 
 ## How the 135i scans infrared (read 2026-12-12)
 
@@ -85,7 +88,7 @@ the infrared pass laid on the visible one, a mask of the defects and their place
 
 ## Infrared lines of a 135i read for dust (2026-12-18)
 
-The infrared pass of the section above (`-230855-infrared`) cut into its two pictures and given to
+The infrared pass `-230855-infrared` (["Recordings of a 135i with VueScan"](opticfilm-135i.md#recordings-of-a-135i-with-vuescan-read-2026-12-18)) cut into its two pictures and given to
 `optiscan/picture/infrared.py`, until then tried on made-up data only. The reads of 497664 bytes (16 lines of 5184
 pixels, 3 channels, 16 bits) are the image; the even lines are infrared, the odd ones colour, 5280 pairs. The script
 and the pictures are in `local/owners/135i-alfonscarpio/ir/`. **[trace]**
@@ -173,7 +176,8 @@ No scanner was asked; the one frame of the section above is all the real data. *
   `infrared` (on unless false) and `infrared_mode`, "toggle" (lines alternate in one pass, the only way recorded) or
   "separate" (a pass of its own on the way back, never tried). `scanner.infrared_choice(scans, model)` in
   app/scanning/scanner.py is where a scan of a 135i has to read them; nothing reads the mode yet. Off, the Dust window puts
-  no marks in by itself.
+  no marks in by itself. (Since 2026-12-19 a scan reads it; the separate pass ran on an owner's 135i on 2026-12-21, one frame at
+  1800: ["An infrared pass of its own"](opticfilm-135i.md#an-infrared-pass-of-its-own-written-2026-12-19-on-no-recording).)
 - The stand-in scan `local/scans/135i-ir-20261217` (not in the repository) is that frame cut with `write_toggle`.
 - Not done: the repair from these marks judged by eye; a second frame; other resolutions (the lag is of 3600 only).
 

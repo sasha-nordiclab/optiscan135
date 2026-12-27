@@ -22,7 +22,7 @@ Known:
   by this driver. The pass has reg 0x02 = 30 (AGOHOME | MTRPWR) and the chip
   brings the holder home by itself after the last line.
 
-The sequence, one calibration (as in "Frame by frame"): pass 0 forward over
+The sequence, one calibration (as in ["Frame by frame"](passes.md#frame-by-frame-written-2026-12-07-run-that-day-by-frametest-and-once-by-scan---plan)): pass 0 forward over
 `--lines` lines (default 1600) from `--first-line` (default 3338), the chip's
 own return; pass 1: the fast move to `first_line + lines`, the same pass with
 reg 0x02 = 34 (the pass's 30 plus MTRREV) and nothing else changed, the same
@@ -223,7 +223,7 @@ reads something unexpected): switch the scanner off and on, then `eject`.
 Command `backtest --sweeps 2,6 --lines 5500`, run once, output
 `local/scans/20261207-212350-backtest`. Film in the holder. The first `load` of
 that session failed in the known way (reg 0x101 d9, f9, f8 on the forward move;
-see "Two loads that failed"); after a power cycle, with `load` started before
+see "Two loads that failed" in ["Holder load"](session.md#holder-load)); after a power cycle, with `load` started before
 the holder was pushed in, it passed.
 
 - Calibration: gain codes [4, 0, 0], offsets [37, 40, 41]. Dark lines at
@@ -297,7 +297,7 @@ Command `backtest --sweeps 2,2,2 --pause 5`, run once, output
 
 The aim: every colour of every frame with as much light as it can take. The
 chip's own exposure per colour reaches only 1.5 times between the channels
-("Exposure per colour"), so the light is given by whole passes instead. Not the
+(["Exposure per colour"](exposure.md#exposure-per-colour-read-2026-12-07-tried-once-that-day)), so the light is given by whole passes instead. Not the
 vendor's sequence. Everything at 3600 dpi in quarter steps: more lines along
 (7200) add no detail, and there is no pass at sensor speed 1.
 

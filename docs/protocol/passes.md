@@ -67,8 +67,8 @@ What a pass can be given, from what is known so far:
 
 - one exposure for the three colours (the line period; one lamp). The chip
   can expose each colour for its own time, but the vendor does not switch
-  that on here, and whether the sensor has it is not known ("Exposure per
-  colour" below);
+  that on here, and whether the sensor has it is not known (it has, by the
+  trial of the same day: ["Exposure per colour"](exposure.md#exposure-per-colour-read-2026-12-07-tried-once-that-day));
 - gain codes, which do not change the noise: the dark noise grows with the
   gain (44, 35, 41 counts at codes 27, 12, 22; 73, 58, 70 at 47, 37, 43: 1.66
   times, the gains differ by 1.70). They only decide where the converter runs
@@ -109,7 +109,7 @@ calibration out, but in this build the flag is cleared right before it is
 looked at, so the whole calibration always runs. So a second scan of the
 vendor's would send what `--after-pass` sends; no recording shows one.
 `prescan --after-pass` and `scan --after-pass` without `--plan` have not been
-run.
+run. (The second has since, 2026-12-08: ["The modes against each other"](pictures.md#the-modes-against-each-other-and-against-the-vendor-program-2026-12-08).)
 
 ## Frame by frame (written 2026-12-07, run that day by `frametest` and once by `scan --plan`)
 
@@ -347,7 +347,7 @@ noise against the first pass alone, red, green, blue: frame 2 0.75, 0.76,
 ## The pass at 7200 lines per inch on the scanner (2026-12-07 19:46)
 
 `scan --dpi 7200` after `load`, film in the holder, everything else at its
-default, so exposure 2 and not the 1 of the arithmetic above: a line every
+default, so exposure 2 and not the 1 of the arithmetic (["Sensor speed 1 on the scanner"](sensor-rows.md#sensor-speed-1-on-the-scanner-2026-12-07-1930)): a line every
 11.2 ms. `local/scans/20261207-194603`. **[hw]**
 
 - 72437 lines of 72437, the pass 811.2 s (72437 x 11.2 ms = 811.3), the

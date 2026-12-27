@@ -1,6 +1,6 @@
 """The driver as a program calls it: the checks and the sequences of `start`,
 `load`, `scan` and `quit` (optiscan/__main__.py prints them for the command
-line), returning data and printing nothing.
+line), returning data; only its warnings are printed, to stderr.
 
 Nothing here changes what is sent to the scanner. Each method reads the same
 registers as the command did, refuses on the same state, runs the same
@@ -813,7 +813,7 @@ class Driver:
         called at speed 1: the data as it comes is not yet a picture. "lines" and "of_lines" count sensor lines.
 
         Cancelling ends the pass under way as a whole pass is ended (the chip brings the holder home); from the
-        middle of the holder that has never been run on the scanner.
+        middle of the holder that ran on the scanner 2026-12-11 (in a pass of the strip, strip_frames, 2026-12-13).
 
         `stay` (sensor speed 1 only; framescan.from_where from the home sensor): the last pass may stay, and the run is
         then left open as a strip, as strip_preview leaves it (strip_open, strip_position): strip_frames goes on from
@@ -872,7 +872,7 @@ class Driver:
 
     # A strip without idle moves (optiscan/plustek/sequences/framescan.py `strip_preview`, `from_far_end`, `from_where`): written and
     # run on the scanner 2026-12-12 (docs/protocol.md, "A strip without idle moves"); a strip left open after
-    # strip_frames and the crossings at 300 dpi written the same day, not run.
+    # strip_frames and the crossings at 300 dpi forward ran 2026-12-13.
 
     @property
     def strip_open(self) -> bool:

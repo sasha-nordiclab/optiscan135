@@ -13,7 +13,7 @@ from optiscan.film import frames
 
 try:
     import numpy as np
-except ImportError:  # the project's .venv has no numpy
+except ImportError:  # numpy comes with the extra "editor"
     np = None
 else:
     from optiscan.picture import chain, develop, negative, threads

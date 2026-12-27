@@ -4,7 +4,8 @@ eye. Nothing is repaired.
 
     .venv/bin/python tools/passes/dust.py local/scans/<time>/pass.raw [--out DIR] [--black R,G,B]
 
-Needs numpy, scipy and Pillow. Nothing here talks to the scanner. For passes
+Needs numpy, scipy and Pillow (they come with the extra "editor"). Nothing here
+talks to the scanner. For passes
 of 5184-pixel lines at 3600 dpi (not the wide ones of sensor speed 1).
 
 Dust keeps light back, so on a negative it is dark. Measured on the pass of

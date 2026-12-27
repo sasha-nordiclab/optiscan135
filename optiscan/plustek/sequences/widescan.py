@@ -12,8 +12,8 @@ frame once (2026-12-08, six frames). Its parts had run before, one by one:
   (Scan._still_lines: optiscan/plustek/trials/sweep.py and the dark lines of a longer exposure,
   2026-12-07, all at speed 2).
 
-What no run has had yet: a cancelled pass at speed 1 (Wide._cancelled_home,
-Wide._cancelled_away).
+A cancelled pass at speed 1 ran on 2026-12-11 (Wide._cancelled_home) and in the
+strip on 2026-12-13 (Wide._cancelled_away).
 
 `WideFramePasses` is the scan frame by frame (optiscan/plustek/sequences/framescan.py) made the
 same way: one calibration, the dark lines once for every exposure of the plan,
@@ -22,8 +22,8 @@ return, and the registers of speed 2 at the end. Ran on the scanner with a
 return after every frame (2026-12-08). It takes the exposures of
 framescan.ChannelPasses and chains of passes
 (neighbouring frames in one run, "stay" and "here", no return between them:
-written 2026-12-11, not run on the scanner at speed 1). Forward passes only:
-a pass backwards would see the two rows in the other order.
+ran 2026-12-11). Passes backwards ran at 3600 (2026-12-12 and 13); they see
+the two rows in the other order, which optiscan/picture/wide.py is told.
 
 The chip's shading table has 5184 entries, and where it would keep one of
 twice the length is not known. So nothing is uploaded and every scan is read
@@ -102,7 +102,7 @@ class Wide:
 
     def _cancelled_home(self) -> None:
         """As scan.Scan's, then the registers of sensor speed 2 as at the end of a whole pass: the quit reads reg
-        0x32 = 9d. Not run on the scanner."""
+        0x32 = 9d. Ran on the scanner 2026-12-11."""
         super()._cancelled_home()
         try:
             self._to_speed2()
@@ -112,7 +112,7 @@ class Wide:
 
     def _cancelled_away(self) -> None:
         """As framescan.FramePasses's (a cancel in a pass that stays: a short pass lets the chip bring the holder
-        home), then the registers of sensor speed 2 once the holder is home. Not run on the scanner."""
+        home), then the registers of sensor speed 2 once the holder is home. Ran on the scanner 2026-12-13."""
         super()._cancelled_away()
         if getattr(self, "home", False):
             try:
@@ -161,9 +161,9 @@ class WideFramePasses(Wide, FramePasses):
     def __init__(self, io, sink, passes, sleep=time.sleep, clock=time.monotonic, lamp_on: bool = False,
                  after_pass: bool = False, dpi: int = 3600, open_end: bool = False):
         """As framescan.FramePasses at 3600 or 7200 dpi; `sink(number, data)` gets lines of 62208 bytes. Passes with
-        the chip's return or chained ("stay", then "here"). 7200 frame by frame: not run on the scanner. A backward
+        the chip's return or chained ("stay", then "here"). 7200 frame by frame ran on the scanner 2026-12-11. A backward
         pass ("reverse", at 3600 only as in FramePasses) gives the two rows of the sensor in the other order, which
-        optiscan/picture/wide.py's develop is told; backwards at sensor speed 1 has not run on the scanner."""
+        optiscan/picture/wide.py's develop is told; it ran 2026-12-12 and 13."""
         if dpi not in DPIS:
             raise ValueError(f"a pass at sensor speed 1 is made at {DPIS} lines per inch")
         super().__init__(io, sink, passes, sleep, clock, lamp_on, after_pass, dpi, open_end)

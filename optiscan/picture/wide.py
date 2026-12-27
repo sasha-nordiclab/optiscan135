@@ -154,7 +154,7 @@ def develop(directory: Path, report=print, sensor: str = "sensor.raw", out: str 
     (with its .json beside it) and its `exposure`. `average`: lines of half the
     pixels, the two rows averaged (see above). `reverse`: the pass ran backwards (a frame's pass there and back): the
     film met the rows in the other order, so the row that is taken from earlier lines forwards is taken from later
-    ones. Worked out, not seen on the scanner: no backward pass at sensor speed 1 has run. `dpi`: of this pass, when
+    ones. Worked out; backward passes at sensor speed 1 have run (2026-12-12 and 13), their rows were not checked. `dpi`: of this pass, when
     it is not the run's (the preview at 300 inside a run of 3600: the rows are then less than a line apart and
     nothing is moved). An `exposure` the run took no dark lines at gets them from the two it has (`between`)."""
     directory = Path(directory)

@@ -3,10 +3,12 @@
 A Station owns one Driver (optiscan/plustek/driver.py), or a SimulatedDriver (app/scanning/simulated.py), and one
 worker thread. The worker runs one job at a time and all USB access happens
 on it. Which of the four scanners it is the driver says (Driver.limits, or offers of one whose holder is pushed by
-hand); the page has it from snapshot(). The page polls snapshot() and strip_rows(). A job runs exactly the one
-driver method its button names: nothing is chained, and nothing is sent to
-the scanner unless the person pressed that button. snapshot() and strip_rows()
-only return what is stored; they never touch USB. The picture of the pass under way
+hand); the page has it from snapshot(). The page polls snapshot(), strip_view() and strip_changes(), which
+only return what is stored and never touch USB. A job does what its button names; prepare() makes a few steps
+of it in a row (connect, start, load). Nothing else is sent to the scanner, but for three things without a button:
+a holder pushed in after an eject is loaded, one that waited STRIP_WAIT_SECONDS for the next scan goes home, and
+when the application closes (packaging/optiscan_app.py; not app/server.py from a checkout) the holder is brought home
+and out (release). The picture of the pass under way
 is app/scanning/livepicture.py's, what becomes of the files of the passes app/scanning/joins.py's.
 """
 

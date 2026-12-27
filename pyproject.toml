@@ -20,8 +20,10 @@ classifiers = [
     "Topic :: Multimedia :: Graphics :: Capture :: Scanners",
 ]
 requires-python = ">=3.11"
-# optiscan/ imports only pyusb at module level, plus numpy in optiscan/picture/*. libusb itself
-# comes from the system (brew install libusb) or from the optional libusb-package.
+# pyusb is the only package always needed. The default `scan`, `oneway`, `prescan` and `meter` need numpy too (the extra
+# "picture"), and so does the import of nearly all of optiscan/picture/, of film/framefind.py and core/stored.py, and of
+# the drivers the editor uses for a 135i and an 8200i (driver135i.py, editor8200i.py).
+# libusb itself comes from the system (brew install libusb) or from the optional libusb-package.
 dependencies = ["pyusb>=1.3"]
 
 [project.optional-dependencies]
@@ -30,7 +32,7 @@ picture = ["numpy"]
 # app/ (local editor: numpy, Pillow) and tools/ (also scipy in tools/passes/dust.py); run from a checkout.
 editor = ["numpy", "Pillow", "scipy"]
 
-# packaging/macos/build.sh (the application bundle); also needs libusb from Homebrew.
+# packaging/macos/build.sh (the application bundle); it also needs onnxruntime, and libusb-package or Homebrew's libusb.
 packaging = ["numpy", "Pillow", "pyinstaller", "pywebview"]
 
 [project.urls]

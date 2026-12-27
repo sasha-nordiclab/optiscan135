@@ -24,7 +24,8 @@ Download for a Mac (Apple silicon or Intel) or a Windows PC: [releases](https://
    recorded several times the last whole recording, all of them only if the person ticks so. The home folder, the user's
    name and e-mail addresses are taken out of the texts.
 
-The tester itself never opens the scanner and sends it nothing: only the chosen program drives it. Nothing is sent over the
+While a program is recorded the tester does not open the scanner and sends it nothing: only that program drives it. The trials
+of our own driver, below, do open it and send it commands. Nothing is sent over the
 internet. The installed program is not changed on disk; a copy of it, which may share its settings and licence, signed ad hoc so that macOS lets the recorder in, is made
 in `~/OptiScan Scanner Tester/programs` for each recording and deleted when the recording ends. Copies found there at the
 start (testers before 0.5 never deleted them) are shown on the first page and deleted when the person agrees; nothing
@@ -116,16 +117,14 @@ Tests: `tests/tooling/test_tester.py`.
 
 ## Not tried
 
-Never run on a real scanner, only on the made-up ones: of the 135i's trials the holder in the slot at power-on, a second scan
-and a second preview with the holder left inside, a scan after a stopped one, the next strip straight after an eject, a
-holder left inside on purpose, and 7200 dpi; of the 8200i's the start of a scanner that is started, 1800 dpi, twice the light,
-the carriage brought home, and infrared at 1200 dpi. All of the 8300i's ran on an owner's SE on 2026-12-26. On no recording either:
-infrared at 1200 dpi on an 8200i.
+Never run on a real scanner, only on the made-up ones: of the 8200i's trials the slow scan in motor steps of half the size, of the
+135i's a load asked for again after the rollers missed the holder, and the steps of the PrimeFilm. A whole scan of an 8200i at 7200 dpi
+has run on an SE only, from a checkout; on an Ai one was stopped by hand. The other trials of our driver have run on an owner's scanner:
+the 135i's and the 8200i's (an Ai) by 2026-12-22, the 8300i's (an SE) on 2026-12-26. On no recording: infrared at 1200 dpi on an 8200i.
 
-Two owners of a 135i have used it: QuickScan Plus on an Intel Mac (tester 0.2 with 2.8.8.1, whose "infrared" scan held
-no infrared, and 0.4.1 with 2.8.8.2, whose infrared scan is a real one) and VueScan 9.8.60 on Windows with USBPcap
-(0.4.1 and 0.4.3). What 0.5.0 and 0.5.1 add has run only in the tests and
-with the made-up scanner: nothing of it with a real scanner, a real program or on a real Windows. Linux is not supported.
+Three owners of a 135i have recorded with it: QuickScan Plus on an Intel Mac (tester 0.2 with 2.8.8.1, whose "infrared" scan held
+no infrared, and 0.4.1 with 2.8.8.2, whose infrared scan is a real one), VueScan 9.8.60 on Windows with USBPcap
+(0.4.1 and 0.4.3) and QuickScan Plus there (0.5.1), and QuickScan Plus on an Apple silicon Mac (0.5.0). Linux is not supported.
 
 SilverFast 9 was tried by one owner on a Mac (8200i, 2026-12-17): the re-signed copy warned that its connection to
 LaserSoft was not secure, and the owner's installed SilverFast then showed a licence error, later reported as working

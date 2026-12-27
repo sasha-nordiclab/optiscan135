@@ -1,6 +1,6 @@
 """How much of the converter's range a pass used, and whether it clipped.
 
-Needs numpy; not imported by the driver. Nothing here talks to the scanner.
+Needs numpy. Of the driver only optiscan/plustek/model8200i/editor8200i.py uses it. Nothing here talks to the scanner.
 
 Three ways to read a sample as a share of the converter's full scale, named
 by `basis` in the result:

@@ -27,8 +27,8 @@ stop if the motor bit is set.
 
 Both branches have run on the scanner (2026-12-07): without a holder nothing
 moved, with one the move took 1.666 s, and the state afterwards was the one the
-vendor leaves. The motor stop sent on an abort has not been needed and is not
-verified. Never send it to a scanner that is already initialised (docs/protocol.md, "Safety"); `cold_state_problem` checks that.
+vendor leaves. The motor stop sent on an abort was tested in that move the same
+day. Never send the start to a scanner that is already initialised (docs/protocol.md, "Safety"); `cold_state_problem` checks that.
 
 A holder left deeper than the load puts it (a pass cut short by the power
 button) reads d0 instead of d8 with the home sensor selected. The vendor

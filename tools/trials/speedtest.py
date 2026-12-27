@@ -4,7 +4,7 @@ a line) and at the vendor's speed 2 (frame-2.raw, 5184 pixels).
 
     python3 tools/trials/speedtest.py local/scans/<time>-speedtest [--row N] [--no-flat] [--at LINE,PIXEL]
 
-Needs numpy and Pillow (the system python3 has both). Nothing here talks to
+Needs numpy and Pillow (they come with the extra "editor"). Nothing here talks to
 the scanner. The report is printed and also written to <dir>/speedtest.txt.
 
 In the speed-1 line the vendor's pixels are the odd ones (speed-2 pixel k is

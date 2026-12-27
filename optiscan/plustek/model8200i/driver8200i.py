@@ -2,8 +2,9 @@
 with the values of the model on USB, works out the calibration on the way, and stops the scanner when it does not
 answer as in the owner's recordings.
 
-Written from recordings. On two owners' 8200i's the start, scans at 600 to 7200, infrared at 3600, exposure 2 and a stop
-have run (2026-12-20 and 21); on one owner's 8300i the start, 1200, 3600, infrared, exposure 2 and a stop (2026-12-26). A command is
+Written from recordings. On two owners' 8200i's the start, scans at 600, 1200, 1800, 3600 and 7200, infrared at 1200 and 3600,
+exposures 1.7 to 6.8, a stop, the start of a scanner started before and the way home have run (2026-12-20 to 22); on one owner's
+8300i the start, 1200, 3600, infrared, exposure 2 and a stop (2026-12-26). A command is
 sent only where its step has run on that model or the environment names it (models.step_allowed, OPTISCAN_TRIAL), which the
 scanner tester does for the one command the owner started (tools/tester/drive.py).
 
@@ -16,8 +17,8 @@ When something is wrong:
 - in a pass, the pass is ended as the recorded cancel ends it and the chip brings the carriage home;
 - in another move, the motor is stopped the way the program stops it at the reference (reg 0x02 = 08, a feed of one
   step). The carriage then stands away from home. Switching the scanner off and on brings it back (an owner's,
-  2026-12-20), and an 8200i's comes home by the block VueScan sent after a cut pass (of8200i.way_home; that step has run
-  on no scanner yet). The one step at the start of a scan is enough to take an 8200i's carriage off its sensor (15 of 16 runs), so
+  2026-12-20), and an 8200i's comes home by the block VueScan sent after a cut pass (of8200i.way_home; ran 2026-12-22 on an
+  Ai, from beside the home sensor, not from farther away). The one step at the start of a scan is enough to take an 8200i's carriage off its sensor (15 of 16 runs), so
   nothing ends on purpose there, and a Stop asked for in the calibration is said to wait (`STOPPING`);
 - after a USB failure the same is tried once; a scanner that is gone takes nothing more.
 """

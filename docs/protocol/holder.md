@@ -20,7 +20,8 @@ each announced by a `0x82` descriptor, each followed by a read of `0x8e` index
 | 27.39 | right after | 00 | 1c | 71490 | d1, HOMESNR returns at 1.01 s (d9), ends d8 | 1.12 s |
 | 634.50 | app quit | 08 | 18 | 3090 | d9, f9, ends f8 | 0.92 s |
 
-Reading of this, not yet tested by sending anything:
+Reading of this, not yet tested by sending anything (since 2026-12-07 all four moves have been sent:
+["On the scanner, with a holder"](session.md#on-the-scanner-with-a-holder-2026-12-07), ["Holder load"](session.md#holder-load), ["Quit after a scan"](session.md#quit-after-a-scan)):
 
 - Load is two moves. The first runs its full 6690 steps and the loader sensor
   changes on the way. The second has MTRREV set and a step count far larger
@@ -142,10 +143,10 @@ things were tried: a finer step and less motor current. **[hw]**
 - To the owner's ear eighth steps were the quietest of the three step sizes;
   the current values made no audible difference at all, at quarter or at
   eighth steps. Whether VRMOVE reaches the motor driver on this board is not
-  known. VRSCAN (`scan --motor-current N`) was never run in a pass; the owner
+  known. VRSCAN (`scan --motor-current N`, a flag removed since) was never run in a pass; the owner
   dropped the current as a lever.
 - A whole pass in eighth steps (reg 0xa0 = 0b),
-  `scan --sensor-speed 1 --eighth-steps`, exposure 2, ran once, first try:
+  `scan --sensor-speed 1 --eighth-steps` (the default since, without the flag), exposure 2, ran once, first try:
   `local/scans/20261208-wide-eighth`. 36219 lines in 405.6 s, holder back
   15.5 s after the last data (the same numbers as the quarter-step pass of
   the same morning, `local/scans/20261208-wide`); gain codes 28, 12, 22; six
@@ -169,7 +170,7 @@ things were tried: a finer step and less motor current. **[hw]**
   moment and came back onto it. The command stopped the same way.
 - Between the two tries three loads in a row stopped after the forward move
   with the home sensor bit still set (reg 0x101: d9, f9, f8), the pattern of
-  "Two loads that failed". The registers read after one of them were the
+  "Two loads that failed" (["Holder load"](session.md#holder-load)). The registers read after one of them were the
   vendor's (0xa0 = 09, 0x3b = ff), and `load` and `start` had not been
   changed. The fourth load went through with the holder pushed in smoothly
   to the stop and held there, so the cause was how the holder was pushed in,
@@ -180,7 +181,7 @@ things were tried: a finer step and less motor current. **[hw]**
   passed.
 - Decision of the owner, 2026-12-08: eighth steps are the default of every
   pass (the whole pass and the passes frame by frame; `scan.DEFAULT_STEPS`);
-  `scan --quarter-steps` gives the former default for the whole pass,
+  `scan --quarter-steps` (removed on 2026-12-22) gives the former default for the whole pass,
   `--half-steps` the vendor's. Not run in eighth steps: any pass frame by
   frame (`scan --plan`), a pass at 7200 lines per inch, passes backwards, a
   pass at sensor speed 2. The fast moves (start, load, quit, the move to a
@@ -224,7 +225,7 @@ row answered 0a to the read of wValue 0x8E, wIndex 0x0018: the vendor's `CIOUSB:
 0xc38c0) reads that byte again while bit 2 or 3 is set, at most 256 times, and so does `Sequence.upload` now; with
 that, nine trials ran in a row. The recordings have 02 at the first read every time.
 
-**A whole step (2026-12-10, at the owner's wish, for more torque).** `steptest full`: step select 0 of the fast moves
+**A whole step (2026-12-10, at the owner's wish, for more torque).** `steptest full` (removed on 2026-12-22): step select 0 of the fast moves
 (reg 0xa0 = 01), never written by the vendor: 900 steps (390 in the feed length) at 5.6 ms, the same 6.35 mm in the
 same time as the other step sizes. Run once after `load`, right after a run in half steps: forward 5.081 s (half:
 5.082), the home sensor back after 0.330 s (half: 0.351 s; the way back at 100 % of the curve in eighth steps). So
@@ -269,7 +270,10 @@ the chip's own return after a pass. Not the vendor's settings, its arithmetic
 - One load before these failed as the three of the same day did (reg 0x101
   d9, f9, f8); the next, with the holder pushed in smoothly, passed.
 - Not run this way: a whole pass at 3600 or 7200 with its return, the load
-  with the lamp on, the passes backwards, `steptest`.
+  with the lamp on, the passes backwards, `steptest`. (Since then: the whole
+  pass at 3600 the same day (["The modes against each other"](pictures.md#the-modes-against-each-other-and-against-the-vendor-program-2026-12-08)) and at 7200 on
+  2026-12-11 (["Both rows by default"](sensor-rows.md#both-rows-by-default-the-normal-scan-and-ultra-resolution-2026-12-11)), passes backwards on 2026-12-12
+  (["The runs on the scanner"](strip.md#the-runs-on-the-scanner-2026-12-12-and-the-editor)).)
 
 ## The long way home in eighth steps on a 135i (2026-12-25)
 

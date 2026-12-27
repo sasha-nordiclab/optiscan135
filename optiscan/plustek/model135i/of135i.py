@@ -14,11 +14,11 @@ run's directory, with a .json of what was read before and after and what the ste
 of a trial is that directory. A step that stops (optiscan/plustek/chip/sequence.py: the motor stop is sent when a move or a
 pass goes wrong) leaves the same files, with the reason.
 
-On an owner's 135i start, load, scan at 1200 and 3600, eject and quit have run (2026-12-20, journal of that day);
-the scan with infrared, a scan stopped in its pass, `out`, and the passes of optiscan/plustek/model135i/strip135i.py since (2026-12-21).
-Written from recordings and never run: a scan after another one of the session, or after one that was stopped (the
-step "again" as well), the load after a scan and its eject ("reload"), the scans at 600, 1800, 2400 and 7200 dpi (7200:
-"ultra" as well). `steps_needed` says which steps a request needs.
+On an owner's 135i start, load, scan at 1200 and 3600, eject and quit have run (2026-12-20); the scan with infrared, a scan
+stopped in its pass, `out`, and the passes of optiscan/plustek/model135i/strip135i.py (2026-12-21); a scan after another one of
+the session and after one that was stopped (the step "again" as well), the load after a scan and its eject ("reload"), the
+scan at 7200 dpi ("ultra" as well) (2026-12-22). Written from recordings and never run: the scans at 600, 1800 and 2400 dpi.
+`steps_needed` says which steps a request needs.
 """
 
 from __future__ import annotations
@@ -490,7 +490,7 @@ def infrared_pass(io, out: Path, dpi: int, say=print, sleep=time.sleep, clock=ti
     infrared light too, then one pass back over the whole holder by that light alone at `dpi` along, and the chip
     brings the holder home. In `out`: preview/, infrared/ (the pass as it came, frame-1.raw), logs/, and
     infrared.raw with infrared.json: one value a pixel, the lines from the home end on, at `dpi` along.
-    0 done, 5 stopped, 7 nothing sent. Never run on a scanner."""
+    0 done, 5 stopped, 7 nothing sent. Over the whole holder not run on a scanner; over frames it has (2026-12-21 and 24)."""
     import numpy as np
 
     from optiscan.film import frames

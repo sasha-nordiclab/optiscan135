@@ -4,7 +4,7 @@ This is the reference for the `optiscan` command, for people working from a chec
 
 ## What it does
 
-- one scan mode: a pass over the whole holder at 3600 dpi, 48-bit colour,
+- the default scan: a pass over the whole holder at 3600 dpi, 48-bit colour,
   about 7 minutes (3.5 with `--exposure 1`) plus 15 s for the holder to come
   back. The sensor has two rows of 3600 pixels per inch, half a pixel apart
   across and two lines apart along. The normal scan reads both (sensor speed
@@ -45,14 +45,16 @@ it ("Other models" below).
 
 ## Requirements
 
-- macOS (written and tested there; nothing else was tried)
-- Python 3.11 or newer; the driver itself needs only pyusb and libusb
+- macOS, where it is made and used. The Linux and Windows builds start, but no scanner has been run with them; from the
+  sources on Windows owners have run an 8200i SE (2026-12-20) and a 135i (2026-12-23): [linux-windows.md](linux-windows.md)
+- Python 3.11 or newer, pyusb and libusb; numpy too (`.[picture]`) for the default `scan` and `session`, `oneway`, `prescan`
+  and `meter`. `scan --sensor-speed 2` does without it
 - Plustek's QuickScan Plus must not be running; it does not have to be
   installed
 
 ## Install
 
-From a checkout (libusb from Homebrew: `brew install libusb`):
+From a checkout (libusb from Homebrew: `brew install libusb`; [on Linux](linux-windows.md#from-the-sources-on-linux)):
 
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -e .
@@ -65,7 +67,7 @@ README).
 
 ## A session
 
-After installation (`pip install .`, or the Homebrew formula in `packaging/homebrew`) the command is `optiscan`, for example `optiscan status`; the examples below run from a checkout.
+After `pip install .` the command is `optiscan`, for example `optiscan status`; the examples below run from a checkout.
 
 The commands must follow each other in this order. Each one first reads the
 scanner's state and sends nothing if it is not the state the step was tested
@@ -81,10 +83,10 @@ from.
 `scan` makes its passes, and every fast holder move (`start`, `load`, `quit`,
 the moves to a frame and the chip's return after a pass), in eighth steps
 instead of the vendor's half steps: the motor is quieter. Plustek's driver
-does not do this. Run on the scanner: a whole pass (with half-step moves),
-and the moves and the passes frame by frame (`scan --plan`), all gave the same
-frames at the same places; a whole pass with the return in eighth steps, the
-passes backwards and the load with the lamp on have not been run this way. `scan --half-steps` makes the pass as the vendor does, and the global
+does not do this. Run on the scanner this way: whole passes at 3600
+(2026-12-08) and 7200 (2026-12-11), passes frame by frame (`scan --plan`,
+2026-12-08) and passes backwards (`oneway`, 2026-12-12). The load with the lamp
+on has not been run. `scan --half-steps` makes the pass as the vendor does, and the global
 `--half-step-moves` (before the command, e.g. `python -m optiscan
 --half-step-moves load`) makes the moves as the vendor does. The editor makes them in half steps
 unless told otherwise in its settings: an owner's 135i stalled in eighth steps on the long way home. Steps finer than
@@ -98,7 +100,7 @@ per cent from scan to scan). Plustek's driver does not do this. Run twice on
 one strip, once each way round: the two scans agree within 1 % from edge to
 edge and in all three channels. It also leaves out the black level Plustek's driver
 adds after its dark lines (about 1100 counts in the pictures, uneven across
-the film); that part has not been run yet. `scan --vendor-levels` calibrates
+the film); run so since 2026-12-07. `scan --vendor-levels` calibrates
 as the vendor does.
 
 `scan` gives every line of the pass twice the exposure of Plustek's pass, with
@@ -107,12 +109,13 @@ noise in the dense parts of a negative (no change in the thin parts, where the
 grain of the film is what shows), and a pass of 7 minutes. This is for
 negatives: film that lets through more than about half of the open light is
 cut off. `scan --exposure 1` makes the pass in 3.5 minutes with the vendor's
-exposure; 3 and 4 have not been run.
+exposure. The option takes 1 to 8, also in between: whole passes have run at 1
+and 2 only, passes of single frames at up to 12.
 
 `scan --open-light` is for a pass over an empty holder: open light is brought
 to three quarters of full scale instead of above it (Plustek's levels cut it
 off), which shows the light and every pixel of the sensor as they are. Run
-once.
+twice, 2026-12-07.
 
 `prescan` is a quick look before the pass that counts: a pass at 300 dpi and
 Plustek's exposure (17 s and the way back), the holder left inside, and then
@@ -131,9 +134,9 @@ holder (`optiscan/plustek/sequences/framescan.py`; not a sequence of Plustek's).
 measured so far the exposure that cuts nothing off is the same for every
 frame, because the deep shadows of every picture are clear film. `prescan`, `scan --after-pass` and the frame-by-frame scan have run on the scanner.
 
-Two trials beyond what Plustek's program does, written from its driver
-and its config (`scan --dpi 7200` and `calibrate --sensor-speed 1` have run; the
-latter is only a calibration, no scan has followed it):
+Three trials beyond what Plustek's program does, written from its driver
+and its config. All have run (2026-12-07); the two of `calibrate` are
+calibrations only, no scan has followed them:
 
 - `scan --dpi 7200`: twice the lines along the holder (the holder moves half a
   line of the sensor per line, with the motor table of the pass with twice the
@@ -142,12 +145,12 @@ latter is only a calibration, no scan has followed it):
   config holds for a sensor read at 7200 per inch across, which no mode of this
   model uses. Nothing moves; it stores one white line of 10368 pixels, and
   `python3 tools/trials/sensorline.py <white-line.bin>` says whether the sensor gave
-  10368 different pixels. Whether this scanner's sensor can is not known.
+  10368 different pixels. It did: it has a second row, which `scan` now reads.
 - `calibrate --channel-exposure 100,50,100`: one more white line with the
-  chip's exposure per colour switched on (per cent for red, green, blue), to
-  see whether the sensor has a shutter per colour. Nothing moves. If it has,
-  the three colours of a negative can each be given the light they can take
-  (`meter` and `prescan` print the per cent); the vendor leaves this off.
+  chip's exposure per colour switched on (per cent for red, green, blue).
+  Nothing moves. The sensor has a shutter per colour, but at the vendor's line
+  period two colours can differ by 1.5 times at most, less than a negative
+  wants (`meter` and `prescan` print the per cent); the vendor leaves this off.
 
 `scan` ends with the `quit` step when the scan went well. `scan --keep` leaves
 the holder inside; `quit` then brings it out.
@@ -165,6 +168,7 @@ sent to a scanner that is already initialised can run the motor on their own
 Other commands:
 
 ```bash
+.venv/bin/python -m optiscan eject      # brings the holder out; for one that is stuck, after the scanner was off for 30 s and on again
 .venv/bin/python -m optiscan init       # start-up registers only, no motion
 .venv/bin/python -m optiscan calibrate  # after load: front-end calibration only, nothing moves; no scan can follow it
 .venv/bin/python -m optiscan frames local/scans/<time>/pass.raw   # cut a stored pass again, no scanner
@@ -192,7 +196,8 @@ others. Do not set the variable without a scanner's owner at its switch.
 - **OpticFilm 8200i and 8300i** (`optiscan/plustek/model8200i/driver8200i.py`): `stage`, `start`, `scan` (one frame: `--dpi`, `--exposure`,
   `--infrared` for the frame by the infrared light alone, `--out`). The holder is pushed by hand, so there is no load and no
   eject. Their steps are `8200i-start`, `8200i-scan`, `8200i-infrared`, `8200i-restart` (a scanner that is started already),
-  `8200i-home` (a carriage left away from home), `8300i-start`, `8300i-scan`, `8300i-infrared`.
+  `8200i-home` (a carriage left away from home), `8200i-fine` (a pass in eighth steps, for a trial build only: not run yet),
+  `8300i-start`, `8300i-scan`, `8300i-infrared`.
 
 Each step leaves a folder with its log, every transfer in the format of `tools/usbtrace`, and a `.json` with the state before
 and after. The second line of a log says what wrote it: the version, the commit ("+" after it when files were changed since) and

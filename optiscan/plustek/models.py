@@ -4,23 +4,29 @@ resolves them from its per-model file.
 Two models share the vendor's driver, the chip and the sensor (a line of 5184 pixels at the
 vendor's sensor speed 2, 10368 at speed 1):
 
-    OpticFilm 135    07b3:1422   everything in this package was written from
-                                 recordings of this model and run on it
-    OpticFilm 135i   07b3:1436   infrared lamp, 7200 per inch across; nothing
-                                 here was ever sent to one
+    OpticFilm 135    07b3:1422   the model this package was written for and
+                                 is run on
+    OpticFilm 135i   07b3:1436   infrared lamp, 7200 per inch across; its
+                                 steps ran on an owner's (2026-12-19 to 22)
 
-On a 135i the package only reads (`status`): writes to one are refused
-(optiscan/plustek/chip/usbio.py) until a sequence has run on an owner's scanner. What is
-written for it, from two owners' recordings of the vendor's programs
-(docs/protocol.md, "The first recordings of a 135i" and after, "The 135i's
-own sequences"):
+Two more have the same kind of chip in another machine, whose holder is pushed by hand; their
+sequences are their own (optiscan/plustek/model8200i/):
+
+    OpticFilm 8200i  07b3:1825   ran on two owners' (2026-12-20 to 22)
+    OpticFilm 8300i  07b3:181f   ran on one owner's (2026-12-26)
+
+Only the 135 is written to as a whole. To the others a step is sent when it is in `PROVEN` or a
+trial build names it (`step_allowed`, asked by optiscan/plustek/chip/usbio.py before every write).
+What is written for the 135i, from its owners' recordings of the vendor's program and of VueScan
+(docs/protocol.md, "The first recordings of a 135i" and after, "The 135i's own sequences"):
 
 - `Profile`: what the sequence modules take per model (start-up registers,
   the fast table of the start-up clock, what the sensors read). The 135's
   profile is what those modules always sent.
 - the sequences themselves, next to the 135's: `start.ColdStart135i`,
   `load.Load135i`, `quit.Quit135i`. They are replayed against the owners'
-  recordings (tests/models/test_135i.py), which are not in the repository.
+  recordings (tests/models/test_135i.py): the logs are in recordings/, the
+  image data is not in the repository.
 
 `resolve` gives the registers and named settings of a mode from the vendor's
 file, the way that reproduces the tables recorded from the 135

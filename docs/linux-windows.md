@@ -5,7 +5,8 @@
 The Linux and Windows builds are made automatically on GitHub and they
 start, but nobody has run a scanner with them yet: the author only has a
 Mac. From the sources, with changes of their own, one owner has scanned with
-an OpticFilm 135i on Windows 11 (2026-12-23, issue 26). If you own an OpticFilm 135 and try one, please report how it went,
+an OpticFilm 135i on Windows 11 (2026-12-23, issue 26); another has run the
+driver's scans on an 8200i SE on Windows (2026-12-20, issue 16). If you own an OpticFilm 135 and try one, please report how it went,
 good or bad, at https://github.com/sasha-nordiclab/optiscan135/issues
 
 ## Linux
@@ -40,6 +41,20 @@ and replug the scanner afterwards.
 the rule: `sudo rm /etc/udev/rules.d/60-optiscan.rules` and
 `sudo udevadm control --reload-rules`.
 
+### From the sources, on Linux
+
+Nobody has reported a scan this way yet. On Debian or Ubuntu, from the root of the repository:
+
+```
+sudo apt install libusb-1.0-0 python3-venv
+python3 -m venv .venv && .venv/bin/pip install -e ".[editor,picture]"
+sudo cp packaging/linux/60-optiscan.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules
+```
+
+Python has to be 3.11 or newer. Unplug and replug the scanner, then ask it where it stands, which changes nothing:
+`.venv/bin/python -m optiscan status`. How to go on: [driver.md](driver.md#a-session).
+
 ## Windows
 
 **You need:** Windows 10 or 11, 64-bit.
@@ -52,7 +67,7 @@ WinUSB driver. The free tool [Zadig](https://zadig.akeo.ie) does the switch:
 2. Open Zadig and choose Options > List All Devices.
 3. Pick the device with USB ID `07B3 1422` (its name may be "OpticFilm 135"
    or "Film Scanner"). For another scanner: `07B3 1436` is the 135i,
-   `07B3 1825` the 8200i.
+   `07B3 1825` the 8200i, `07B3 181F` the 8300i.
 4. Make sure the target driver is WinUSB.
 5. Press Replace Driver.
 

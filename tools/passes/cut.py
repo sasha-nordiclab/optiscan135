@@ -4,7 +4,7 @@
 
 strip.tif is what `optiscan scan --strip` writes (or `optiscan frames --strip` from
 a stored pass.raw): the whole pass as one picture, a row a pixel of the sensor,
-a column a line of the pass. Needs numpy (the system python3 has it). Nothing
+a column a line of the pass. Needs numpy (it comes with the extra "editor"). Nothing
 here talks to the scanner.
 
 The frames are found by the picture (optiscan/film/framefind.py, as the editor

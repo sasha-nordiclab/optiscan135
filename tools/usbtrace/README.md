@@ -51,6 +51,9 @@ All bulk OUT payloads are kept. Bulk IN payloads are kept until 64 MiB in total
 `OPTISCAN_TRACE_KEEP_MB`, e.g. 2048, to keep a whole 3600 dpi pass of 1.1 GB.
 (The old names `OF135_TRACE` and `OF135_TRACE_KEEP_MB` are still read.)
 
+`tools/vendor/tracelog.py` turns a log into register writes and reads; what `val` and `idx` mean is in
+[docs/protocol/chip.md](../../docs/protocol/chip.md#transport).
+
 ## Files
 
 `usbtrace.c` is the tracer library; `run-traced.sh` starts the re-signed copy of QuickScan Plus with it. The scanner tester

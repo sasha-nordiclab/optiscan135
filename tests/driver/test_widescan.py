@@ -1,5 +1,5 @@
 """The whole pass at sensor speed 1 (optiscan/plustek/sequences/widescan.py) against the model of
-the scanner of test_speedtest.py. Not run on the scanner: this shows what the
+the scanner of test_speedtest.py. It has run on the scanner since 2026-12-08; this shows what the
 sequence sends and in which order, not that the scanner agrees. The pass is
 cut to LINES lines (the real one is 36219 lines of 62208 bytes)."""
 
@@ -449,7 +449,7 @@ class FramePassesAt7200(unittest.TestCase):
 
 class StripWithoutIdleMoves(unittest.TestCase):
     """framescan.strip_preview and from_far_end: the preview from the home sensor leaves the holder away, the frames
-    are passed from there with the same calibration. On the model only: nothing of it has run on the scanner."""
+    are passed from there with the same calibration. On the model; `oneway` ran so on the scanner 2026-12-12."""
 
     PREVIEW = dict(framescan.strip_preview(), lines=40)
 

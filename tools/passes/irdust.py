@@ -5,7 +5,7 @@
 Reads <scan>/pass.raw and <scan>/infrared.raw (uint16 little-endian, same lines and width; the
 infrared one has one value per pixel), aligns them, and writes infrared-mask.png (0 / 128 / 255, lines
 across the picture as stored: one row per line) and prints the places per 1000 lines. Needs numpy and
-Pillow. Tried on one real frame: the infrared lines of a 135i recorded with VueScan, its channel rows
+Pillow (they come with the extra "editor"). Tried on one real frame: the infrared lines of a 135i recorded with VueScan, its channel rows
 put on the same line first (docs/protocol.md, "Infrared lines of a 135i read for dust").
 """
 

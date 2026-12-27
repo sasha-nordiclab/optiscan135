@@ -2,7 +2,7 @@
 
     python tools/vendor/scandata.py LOG [--bulk LOG.bulk] --out preview.png [--scale 3]
 
-Needs numpy and Pillow (not in the project's .venv).
+Needs numpy and Pillow (they come with the extra "editor").
 
 Takes the last scan of the recording (reg 0x01 bit 0 set, LINCNT > 1000). Line
 width and line count come from the registers written before its start

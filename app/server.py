@@ -1,8 +1,10 @@
 """The editing screen of the film scanner application.
 
-    python3 app/server.py [<scan dir>] [--mirror] [--port 8135] [--simulate PASS_RAW]
+    .venv/bin/python app/server.py [<scan dir>] [--mirror] [--port 8135] [--scans DIR]
+        [--simulate PASS_RAW [--simulate-model 135|135i|8200i|8300i] [--simulate-preview PASS_RAW]]
 
-Serves 127.0.0.1 only. Scans live in scanner.SCANS (the application: ~/OptiScan, or OPTISCAN_SCANS, or --scans). Needs numpy and Pillow (the system python3 has them).
+Serves 127.0.0.1 only. Scans live in scanner.SCANS: local/scans, or the folder of --scans (the application sets its own,
+~/OptiScan or OPTISCAN_SCANS: packaging/optiscan_app.py). Needs the packages of pip install -e ".[editor]" (pyusb, numpy, Pillow).
 Serves the scan open (app/scans/openscan.py): its frames as balanced densities for the
 WebGL page in app/static, and full-size frames written on request (POST
 /api/export; GET says how far a running one is; app/scans/exports.py), with the dust
@@ -1112,7 +1114,7 @@ def main(argv=None) -> int:
     parser.add_argument("--simulate-model", choices=tuple(SIMULATED), default="135",
                         help="with --simulate: the scanner simulated; an 8200i and an 8300i take their frames from the stored pass")
     parser.add_argument("--simulate-preview", type=Path, metavar="PASS_RAW", help="with --simulate: the stored 300 dpi pass that a Preview replays")
-    parser.add_argument("--scans", type=Path, metavar="DIR", help="keep and list the scans in this folder instead of the default scans folder (scanner.SCANS, OPTISCAN_SCANS) (for a simulation: its scans are copies)")
+    parser.add_argument("--scans", type=Path, metavar="DIR", help="keep and list the scans in this folder instead of local/scans (for a simulation: its scans are copies)")
     args = parser.parse_args(argv)
     if args.scans:
         args.scans.mkdir(parents=True, exist_ok=True)

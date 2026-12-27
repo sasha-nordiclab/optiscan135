@@ -20,10 +20,10 @@ ramp 0xae/0xaf, the feed lengths and the tables change with it, nothing else.
 Limits on the moves: the first must end within 3 s with the feed finished and
 the sensor bit clear; in the second the sensor bit must be back within 1.25 s
 and the motor off within 1.6 s (2.5 s and 3 s after the eject, where the holder
-may stand deeper). Past a limit the motor stop is sent, which is
-not verified on this scanner.
+may stand deeper). Past a limit the motor stop is sent
+(tested on the start-up move, 2026-12-07).
 
-Run on the scanner once (2026-12-07), with the times of the recordings. It is
+First run on the scanner 2026-12-07, with the times of the recordings. It is
 for a scanner left by the cold start with a holder (optiscan/plustek/sequences/start.py;
 `after_start_problem` checks that) or, as the vendor driver does after its
 eject, by the eject of optiscan/plustek/sequences/quit.py (`after_eject_problem`; written
@@ -381,10 +381,11 @@ class Load135i(Load):
     tests/models/test_135i.py). The moves are the 135's (6690 half steps in, back to the home sensor) with the 135i's fast
     table; the registers of the way back go in another order, the writes after it are sent twice and the
     interrupt bit of reg 0x32 is written last. The moves are the vendor's half steps whatever optiscan/plustek/chip/moves.py is
-    set to: nothing else was ever sent to a 135i.
+    set to: no load in finer steps was ever sent to a 135i.
 
     Times in the recordings: in 1.60 and 1.61 s, back 1.03 and 1.15 s (the sensor bit back after 0.91 and 1.03 s),
-    inside the 135's limits, which are kept. On an owner's scanner 14 of 18 went through (2026-12-21; `_taken_in`).
+    inside the 135's limits, which are kept. On an owner's scanner 14 of 18 went through (2026-12-21; `_taken_in`), then 29 of 29
+    (2026-12-22).
 
     `warm`: after the start of a scanner the program had closed on with the holder at the slot (the start-up
     move made; three recordings): reg 0x101 reads f8 and reg 0x32 1f before the moves, the registers of the way
@@ -480,7 +481,7 @@ class Reload135i(Load135i):
     table, its line period and its regs 0x90-0x92, and reg 0x32 goes from 9f to 9d. After a scan that was stopped
     in its pass reg 0x101 has no "scan finished" bit all along (e8 c9 c1 e1 e0 c1 c9 c8; two of the four). In 1.61 s,
     back 1.15 s. It leaves reg 0x32 as the scan did (95, or 8d after 600 dpi) and reg 0x101 = d8 or c8: the next
-    calibration is a later scan's (calibrate.FrontEnd.loaded_again). Never sent to a scanner.
+    calibration is a later scan's (calibrate.FrontEnd.loaded_again). Ran once on an owner's scanner (2026-12-22).
 
     `again`: once more after such a load whose rollers did not take the holder, as Load135i's: on no recording."""
 

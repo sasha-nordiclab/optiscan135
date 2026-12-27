@@ -4,7 +4,7 @@ different pixels, or 5184 twice?
 
     python3 tools/trials/sensorline.py local/captures/calibrate-<time>-speed1/white-line.bin [white-line.bin of a speed 2 run]
 
-Needs numpy (the system python3 has it). Nothing here talks to the scanner.
+Needs numpy (it comes with the extra "editor"). Nothing here talks to the scanner.
 
 A sensor of two rows set half a pixel apart gives neighbours that differ by
 the noise and the unevenness of two pixels each; a sensor read twice as fast

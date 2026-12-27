@@ -1,6 +1,6 @@
 """The two trials of gain codes and exposure (optiscan/plustek/trials/sweep.py,
 optiscan/plustek/trials/frametest.py) against the model of the scanner in test_framescan.py.
-Neither has been run on the scanner: this shows that the sequences hang
+Both have run on the scanner (2026-12-07; 2026-12-11 and 2026-12-09 again); this shows that the sequences hang
 together and what they send, not that the scanner agrees."""
 
 import contextlib

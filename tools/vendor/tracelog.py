@@ -10,7 +10,7 @@ Operations, decoded per docs/protocol.md:
     R reg=val         register read (wValue 0x8e / 0x18e)
     GPIO=val          wValue 0x8a
     SETUP <8 bytes>   bulk transfer descriptor (wValue 0x82)
-    END idx           end of buffer access (wValue 0x8c)
+    END idx           wValue 0x8c: at idx 10 and 13 the switch of the clocks (docs/protocol/chip.md), not the end of an access
     BULK IN/OUT n     bulk data
 Consecutive repeats of the same line are folded into "xN".
 """

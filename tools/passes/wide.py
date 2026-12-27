@@ -5,7 +5,7 @@
 Reads sensor.raw, sensor.json and the still lines of the scan directory and
 writes pass.raw and pass.json beside them (optiscan/picture/wide.py), then
 `optiscan frames <dir>/pass.raw` or tools/passes/positive.py take it from there. Needs
-numpy (the system python3 has it). Nothing here talks to the scanner.
+numpy (it comes with the extra "editor"). Nothing here talks to the scanner.
 """
 
 from __future__ import annotations

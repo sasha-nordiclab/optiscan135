@@ -82,8 +82,8 @@ something left by the earlier session takes part (motor power, the tables in
 chip memory or the step counters). Not tested: the same re-start with the
 holder still in.
 
-Rule since then: no register is written unless the scanner is in its power-on
-state (gpio 00, 0x01 = 00, 0x03 = 8f, 0x101 = 48 or 40). `start` checks this
+Rule since then: the start-up registers are written only to a scanner in its power-on
+state (gpio 00, 0x01 = 00, 0x03 = 8f, 0x101 = 48 or 40); each later step checks for the state it follows. `start` checks this
 before its first write (`cold_state_problem` in `optiscan/plustek/sequences/start.py`), and the
 sequence itself stops before any write if reg 0x03 does not read 8f; run
 against the recording of the vendor's faulty restart it sends nothing. `init`
@@ -140,7 +140,7 @@ against four recordings of the vendor application (three with a holder, one
 without) with the recording standing in for the scanner. Every transfer the
 code makes is the next one in the recording, reads included, and every pause of
 the vendor's is there within 4 ms. Left out are the SPI flash requests and the
-interrupt endpoint. Not run on the scanner. **[trace]**
+interrupt endpoint. Not run on the scanner (it has since, on 2026-12-07: the three parts below). **[trace]**
 
 Before its first transfer the vendor calls `USBDeviceOpen`, `SetConfiguration 1`,
 `USBInterfaceOpen`, waits 100 ms and calls `USBDeviceClose`.
@@ -416,7 +416,8 @@ in 202.8 s; the holder was back 15.4 s after the last data. Afterwards
 0x01 = 22, 0x02 = 30, 0x03 = 20, 0x09 = 00, 0x31 = f7, 0x32 = 9d, 0x33 = 0e,
 0x100 = f0, 0x101 = f8. That is not the state `scan` starts from (0x02 = 1c,
 0x101 = d8 or dc), so a second scan is refused; whether one can follow
-without a new load has not been tried. All six windows were found in the
+without a new load has not been tried (it can: that evening after a prescan, ["Prescan and a second scan"](passes.md#prescan-and-a-second-scan-written-2026-12-07-each-run-once-that-day), and
+after a whole pass on 2026-12-08, ["The modes against each other"](pictures.md#the-modes-against-each-other-and-against-the-vendor-program-2026-12-08)). All six windows were found in the
 data, 5083-5124 x 3486-3496, their edges within 18 lines and 5 pixels of the
 recording; the pictures show the frames of the film with nothing cut and no
 colour fringes. The author: everything sounded normal, the holder is inside
@@ -465,8 +466,8 @@ do. Bytes that come during a scan are dropped. **[mac]**
 | 44 | 0x100 | eject |
 
 One 135i (the third owner's) gives 48 for Eject and 28 for Custom, and no byte for a holder pushed in (["Pins that differ from
-one 135i to another"](opticfilm-135i.md#pins-that-differ-from-one-135i-to-another-2026-12-21)); `driver.BUTTONS` and `driver.EJECT_BYTES` have both. An 8200i has two buttons of its own, 40 and 08 (its
-section below).
+one 135i to another"](opticfilm-135i.md#pins-that-differ-from-one-135i-to-another-2026-12-21)); `driver.BUTTONS` and `driver.EJECT_BYTES` have both. An 8200i has two buttons of its own, 40 and 08
+(["The OpticFilm 8200i Ai"](opticfilm-8200i.md#the-opticfilm-8200i-ai)).
 
 The eject, as the driver has it (not recorded, not sent by this project):
 wait 500 ms; only if a load was made in this session: home sensor selected
@@ -573,7 +574,8 @@ the motor stops by itself as after any pass that stays, the vendor's line
 period goes back, and a pass of 64 lines from there with AGOHOME lets the chip
 bring the holder home; "scan finished" may read clear before that pass, as
 after a cancelled whole pass. Each step ran on the scanner within the runs of
-2026-12-10; the cancel followed by them has run only on the model.
+2026-12-10; the cancel followed by them has run only on the model. (On 2026-12-13 a Stop in a pass of the strip ran on
+the scanner, the holder home after it: ["The run of 2026-12-13"](strip.md#the-run-of-2026-12-13-on-the-scanner-what-the-strip-plans-do-and-where-their-pictures-lie-hw).)
 The same holds for the strip preview, a pass that starts at the home sensor and
 stays: until 2026-12-18 its short pass home still expected the loader bit set
 (reg 0x101 dc, the holder was away: c4) and ended in `Aborted`, the holder left

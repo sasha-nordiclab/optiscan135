@@ -3,7 +3,7 @@ their neighbours all the way down a pass.
 
     python3 tools/passes/stripes.py local/scans/<time>/pass.raw [another pass.raw ...]
 
-Needs numpy (the system python3 has it). Nothing here talks to the scanner.
+Needs numpy (it comes with the extra "editor"). Nothing here talks to the scanner.
 How the streaks are found and corrected: optiscan/picture/stripes.py.
 
 Printed: how strong the streaks are (rms and the worst pixels, per cent of

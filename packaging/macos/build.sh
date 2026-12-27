@@ -9,7 +9,7 @@
 #   local/appbuild/venv/bin/pip install numpy Pillow pyusb pyinstaller pywebview onnxruntime libusb-package
 # libusb's dylib is copied into the application (see LIBUSB below) and the models in local/models (the dust repair
 # lama_lean.onnx, made from lama_fp32.onnx by packaging/lean_lama.py, the turn upright orientation_model_*.onnx): without them, or
-# without onnxruntime, the application has no dust repair and no turning upright.
+# without onnxruntime, this script stops.
 set -e
 cd "${0:A:h}/../.."
 ARCH=${ARCH:-arm64}

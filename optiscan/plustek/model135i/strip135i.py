@@ -15,7 +15,7 @@ call, with the holder home at its end, so that an owner starts it with one butto
 The calls, the plan of the passes (framescan.from_where), the fast moves and the files are the editor's. Each round is one
 run of passes, so each needs the holder loaded afresh. The rounds preview,
 frames, infrared and cancel ran on an owner's 135i on 2026-12-21; the plan of the passes was changed after it
-(framescan.ahead_of), and six and sweeps are new: none of that has run on a 135i."""
+(framescan.ahead_of), and with it frames, six and sweeps ran there on 2026-12-22."""
 
 from __future__ import annotations
 

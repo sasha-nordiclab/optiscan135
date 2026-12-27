@@ -48,7 +48,7 @@ You need Python 3.11 or newer. Node is needed only for the tests that run the pa
    inside Python.
 3. Check: `.venv/bin/python -m optiscan --version` prints the version.
 
-The driver itself needs only pyusb. `editor` brings numpy, Pillow and scipy. The other extras are in `pyproject.toml`.
+The driver needs pyusb, and numpy for the default scan, `prescan` and `meter`. `editor` brings numpy, Pillow and scipy. The other extras are in `pyproject.toml`.
 What a scanner needs on Linux and Windows: [linux-windows.md](linux-windows.md).
 
 `local/` is not in git. Scans, recordings and builds go there.

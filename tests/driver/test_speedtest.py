@@ -1,5 +1,5 @@
 """The speed test (optiscan/plustek/trials/speedtest.py) against the model of the scanner in
-test_framescan.py, extended for sensor speed 1. Not run on the scanner: this
+test_framescan.py, extended for sensor speed 1. It ran on the scanner 2026-12-08; this
 shows what the sequence sends and in which order, not that the scanner agrees."""
 
 import contextlib

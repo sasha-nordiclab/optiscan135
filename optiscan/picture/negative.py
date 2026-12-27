@@ -1,7 +1,7 @@
 """The picture maths of a colour negative: stored pass to positive.
 
-Needs numpy; not imported by the driver. Used by tools/passes/positive.py, tools/passes/cut.py
-and the editor in app/.
+Needs numpy; not imported by the driver. Used by tools/passes/positive.py, develop.py and
+sharpness.py beside it and the editor in app/.
 
 What it does, with the same numbers for every frame of the strip up to step 7,
 so that the frames keep their colour relative to each other:

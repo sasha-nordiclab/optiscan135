@@ -79,7 +79,7 @@ def strip_numbers(data, windows, dpi: int, mirror: bool, gains, previews=None, s
 
 def scanned(data, windows) -> list:
     """Of `windows` those the pass has lines for. A scan frame by frame holds the lines of its frames and zeros between
-    them (app/scanning/scanner.py, join_frames), while frames.find_windows names every window of the holder: the frames that were
+    them (app/scanning/joins.py, join_frames), while frames.find_windows names every window of the holder: the frames that were
     not scanned are no frames of this scan. All of them when none has lines (nothing is known then)."""
     def has(w) -> bool:
         lo, hi = max(0, w[0]), min(w[1], data.shape[0])

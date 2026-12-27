@@ -6,7 +6,7 @@ own blur, apart from film and camera.
 
     python3 tools/passes/edge.py local/scans/<time>/pass.raw
 
-Needs numpy (the system python3 has it). Nothing here talks to the scanner.
+Needs numpy (it comes with the extra "editor"). Nothing here talks to the scanner.
 
 The blade has to lie a few degrees off the lines or off the pixel columns
 (2 to 25 degrees): each line then meets the edge at another fraction of a

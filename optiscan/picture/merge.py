@@ -7,7 +7,7 @@ exposure for all three colours gives).
     python3 -m optiscan.picture.merge local/scans/<time>-backtest [--out DIR] [--sheet]
                             [--passes 1,2,3 | --short N --long N]
 
-Needs numpy (the system python3 has it; --sheet also Pillow). Nothing here
+Needs numpy (--sheet also Pillow; they come with the extra "editor"). Nothing here
 talks to the scanner.
 
 The input is a directory with frame-1.raw, frame-2.raw, ... and passes.json

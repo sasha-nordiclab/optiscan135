@@ -55,7 +55,8 @@ the lines of a recorded colour and a recorded infrared scan, it sends what the p
 levels. The scanner tester offers it to an owner on a Mac, a command at a time. Its windows are the recorded ones at 600, 1200, 1800,
 2400, 3600 and 7200 (6881 lines of the owner's frame); `exposure=2` doubles
 the line period on the calibration of a single exposure, as VueScan's multi-exposure pass (colour only). 1800 (a feed of 13528,
-1720 lines) and 2400 (13524, 2293 lines) are from `171525-ladder`, added 2026-12-22 and not run by us; the editor takes 1800 and
+1720 lines) and 2400 (13524, 2293 lines) are from `171525-ladder`, added 2026-12-22 and not run by us (1800 ran that day:
+"Run by our driver on the Ai" below); the editor takes 1800 and
 not 2400, whose lines it cannot bring to the 3600 across of a stored pass by a whole number of pixels.
 
 **The owner's second answer** (2026-12-20, Scanner Tester 0.7.0 on a Mac; `local/owners/8200i-banenaa/own-driver`, `mac2`;
@@ -92,7 +93,7 @@ carriage at home (0x101 = f8, e8 after a stop), none "away". **[hw]** Both units
 - The one step before the dark lines took the carriage off the home sensor in 15 of 16 scans. So nothing ends on purpose in
   the calibration: a Stop asked for there is taken up in the pass, from where the chip brings the carriage home.
 - `exposure=2` on main sends what the SE was sent. The 7200 window on main has 6881 lines (VueScan's); the SE ran 6878, so
-  ours of 6881 has not run on a scanner.
+  ours of 6881 has not run on a scanner. (One was stopped by hand at line 4075 on 2026-12-22; none has run whole.)
 - Infrared: 0.2 to 0.9 % of the values are at full scale, inside the picture; VueScan's own infrared pass on the same strip has as many
   (0.22, 0.94, 0.77 %). It follows from the white level of 0x13000, above full scale.
 
@@ -108,12 +109,13 @@ with 0e twice, 0x0b = 84, 0x13 = 0f, 0x0b = 8c, 0.1 s, 0x0a = 40, the eight writ
 once more. Reg 0x101 read f1 at 3.644 s, f9 at 9.659 s, f8 at 9.765 s. Ours leaves out the two blocks of 34 bytes that VueScan writes
 to the scanner's memory before it (0x000fff00, 0x000fff01), which our start does without. It is sent from "away" and "moving", not
 while the chip still scans (reg 0x100 bit 0: VueScan did not read it there), and waits 10 s for home. No scan is
-recorded after it: a trial has to make one at once.
+recorded after it: a trial has to make one at once. Since then it has run on the Ai (2026-12-22, from beside the home sensor
+only), a whole infrared pass after it: "Run by our driver on the Ai" below.
 
 **A scanner already started** (the step `8200i-restart`, written 2026-12-22, run on no scanner). VueScan sends its start-up block at
 every opening: all 11 Windows logs of 2026-12-20 begin with it, sent to a scanner at home with its motor off. So a scanner that
 another program, or an earlier run of ours, left started gets the block again before the first scan. A build without that
-step asks for the switch, as before.
+step asks for the switch, as before. Since then it has run on the Ai (2026-12-22): "Run by our driver on the Ai" below.
 
 **The buttons** (`171752-buttons`): IntelliScan gives 40 (15.470 s), QuickScan 08 (22.330 s). In the editor they scan the frame and
 make the preview.
@@ -121,7 +123,8 @@ make the preview.
 **Exposure by the frame** (2026-12-21, worked out on banenaa's recorded passes of one frame; not run on a scanner). The
 shading table brings open light to 1.02 of full scale at exposure 1 and stays so for a longer one, so a sample grows with
 the exposure and the scale of the file ends first: before the converter's (1.07 times open light) and before the well a
-135's pixel has (`meter.WELL`; an 8200i's is not measured).
+135's pixel has (`meter.WELL`; an 8200i's is not measured). Since then passes at 1.7, 3.7 and 6.8 have run on the Ai at 3600
+(2026-12-22, "Run by our driver on the Ai" below).
 
 - The preview at 600 gives the thinnest place of the same frame at 1200 (exposure 1) as 32479, 15208, 8692 against
   32626, 15257, 8732: within 1 %. At 0.9 of full scale the film took exposure 1.8 in red, 3.9 in green, 7 in blue.
@@ -142,7 +145,8 @@ the scale of exposure 1, so that a film scanned at several exposures has one fil
 **Infrared at a lower resolution** (2026-12-21, the same owner's frame; a question of time). The editor makes the infrared
 pass at 1200 dpi whatever the frame's resolution (`editor8200i.INFRARED_DPI`), and `infrared_layer` lays it on the finer
 colour pass. A scan takes 14 s at 1200, 28 to 29 s at 3600 and 88 s at 7200, of which 8 to 9 s are the calibration and the way. No
-infrared pass at 1200 is recorded (600 and 3600 are) and none has run on a scanner. The window and the steps are the
+infrared pass at 1200 is recorded (600 and 3600 are) and none has run on a scanner (nine have on the Ai since, 2026-12-22: "Run by
+our driver on the Ai" below). The window and the steps are the
 colour pass's at 1200, which has run on two scanners. Tried on the recorded infrared pass at 3600 averaged down by three:
 
 - A speck of some 13 pixels at 3600 (90 um) that takes 5 to 9 % of the infrared is paler at 1200. With the levels made for
@@ -275,6 +279,7 @@ which lie on each other within 0.02 and differ by 0.4 % in level; the logs' firs
 other within 0.05 with 4 lines at 1200. **The level that does not grow with the exposure** is about 250, against 400 on an 8200i: with it the pass
 at 2 brought to 1 is within 1.4 % of the pass at 1 in green and blue from the densest film on (`Profile.black`; the red had no dense film).
 
-**Not tried**: 600 and 7200 dpi (their values follow from the formulas, checked against pyopticfilm's lists); exposures other than 1, 2 and 4;
+**Not tried**: 600 and 7200 dpi (their values follow from the formulas, checked against pyopticfilm's lists); exposures other than 1 and 2 (4 is in
+pyopticfilm's logs). `scan --dpi 600` is refused on an 8300i;
 the way home of a carriage left away, for which the driver asks for the switch. The editor's Preview is made of a pass at 1200
 (`Profile.preview_dpi`), so it needs no 600.

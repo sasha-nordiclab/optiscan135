@@ -2,8 +2,8 @@
 
     python3 tools/passes/positive.py local/scans/<time>/pass.raw [--out DIR]
 
-Needs numpy, and Pillow for the preview (not in the project's .venv; the
-system python3 has both). Nothing here talks to the scanner.
+Needs numpy, and Pillow for the preview (they come with the extra
+"editor"). Nothing here talks to the scanner.
 
 The steps (colour balance, density, tone, saturation, contrast) are described
 in optiscan/picture/negative.py. The same numbers are used for every frame of the

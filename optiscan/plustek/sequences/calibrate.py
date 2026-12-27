@@ -19,7 +19,7 @@ or a second run starts from.
 
 Given a 135i (io.model), the same sequence on that model's values (session.shape, LINEGAIN_135I) and with its
 reads; replayed against its owners' recordings of a first scan (tests/models/test_135i.py) and of the scans after it in the
-same session (tests/models/test_135i_second.py). A first one has run on an owner's scanner (2026-12-20).
+same session (tests/models/test_135i_second.py). Both have run on an owner's scanner (2026-12-20 and 22).
 """
 
 from __future__ import annotations

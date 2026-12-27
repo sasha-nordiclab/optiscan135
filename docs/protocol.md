@@ -100,7 +100,7 @@ How the lines of a picture arrive, and how the scanner is set before a pass: the
 
 How long a line is exposed, for all colours or for each, where the sensor stops being linear, how much of the noise is the scanner's, and joining a short exposure with a long one.
 
-- [Longer exposure in the vendor driver (read 2026-12-07, not tried)](protocol/exposure.md#longer-exposure-in-the-vendor-driver-read-2026-12-07-not-tried)
+- [Longer exposure in the vendor driver (read 2026-12-07)](protocol/exposure.md#longer-exposure-in-the-vendor-driver-read-2026-12-07)
 - [An exposure between the whole ones (written 2026-12-09, run once that day by `frametest`)](protocol/exposure.md#an-exposure-between-the-whole-ones-written-2026-12-09-run-once-that-day-by-frametest)
 - [Exposure per colour (read 2026-12-07, tried once that day)](protocol/exposure.md#exposure-per-colour-read-2026-12-07-tried-once-that-day)
   - [The trial on the scanner (2026-12-07 18:51)](protocol/exposure.md#the-trial-on-the-scanner-2026-12-07-1851)
@@ -165,9 +165,9 @@ How the editor scans from wherever the holder stands, where the pictures of such
 
 - [A strip without idle moves (written 2026-12-12, ran on the scanner the same day)](protocol/strip.md#a-strip-without-idle-moves-written-2026-12-12-ran-on-the-scanner-the-same-day)
   - [The runs on the scanner (2026-12-12) and the editor](protocol/strip.md#the-runs-on-the-scanner-2026-12-12-and-the-editor)
-  - [A preview from where the holder stands (written 2026-12-12, not run on the scanner)](protocol/strip.md#a-preview-from-where-the-holder-stands-written-2026-12-12-not-run-on-the-scanner)
-  - [Every scan from where the holder stands (written 2026-12-12, not run on the scanner)](protocol/strip.md#every-scan-from-where-the-holder-stands-written-2026-12-12-not-run-on-the-scanner)
-  - [One plan from wherever the holder stands (written 2026-12-13, not run on the scanner)](protocol/strip.md#one-plan-from-wherever-the-holder-stands-written-2026-12-13-not-run-on-the-scanner)
+  - [A preview from where the holder stands (written 2026-12-12)](protocol/strip.md#a-preview-from-where-the-holder-stands-written-2026-12-12)
+  - [Every scan from where the holder stands (written 2026-12-12)](protocol/strip.md#every-scan-from-where-the-holder-stands-written-2026-12-12)
+  - [One plan from wherever the holder stands (written 2026-12-13)](protocol/strip.md#one-plan-from-wherever-the-holder-stands-written-2026-12-13)
 - [The run of 2026-12-13 on the scanner: what the strip plans do and where their pictures lie](protocol/strip.md#the-run-of-2026-12-13-on-the-scanner-what-the-strip-plans-do-and-where-their-pictures-lie-hw)
 - [Frames for NegPy through the editor's HTTP (written 2026-12-14, ran on the scanner the same day)](protocol/strip.md#frames-for-negpy-through-the-editors-http-written-2026-12-14-ran-on-the-scanner-the-same-day-hw)
   - [The runs of 2026-12-14](protocol/strip.md#the-runs-of-2026-12-14)
@@ -210,8 +210,8 @@ What the vendor's driver does for a 135i, the recordings of owners, the 135i's o
   - [The scan with infrared (Toggle), written 2026-12-19](protocol/opticfilm-135i.md#the-scan-with-infrared-toggle-written-2026-12-19)
   - [An infrared pass of its own (written 2026-12-19, on no recording)](protocol/opticfilm-135i.md#an-infrared-pass-of-its-own-written-2026-12-19-on-no-recording)
   - [Everything on an owner's 135i (2026-12-21, Scanner Tester 0.8.0)](protocol/opticfilm-135i.md#everything-on-an-owners-135i-2026-12-21-scanner-tester-080-hw)
-  - [Pins that differ from one 135i to another (2026-12-21)](protocol/opticfilm-135i.md#pins-that-differ-from-one-135i-to-another-2026-12-21)
   - [The second run of our driver on that 135i (2026-12-22, Scanner Tester 0.10.0)](protocol/opticfilm-135i.md#the-second-run-of-our-driver-on-that-135i-2026-12-22-scanner-tester-0100-hw)
+  - [Pins that differ from one 135i to another (2026-12-21)](protocol/opticfilm-135i.md#pins-that-differ-from-one-135i-to-another-2026-12-21)
   - [Trials by owners, written 2026-12-19](protocol/opticfilm-135i.md#trials-by-owners-written-2026-12-19)
 
 ### [The OpticFilm 8200i and 8300i](protocol/opticfilm-8200i.md)
@@ -220,3 +220,6 @@ The scanners whose holder is pushed by hand, a frame at a time.
 
 - [The OpticFilm 8200i Ai](protocol/opticfilm-8200i.md#the-opticfilm-8200i-ai)
 - [The OpticFilm 8300i](protocol/opticfilm-8200i.md#the-opticfilm-8300i)
+
+Inside, in bold at the beginning of a paragraph: the driver, the way home, a scanner already started, the buttons, exposure by the
+frame, infrared at a lower resolution, infrared after the preview, the columns at 7200 dpi, run by our driver, not tried.

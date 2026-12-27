@@ -35,26 +35,25 @@ What is not known and how the run deals with it:
 - whether clear film far past the converter's range disturbs the pixels next
   to it.
 
-Two more keys of a pass (`sweeps`; tried by optiscan/plustek/trials/backtest.py; not the vendor's, run
-once 2026-12-07): "reverse" runs the pass with MTRREV (reg 0x02 = 34), as run once on the
-scanner. "stay" makes the pass without AGOHOME (reg 0x02 = 10, with "reverse"
+Three more keys of a pass (`sweeps` below; first tried by optiscan/plustek/trials/backtest.py, 2026-12-07; not the
+vendor's): "reverse" runs the pass with MTRREV (reg 0x02 = 34). "stay" makes the pass without AGOHOME (reg 0x02 = 10, with "reverse"
 14): the chip does not bring the holder home after the last line, and instead
 of the return the run waits for the motor to stop and reads reg 0x101. "here"
 leaves out the fast move: the pass starts where the "stay" pass before it
-stopped, in the other direction (003=30 is written first, the end of every
+stopped, in either direction (003=30 is written first, the end of every
 pass having written 003=20). After a "stay" pass the motor is stopped at once and reg 0x101 reads d0;
-a pass can start from there (run once with 2,2,2,2).
+a pass can start from there.
 
 `ChannelPasses` with `frame_sweeps` (`scan --plan --per-channel`) is the scan
 frame by frame with a there-and-back group of passes for every frame, one pass
-per exposure of the frame's sweep, forward and backward in turn (optiscan/plustek/trials/backtest.py
-`sweeps`): one calibration for everything, the fast move before the first pass
+per exposure of the frame's sweep, forward and backward in turn (`sweeps`): one
+calibration for everything, the fast move before the first pass
 of a group, the chip's return home after its last, then the next frame. Not the
-vendor's sequence and not run on the scanner in this combination: several
-groups in one run, and the exposures 3, 4, 8 and 12 inside a there-and-back
-group (what ran: groups of 2, 3 and 4 passes, exposures 2 and 6, 5500 lines).
+vendor's sequence. What ran on the scanner (2026-12-07): groups of 2, 3 and 4 passes at
+exposures 2 and 6, up to 5500 lines, and one frame with 3, 4 and 12; several
+groups in one run not.
 Motor power stays on between the passes of a group (reg 0x02 = 10 forward, 14
-backward); the longest so far was 62 s and 185 s. A backward pass covers the
+backward); the longest so far was 93, 124 and 372 s. A backward pass covers the
 lines before its first_line, so the last frame of the holder can be swept.
 """
 
@@ -104,7 +103,7 @@ STATUS_AT_FRAME = PWRBIT | BUFEMPTY | FEEDFSH | SCANFSH | LAMP  # 0xf4: as after
 LEAST_FIRST_LINE = RAMP_STEPS + 1
 # Lines by which the picture of a pass of a strip lies later than the lines it was sent over, in the lines of the
 # frames' cuts (a pass from the home sensor): measured 2026-12-13 against the preview that left the holder at the far
-# end, 227 for six frames backward in a row and 242 for a forward pass after a crossing (app/scanning/scanner.py's
+# end, 227 for six frames backward in a row and 242 for a forward pass after a crossing (app/scanning/joins.py's
 # late_by_preview, with the preview 97 lines early: frames.late). The bounds between the frames are sent that much
 # earlier, so that each frame's picture is whole in its own pass; the editor places each frame by its picture.
 # (110 till then, from two runs measured against windows that were not found: the picture began 80 to 100 lines into
@@ -128,10 +127,10 @@ CROSS_LEAST = 600
 
 
 PREVIEW_LATE = (4.9, 0.115)  # lines of 300 dpi: measured, see preview_start
-# A 135i (never run): the same passes and moves, by the vendor's arithmetic on its tick and motor curve, with the
-# resolutions and the exposure of a preview of its profile (models.PROFILES).
-# A pass of a 135i by the infrared light alone ("infrared" in its dict; written 2026-12-19, never run, on no
-# recording): lines per inch along the holder it may have. Across it is the whole line whatever this is. Its time is
+# A 135i (ran on an owner's 2026-12-21 and 22): the same passes and moves, by the vendor's arithmetic on its tick and motor
+# curve, with the resolutions and the exposure of a preview of its profile (models.PROFILES).
+# A pass of a 135i by the infrared light alone ("infrared" in its dict; on no recording; ran on owners' over one frame
+# at 1800 on 2026-12-21, over the frames of strips on 2026-12-24): lines per inch along the holder it may have. Across it is the whole line whatever this is. Its time is
 # its lines times the line period, so 1200 takes a third of the time of 3600; 400 is the fewest lines the motor
 # curve reaches at exposure 1 (docs/protocol.md, "An infrared pass of its own").
 INFRARED_DPIS = (400, 600, 900, 1200, 1800, 3600)
@@ -190,7 +189,7 @@ def strip_preview_back(position: int | None = None) -> dict:
     """The preview of a strip whose holder stands at the far end (after `strip_preview`), at line `position`: the
     pass at 300 dpi backward from there down to the first line a pass may have, after which the chip brings the
     holder home. "at_line": the first line of the whole pass (of 3600 dpi) it covers. Written 2026-12-12, not run
-    on the scanner: no backward pass at 300 dpi has."""
+    on the scanner; backward passes at 300 dpi over frames have (2026-12-12 and 13)."""
     position = min(session.pass_lines(3600), far_end() if position is None else position)
     per_line = 3600 // PREVIEW_DPI
     lines = (position - LEAST_FIRST_LINE) // per_line
@@ -388,7 +387,7 @@ def _from_where(frames, position: int | None, stay: bool, infrared: int | None, 
     the holder stands a little way into it but before its cut (INTO_LEAST; the end of the last frame's backward the
     same, FAR_END_EARLY more away from the cut): the holder then goes on without turning round for a few lines.
 
-    `infrared` (a 135i; written 2026-12-19, never run): lines per inch along of a pass by the infrared light alone
+    `infrared` (a 135i; ran on owners' 2026-12-21 and 24): lines per inch along of a pass by the infrared light alone
     (INFRARED_DPIS, FramePasses) made over every frame after the last exposure of its run, the way the next exposure
     would go: "infrared", its "dpi", "pass_of_frame" -1 and "crossing", so that whoever joins the colour passes
     leaves it out; "lines" are its own, the stretch is the frame's.
@@ -406,12 +405,10 @@ def _from_where(frames, position: int | None, stay: bool, infrared: int | None, 
     left open for the next scan (`FramePasses.more`). Every pass has "frame" (place in `frames`, from 1),
     "pass_of_frame" (-1 for a crossing) and "at_line" (the first line of the strip it covers, lines of 3600 dpi).
 
-    Written 2026-12-12, not run on the scanner as a whole. What ran: backward passes at 3600 from the far end
-    after the preview (one frame, one and three exposures, 2026-12-12), backward crossings and passes at 300 dpi
-    after the preview (the editor's preview of the frames, 2026-12-12), forward passes one after the other at 3600
-    (2026-12-10 and 12), a pass in eighth steps after one in half steps in one run (the oneway runs). New: a pass
-    at 3600 right after a crossing at 300, a forward crossing at sensor speed 1, two backward passes at 3600 one
-    after the other, a run left open after passes of frames."""
+    Ran on the 135 in the editor on 2026-12-13 (docs/protocol/strip.md, "The run of 2026-12-13 on the scanner"): six
+    frames backward from the far end, a frame from among the frames after a crossing, a frame at three exposures back
+    and forth, the strip left open after each. The stretches were then all sent FAR_END_EARLY early. As `ahead_of` plans
+    them since 2026-12-21 they ran on an owner's 135i (2026-12-22), not on the 135 as far as the notes say."""
     if not frames:
         return []
     home = position is None
@@ -530,10 +527,11 @@ def ultra_weave(frames, position: int | None = None, stay: bool = False) -> list
     the holder home after the last pass, or with `stay` it stays there. Every frame pass has "dpi" 7200, "lines"
     and "at_line" in lines of 7200 dpi, "first_line" of 3600 as ever; a crossing's "at_line" is in lines of 7200 too.
 
-    Written 2026-12-12, not run on the scanner. What ran: frames at 7200 with both rows from the home sensor, one
-    pass per exposure, each after a fast move and with the chip's return (the forward chains of 2026-12-11 and 12, since replaced by from_where);
-    crossings at 300 dpi backward. New: a crossing at 300 dpi in a run of 7200, a pass at 7200 in the strip's run of
-    3600 and right after a crossing, a forward crossing at sensor speed 1."""
+    Ran on the scanner 2026-12-13: one frame at 7200 in the strip's run of 3600, from where the pass before had stopped,
+    with no crossing between. Before that frames at 7200 with both rows from the home sensor by the forward chains of
+    2026-12-11 and 12, since replaced by this plan: two neighbours one after the other at one exposure, further
+    exposures each after a fast move and with the chip's return. Not run as far as the notes say: a crossing in a run
+    with passes at 7200, before the first frame or back to it for its next exposure."""
     if not frames:
         return []
     end = session.pass_lines(3600)
@@ -577,9 +575,9 @@ def preview_weave(frames, position: int | None = None, stay: bool = False) -> li
     holder away from the home sensor only) the holder stays where the last pass stopped and the run is left open for
     the scan that follows (from_where). `position` None: the holder is at the home sensor, the fast move goes to the
     first frame and the first exposures run forward. Else it stands at line `position` after `strip_preview` (or
-    after passes that stayed) and they run backward from there, the last frame first (sent FAR_END_EARLY lines
-    early, as from_far_end's); when a frame reaches beyond the holder, a crossing forward to the end of the last
-    frame comes first (2026-12-13, not run on the scanner).
+    after passes that stayed) and they run backward from there, the last frame first (sent PREVIEW_EARLY lines
+    early, which is later: the number is negative); when a frame reaches beyond the holder, a crossing forward to the end of the last
+    frame comes first.
 
     A run the holder must get past again (after an even number of exposures) is crossed at exposure 1, and so is
     the strip between the far end and the last frame ("crossing" true: the quickest way there is, its data is not
@@ -587,8 +585,8 @@ def preview_weave(frames, position: int | None = None, stay: bool = False) -> li
     frames lie whole lines of 300 dpi from where the holder starts. Every pass has "frame", "pass_of_frame",
     "at_line" (the first line it covers in a whole pass at 300 dpi) and "dpi". Written 2026-12-12; ran in the
     editor the same evening from the far end with one exposure per frame and the holder home after it (scans
-    20261212-222710, -225149, -233716, -233913: the crossing and six backward passes at 300 dpi). Not run: further
-    exposures, `stay`."""
+    20261212-222710, -225149, -233716, -233913: the crossing and six backward passes at 300 dpi), and on 2026-12-13
+    from among the frames, with a crossing forward, three exposures of one frame and `stay`."""
     if stay and position is None:
         raise ValueError("a preview of the frames from the home sensor is a run of its own: it ends at the home sensor")
     if not frames:
@@ -607,8 +605,8 @@ def preview_weave(frames, position: int | None = None, stay: bool = False) -> li
     if far:
         position = min(end, position)
         # a frame reaches beyond the holder (it stands among the frames after a scan): first forward, at 300 dpi and
-        # exposure 1, to where the last frame's stretch ends, then backward from there as from the far end (written
-        # 2026-12-13, not run on the scanner; before, the holder went home and the preview began there)
+        # exposure 1, to where the last frame's stretch ends, then backward from there as from the far end (ran on the
+        # scanner 2026-12-13; before, the holder went home and the preview began there)
         reach = position + -(-(spans[-1][1] - PREVIEW_EARLY - position) // per) * per
         while reach > end:
             reach -= per
@@ -692,7 +690,7 @@ class FramePasses(Scan):
     exposures = EXPOSURES
     pause_seconds = 0.0  # wait with the motor stopped before a "here" pass; nothing is written
     # both rows of the sensor (widescan.WideFramePasses): a run of 3600 dpi may have passes at 7200 too, made in the
-    # same eighth steps (ultra resolution in a strip left open by the preview; written 2026-12-12, not run)
+    # same eighth steps (ultra resolution in a strip left open by the preview; ran with one frame, 2026-12-13)
     two_rows = False
 
     def __init__(self, io, sink, passes, sleep=time.sleep, clock=time.monotonic, lamp_on: bool = False,
@@ -704,7 +702,7 @@ class FramePasses(Scan):
 
         `dpi` 300 makes every pass the quick pass of a preview (half steps,
         optiscan/plustek/sequences/scan.py) over the frame alone: the frames at their exposures
-        in a fraction of the time. Not the vendor's; run once on the scanner, 2026-12-10 (one frame, exposures 3.3, 5.5, 12).
+        in a fraction of the time. Not the vendor's; run on the scanner from 2026-12-10 on (first one frame, exposures 3.3, 5.5, 12).
 
         Three more things for a strip scanned without idle moves (written 2026-12-12; the preview that stays, passes
         from where it stopped and `home_now` ran in `oneway` the same day, docs/protocol.md "A strip without idle
@@ -714,7 +712,7 @@ class FramePasses(Scan):
         the last pass may "stay" and the run is not finished: `more(passes)` goes on from where the holder stands,
         with the same calibration, as often as its last pass stays; `home_now()` brings the holder home instead.
 
-        A 135i only (written 2026-12-19, never run, the vendor's driver read but no recording of it): a pass with
+        A 135i only (the vendor's driver read but no recording of it; ran on owners' 2026-12-21 and 24): a pass with
         "infrared" is made with the lamp off and the infrared light on (reg 0x32 bit 5), at its "dpi" along the
         holder (INFRARED_DPIS, forward or backward) and the whole line across, with a shading table of its own from
         white lines taken under that light in the calibration. `infrared`: take those lines although no pass of
@@ -1055,10 +1053,11 @@ class FramePasses(Scan):
         """A cancel in a pass that stays (0x02 = 10: every pass of a run but the last), where the chip has no way home
         to make: the read is ended as the end of a pass ends it, the motor stops by itself as after a pass that stays,
         and a short pass from there with AGOHOME (HOME_LINES lines, the data dropped) lets the chip bring the holder
-        home. Each part ran on the scanner in the runs of 2026-12-10; a cancel followed by them has not. `home` is set
+        home. Ran on the scanner 2026-12-13: Stop in a pass of the strip, twice (docs/protocol/strip.md; which way those
+        passes went is not said there), and in the preview of an owner's 135i, forward, 2026-12-21. `home` is set
         when the holder is back; anything else raises Cancelled with what went wrong, after the motor stop if needed.
         A backward pass that stays (0x02 = 14, the passes of from_far_end) is ended the same way,
-        the short pass backward with AGOHOME (written 2026-12-12, not run). A backward pass with AGOHOME: the motor
+        the short pass backward with AGOHOME. A backward pass with AGOHOME: the motor
         stop."""
         if self.pass_reg02 not in (0x10, 0x14):
             super()._cancelled_away()

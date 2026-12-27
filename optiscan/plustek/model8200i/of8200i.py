@@ -37,7 +37,7 @@ DPIS = (600, 1200, 1800, 2400, 3600, 7200)  # recorded passes
 SENSOR_DPI = 7200
 STEPS_PER_INCH = 14400                # of the carriage, in reg 0x3d-0x3f
 LINE_PERIOD = 14000                   # regs 0x7d-0x7f; a longer exposure is a multiple
-LONGEST = 8                           # the longest a pass is asked for; between and above the recorded ones: not run yet
+LONGEST = 8                           # the longest a pass is asked for; besides the recorded ones 1.7, 3.7 and 6.8 ran (an Ai, 2026-12-22)
 PERIOD_STEP = 16                      # ticks a line period is a multiple of, so that a line stays a whole number of step periods
 TICK_NS = 400
 

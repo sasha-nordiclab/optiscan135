@@ -1,6 +1,6 @@
 """Command line: python -m optiscan status | init | start | eject | load | calibrate | prescan | scan | quit | session |
 frames | meter, the trials sweep | frametest | backtest | speedtest | steptest | movetest, and oneway (a strip with
-no idle move of the holder: run_oneway; not run on the scanner)
+no idle move of the holder: run_oneway; run on the scanner 2026-12-12)
 
 `status` only reads. `init` writes the vendor's start-up register block and the
 idle values of reg 0x02/0x03; it starts neither the motor nor a scan. `start` is
@@ -34,8 +34,8 @@ recording; `scan --after-pass` ran on the scanner (2026-12-07 with --plan,
 `init` and `start` write nothing unless the scanner was just powered on; `init`
 also needs a holder at the slot. `load` writes nothing unless the scanner is as
 `start` leaves it with a holder in, `calibrate` and `scan` unless it is as `load`
-leaves it. All but `frames` refuse to run while the vendor application has the
-scanner.
+leaves it. All but `frames` and `meter`, which do not touch the scanner, refuse to run
+while the vendor application has it.
 
 With a 135i on USB the commands are those of optiscan/plustek/model135i/of135i.py, with an 8200i or an 8300i `stage`, `start` and `scan` of
 optiscan/plustek/model8200i/driver8200i.py. A step is sent when it has run on an owner's scanner (models.PROVEN) or by a build made to try it
@@ -684,8 +684,8 @@ def run_oneway(io: UsbIo, out: Path, only=None, single: bool = False, after_pass
     forward, the holder left at the far end; the frames measured (as `prescan` does); their passes from there, the
     first exposures backward, the further ones (`single`: none) forward and backward in turn; the chip brings the
     holder home after the last. The way from the far end to the last frame, and a frame left out between two that
-    are scanned, are crossed by passes at 300 dpi (framescan.from_where; written 2026-12-12 after those runs, not
-    run on the scanner). `only`: the frames to scan, numbered as the preview finds them. `preview_only`: the
+    are scanned, are crossed by passes at 300 dpi (framescan.from_where; written after those runs, run in the
+    editor 2026-12-13). `only`: the frames to scan, numbered as the preview finds them. `preview_only`: the
     preview, then the holder home. Whatever goes wrong after the preview, the holder is brought home."""
     if _wide() is None:
         return 7
@@ -961,15 +961,14 @@ def half_step_moves_problem(reg_a0: int) -> str | None:
 SCAN_DPIS = tuple(sorted({*session.PASS_DPIS, 2400}))  # of a whole pass; 2400 is of the 135i and the 8200i (_command refuses it on a 135)
 SPEED_HELP = ("sensor speed of the pass. Default 1: both rows of the sensor are read (10368 pixels a line, no chip shading table; "
               "picture/wide.py does the flat field and brings the rows together) and averaged into lines of 5184 pixels. "
-              "A whole pass and a scan frame by frame with a return after every frame ran on the scanner at speed 1 (2026-12-08); "
-              "not run: the averaged output itself, chains of frames in one run, exposure 1, a cancel and 7200 dpi at speed 1, "
-              "--per-channel and --ultra at speed 1. 2 is the vendor's one row of 5184 pixels, for comparison; it is also "
+              "Ran on the scanner at speed 1: a whole pass and a scan frame by frame (2026-12-08); in the editor averaged frames in "
+              "one run, exposure 1, a cancel and 7200 dpi (2026-12-11). Not run: --per-channel and --ultra at speed 1. 2 is the vendor's one row of 5184 pixels, for comparison; it is also "
               "taken by itself, with one line saying why, for --dpi below 3600, --vendor-levels and --open-light (those need "
               "the chip's shading table and levels), and by default for a whole pass with --after-pass (not run at speed 1). "
               "Prescan is always at speed 2")
 ULTRA_RES_HELP = ("keep both rows: lines of 10368 pixels instead of the average (sensor speed 1; whole pass and scan frame by frame; "
                   "does not go with --dpi below 3600, --vendor-levels, --open-light, --per-channel, --ultra, --sensor-speed 2; "
-                  "same state of testing as --sensor-speed 1)")
+                  "run on the scanner 2026-12-08, at 7200 dpi 2026-12-11)")
 WHOLE_AFTER_PASS = "a whole pass with --after-pass has not been run at sensor speed 1 (use --plan, or --sensor-speed 2)"
 
 
@@ -1037,7 +1036,7 @@ def _parser() -> argparse.ArgumentParser:
         default=0x04,
         help="bRequest for register reads (0x04 Windows driver, 0xA0 macOS driver)",
     )
-    ir = sub.add_parser("infrared", help="a 135i only, never run on one: a preview of the holder to its far end, then one pass back over it by the infrared light alone (lamp off) at exposure 1; infrared.raw of the holder, one value a pixel")
+    ir = sub.add_parser("infrared", help="a 135i only, not run as a whole (passes by this light over single frames have, 2026-12-21 and 24): a preview of the holder to its far end, then one pass back over it by the infrared light alone (lamp off) at exposure 1; infrared.raw of the holder, one value a pixel")
     ir.add_argument("--dpi", type=int, default=1800, choices=(400, 600, 900, 1200, 1800, 3600), help="lines per inch along the holder (default 1800: 67 s for the holder; 3600: 135 s). Across the line is always whole")
     ir.add_argument("--out", type=Path, help="directory for the preview, the pass and the logs (default local/scans/<time>-135i)")
     sub.add_parser("stage", help="a 135i, 8200i or 8300i only: where it stands, from reads alone (which of the other commands can follow)")
@@ -1060,15 +1059,15 @@ def _parser() -> argparse.ArgumentParser:
     sc.add_argument("--keep", action="store_true", help="leave the holder inside: do not send the quit move after the scan")
     sc.add_argument("--infrared", action="store_true", help="a 135i: the vendor's scan with infrared lines in turn (Toggle, 3600 dpi, 270 s): pass.raw and infrared.raw. An 8200i or 8300i: the frame by the infrared light alone (it takes --dpi, --exposure and --out besides, and is at exposure 1 unless told otherwise)")
     sc.add_argument("--vendor-levels", action="store_true", help="calibration levels as the vendor has them (default: white lines kept below full scale, so that the scanner evens out the light across the film)")
-    sc.add_argument("--exposure", type=_exposure, help="exposure of a line in the pass, in units of the vendor's, 1 to 8, also in between as 2.5 (a number in between has not been run on the scanner) (default 2: less noise in dense film, a pass of 7 minutes; 1 is the vendor's, 3.5 minutes; above 1 for negatives only)")
+    sc.add_argument("--exposure", type=_exposure, help="exposure of a line in the pass, in units of the vendor's, 1 to 8, also in between as 2.5 (a number in between has run frame by frame, not in a whole pass) (default 2: less noise in dense film, a pass of 7 minutes; 1 is the vendor's, 3.5 minutes; above 1 for negatives only)")
     sc.add_argument("--dpi", type=int, choices=SCAN_DPIS, default=3600, help="lines per inch along the holder (default 3600). Below it the pass is made in half steps, faster: 300 dpi is a pass of 17 s at exposure 1. 7200: twice the lines, twice the time, the pictures average two lines; on a 135 not a setting seen in a recording of the vendor's program. 2400: a 135i and an 8200i only")
     sc.add_argument("--sensor-speed", type=int, choices=(1, 2), default=None, help=SPEED_HELP)
     sc.add_argument("--ultra-resolution", action="store_true", help=ULTRA_RES_HELP)
     sc.add_argument("--open-light", action="store_true", help="for a pass over an empty holder: open light brought to 3/4 of full scale instead of above it (not a vendor setting)")
     sc.add_argument("--mirror", action="store_true", help="mirror the pictures across the film, for a film that lies in the holder the other side up (the .raw files stay as scanned)")
     sc.add_argument("--strip", action="store_true", help="write the whole pass as one picture, strip.tif, instead of cutting the frames; python3 tools/passes/cut.py cuts and turns them afterwards (not with --plan)")
-    sc.add_argument("--after-pass", action="store_true", help="start from the state a pass leaves with the holder inside (after prescan or scan --keep) instead of after load. Not seen in a recording; run on the scanner once, with --plan, and not without it")
-    sc.add_argument("--plan", type=Path, help="scan frame by frame, each frame with the exposure a prescan gave it: prescan.json or its directory (optiscan/plustek/sequences/framescan.py; not the vendor's sequence, run on the scanner once)")
+    sc.add_argument("--after-pass", action="store_true", help="start from the state a pass leaves with the holder inside (after prescan or scan --keep) instead of after load. Not seen in a recording; run on the scanner with --plan (2026-12-07) and without it (2026-12-08)")
+    sc.add_argument("--plan", type=Path, help="scan frame by frame, each frame with the exposure a prescan gave it: prescan.json or its directory (optiscan/plustek/sequences/framescan.py; not the vendor's sequence, run on the scanner since 2026-12-07)")
     sc.add_argument("--exposures", type=_exposures, help="with --plan: the exposure of each frame instead of the plan's, as 3,3,6,3,3,8")
     sc.add_argument("--per-channel", action="store_true", help="with --plan: scan every frame by there-and-back passes, one per exposure of its sweep from `meter`, one calibration, the holder home after each frame; merge them with optiscan/picture/merge.py (not the vendor's sequence, run on the scanner once, on one frame)")
     sc.add_argument("--ultra", action="store_true", help="with --plan: every frame twice, both passes forward: the ordinary pass, then one at the exposure blue can take (from `meter`; --channel-exposures R,G,B by hand); optiscan/picture/merge.py joins them, which lowers the scanner's noise in blue and in the dense places of green (not the vendor's sequence)")
@@ -1077,8 +1076,8 @@ def _parser() -> argparse.ArgumentParser:
     sc.add_argument("--channel-exposures", metavar="R,G,B", help="with --per-channel: sweep every frame with the distinct values of these three exposures instead of the plan's, each one of %s" % (framescan.ChannelPasses.exposures,))
     pre = sub.add_parser("prescan", help="a quick pass at 300 dpi (17 s and the way back), holder left inside, then the longest exposure the film can take")
     pre.add_argument("--out", type=Path, help="directory for pass.raw, the pictures and prescan.json (default local/scans/<time>-prescan)")
-    pre.add_argument("--after-pass", action="store_true", help="start from the state a pass leaves instead of after load (not yet run on the scanner)")
-    ow = sub.add_parser("oneway", help="a strip with no idle move: preview forward, the holder stays at the far end, the frames from there backward, further exposures forward and backward, home once (not run on the scanner)")
+    pre.add_argument("--after-pass", action="store_true", help="start from the state a pass leaves instead of after load (not run on the scanner; oneway --after-pass has, 2026-12-12)")
+    ow = sub.add_parser("oneway", help="a strip with no idle move: preview forward, the holder stays at the far end, the frames from there backward, further exposures forward and backward, home once (run on the scanner 2026-12-12)")
     ow.add_argument("--out", type=Path, help="directory for the preview, the frames and passes.json (default local/scans/<time>-oneway)")
     ow.add_argument("--after-pass", action="store_true", help="start from the state a pass leaves with the holder inside")
     ow.add_argument("--frames", type=_numbers, metavar="N,N,...", help="scan only these frames, numbered from 1 as the preview finds them")
@@ -1093,7 +1092,7 @@ def _parser() -> argparse.ArgumentParser:
     se.add_argument("--out", type=Path, help="directory for pass.raw and the pictures (default local/scans/<time>)")
     se.add_argument("--half-steps", action="store_true", help="the pass in half steps as the vendor makes it (default: eighth steps, a quieter motor)")
     se.add_argument("--vendor-levels", action="store_true", help="calibration levels as the vendor has them")
-    se.add_argument("--exposure", type=_exposure, help="exposure of a line in the pass, in units of the vendor's, 1 to 8, also in between as 2.5 (a number in between has not been run on the scanner) (default 2: less noise in dense film, a pass of 7 minutes; 1 is the vendor's, 3.5 minutes; above 1 for negatives only)")
+    se.add_argument("--exposure", type=_exposure, help="exposure of a line in the pass, in units of the vendor's, 1 to 8, also in between as 2.5 (a number in between has run frame by frame, not in a whole pass) (default 2: less noise in dense film, a pass of 7 minutes; 1 is the vendor's, 3.5 minutes; above 1 for negatives only)")
     se.add_argument("--mirror", action="store_true", help="mirror the pictures across the film, for a film that lies in the holder the other side up (the .raw files stay as scanned)")
     se.add_argument("--dpi", type=int, choices=SCAN_DPIS, default=3600, help="resolution of the pictures (default 3600); below it the pass is made in half steps, faster")
     se.add_argument("--infrared", action="store_true", help="a 135i only: the scan with infrared lines in turn (Toggle)")
@@ -1103,12 +1102,12 @@ def _parser() -> argparse.ArgumentParser:
     stp.add_argument("steps", choices=("half", "quarter", "eighth"), help="eighth is the finest the scanner does (step select 4, 1/16, only made the motor hum, 2026-12-08)")
     mv = sub.add_parser("movetest", help="trial, not a vendor move (run on the scanner 2026-12-10): the load's forward move at another top speed and back, after load")
     mv.add_argument("--speed", type=int, default=movetest.VENDOR_PERCENT, metavar="PERCENT", help="top speed in per cent of the motor curve, 50 to 250 (default 80, the vendor's: the figure to compare with)")
-    sw = sub.add_parser("sweep", help="trial, not a vendor sequence, run on the scanner once: open light at several gain codes and line periods, 128 lines dark and 128 lit each, after load (no motion, no film needed)")
+    sw = sub.add_parser("sweep", help="trial, not a vendor sequence, run on the scanner 2026-12-07 and 2026-12-11: open light at several gain codes and line periods, 128 lines dark and 128 lit each, after load (no motion, no film needed)")
     sw.add_argument("--gains", type=_triple, action="append", metavar="R,G,B", help="gain codes of a round, 0 to 63; may be given several times (default 0,0,0 and 27,12,22)")
     sw.add_argument("--periods", type=_numbers, default=sweep.PERIODS, help="line periods in per cent of the vendor's (default 100,125,150,175,200,250)")
     sw.add_argument("--out", type=Path, help="directory for the blocks (default local/captures/sweep-<time>)")
     sw.add_argument("--no-holder", action="store_true", help="a trial, not the vendor's: after start with the slot empty, no load; the load's last register writes (no motor) are sent in its place")
-    ft = sub.add_parser("frametest", help="trial, not a vendor sequence, run on the scanner once: the start of the first frame scanned several times with different exposures at fixed gain codes, after load (moves the holder), then the holder comes out")
+    ft = sub.add_parser("frametest", help="trial, not a vendor sequence, run on the scanner 2026-12-07 and 2026-12-09: the start of the first frame scanned several times with different exposures at fixed gain codes, after load (moves the holder), then the holder comes out")
     ft.add_argument("--exposures", type=_exposures, default=frametest.DEFAULT, help="exposure of each pass in units of the vendor's, from %s; the same twice gives the noise (default %s)" % (frametest.EXPOSURES, ",".join(map(str, frametest.DEFAULT))))
     ft.add_argument("--gains", type=_triple, default=frametest.UNIT_GAIN, metavar="R,G,B", help="gain codes, 0 to 63 (default 0,0,0: unit gain)")
     ft.add_argument("--first-line", type=int, default=frametest.FIRST_LINE, help="first line of the passes, counted in a whole pass at 3600 dpi (default %d)" % frametest.FIRST_LINE)
@@ -1121,11 +1120,11 @@ def _parser() -> argparse.ArgumentParser:
     st.add_argument("--lines", type=int, default=speedtest.LINES, help="lines of each pass (default %d)" % speedtest.LINES)
     st.add_argument("--keep", action="store_true", help="leave the holder inside: do not send the quit move")
     st.add_argument("--out", type=Path, help="directory for the passes (default local/scans/<time>-speedtest)")
-    bt = sub.add_parser("backtest", help="trial, not a vendor sequence, run once: the start of the first frame scanned forwards, then backwards (reg 0x02 = 34), after load (moves the holder), then the holder comes out")
+    bt = sub.add_parser("backtest", help="trial, not a vendor sequence, run on the scanner 2026-12-07: the start of the first frame scanned forwards, then backwards (reg 0x02 = 34), after load (moves the holder), then the holder comes out")
     bt.add_argument("--first-line", type=int, default=backtest.FIRST_LINE, help="first line of the forward pass, counted in a whole pass at 3600 dpi (default %d)" % backtest.FIRST_LINE)
     bt.add_argument("--lines", type=int, default=backtest.LINES, help="lines of each pass (default %d; first line + 2 x lines must stay within a whole pass)" % backtest.LINES)
     bt.add_argument("--exposure", type=int, default=backtest.EXPOSURE, help="exposure of both passes in units of the vendor's (default %d)" % backtest.EXPOSURE)
-    bt.add_argument("--sweeps", type=_numbers, metavar="E1,E2,...", help="instead: one pass per exposure over the same lines, forward and backward in turn, without the return and the fast move in between (at least two, each one of %s; run once on the scanner with 2,2,2,2)" % (framescan.FramePasses.exposures,))
+    bt.add_argument("--sweeps", type=_numbers, metavar="E1,E2,...", help="instead: one pass per exposure over the same lines, forward and backward in turn, without the return and the fast move in between (at least two, each one of %s; run on the scanner 2026-12-07 with 2,2,2,2, with 2,6 and with 2,2,2)" % (framescan.FramePasses.exposures,))
     bt.add_argument("--pause", type=float, default=0.0, metavar="SECONDS", help="with --sweeps: wait this long with the motor stopped before each pass that starts where the last one stopped (run on the scanner once)")
     bt.add_argument("--keep", action="store_true", help="leave the holder inside: do not send the quit move")
     bt.add_argument("--after-pass", action="store_true", help="start from the state a pass leaves instead of after load (not yet run on the scanner)")

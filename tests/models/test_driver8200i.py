@@ -1,6 +1,6 @@
 """The driver of the OpticFilm 8200i Ai (optiscan/plustek/model8200i/driver8200i.py) on a made-up scanner that keeps the registers, moves a
 carriage in its own time and makes lines of light; and against an owner's recording, whose lines it is given (skipped where
-the recordings are not). No real scanner is needed, and none has run this."""
+the recordings are not). No real scanner is needed; what ran on one: docs/plan.md, 5.3."""
 
 import array
 import json

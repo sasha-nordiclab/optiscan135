@@ -18,7 +18,8 @@ The ASIC decodes `wValue` and ignores `bRequest`, at least for reads: the macOS
 driver sends `bRequest = 0xA0` for every request **[mac]**, the Windows driver
 sends `0x04` and `0x0C` **[135i]**, and on this scanner register reads with
 `0x04` and with `0xA0` return the same values with a valid `0x55` acknowledge
-**[hw]**. Writes have not been tried.
+**[hw]**. Writes have not been tried. (Since 2026-12-07 they have, with `0xA0`:
+["Our init, first writes"](session.md#our-init-first-writes-2026-12-07).)
 
 | Operation | Dir | wValue | wIndex | Data | Source |
 |---|---|---|---|---|---|
@@ -28,7 +29,8 @@ sends `0x04` and `0x0C` **[135i]**, and on this scanner register reads with
 | Bulk transfer setup | OUT | `0x82` | — | 8-byte descriptor | [mac] [135i] |
 | End of read transaction | OUT | `0x8D` | — | 1 byte | [mac] |
 | GPIO read | IN | `0x8A` | `0x26FE` | 1 byte | [135i] [hw] |
-| Hardware reset | OUT | `0x8B` | 4 | 1 byte | [mac] |
+| Clock switch | OUT | `0x8C` | `0x10` system clock, `0x13` AHB clock | 1 byte, `0a` to `0e` for 24 to 60 MHz (["The system clock"](#the-system-clock-read-2026-12-18)) | [mac] [trace] |
+| Hardware reset | OUT | `0x8B` | 4 | 1 byte. **Never sent by us**: the vendor's requests to the SPI flash have the same `wValue`, and `chip/usbio.py` refuses them all | [mac] |
 
 The register read has a second form in the driver (`wValue 0x8A`,
 `wIndex (reg << 8) | 0x0A`) that the normal path does not select. **[mac]**
@@ -40,10 +42,16 @@ value "chip id" and reports `0x01`; SANE's genesys backend names request `0x8A`
 
 Image and table data use bulk endpoints (`0x81` IN, `0x02` OUT), buttons and
 sensor events the interrupt endpoint `0x83`. **[135i]** Not verified here.
+(Since then it is: the recording of 2026-12-06 has all three
+(["USB trace of a vendor scan"](#usb-trace-of-a-vendor-scan)), and our scans go this way
+since 2026-12-07 (["Whole session"](session.md#whole-session)).)
 
 ## Status registers
 
-Named by the vendor config; none verified by us yet. **[cfg]**
+Named by the vendor config; none verified by us yet. **[cfg]** (Since
+2026-12-07 the loader sensor was seen to follow the holder
+(["Register names"](#register-names)), and our start, which uses the first four, has run
+(["Cold start, step by step"](session.md#cold-start-step-by-step)).)
 
 | Config key | Value | Reading |
 |---|---|---|

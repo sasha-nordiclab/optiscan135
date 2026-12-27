@@ -571,7 +571,8 @@ through its turn (`inColumn`, `onFilm`); a larger part is a stretch of the film.
 
 `python app/server.py --simulate <pass.raw>` plays a stored pass of a 135. `--simulate-model 135i`, `8200i` or `8300i` plays it as
 that model (`app/scanning/simulated.py`): with its stages and resolutions, a frame at a time where the holder is pushed by hand, and
-the infrared light.
+the infrared light. For a Preview that finds frames a 135 and a 135i also need `--simulate-preview` with a pass at 300 dpi:
+[how-to.md](how-to.md#run-the-editor-without-a-scanner) has the whole command and how to make both files.
 
 `local/appbuild/venv/bin/python tools/practice/practice.py` opens the application's own window on such a scanner with passes of some
 4 seconds (`--seconds`, `--model`), to try the whole interface (2026-12-27). Its scans are in `local/practice`, apart from the person's

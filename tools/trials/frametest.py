@@ -5,7 +5,7 @@ pixels.
 
     python3 tools/trials/frametest.py local/scans/<time>-frametest
 
-Needs numpy (the system python3 has it). Nothing here talks to the scanner.
+Needs numpy (it comes with the extra "editor"). Nothing here talks to the scanner.
 
 The passes come out equally bright (the shading table divides by the
 exposure), so a place of the film has the same value in all of them but for

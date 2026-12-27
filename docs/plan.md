@@ -35,7 +35,7 @@ Every control of the Edit window gone through on real frames of more than one fi
 black and white film, the turn, the cut. Done when: each control does what its tip says in the page and in the
 exported file (TIFF, JPEG, Instagram), and what is wrong is listed with the frame it was seen on.
 
-## 3. Dust removal
+## 3. Dust removal, and the 135i
 
 - **Without infrared** (what there is: marks by hand and the LaMa repair laid into every export; the automatic
   finder was taken off the page 2026-12-13 and out of the code 2026-12-22, it took gaps in foliage for dust).
@@ -90,7 +90,8 @@ exported file (TIFF, JPEG, Instagram), and what is wrong is listed with the fram
        (`docs/linux-windows.md`), as AlLaguna did for the 8200i. The rule of 2026-12-13 leaves new features for Windows to
        the author's word.
     4. When a step enters `models.PROVEN`. Start, load, scan at 1200 and 3600, eject and quit have run on one 135i, start and
-       scan on two 8200i's; until a step is in, no released app drives those scanners.
+       scan on two 8200i's; until a step is in, no released app drives those scanners. (Settled 2026-12-22: the steps that ran are in, released as
+       experimental from 0.2.0 on.)
   - **Written** (2026-12-19, `docs/protocol.md`, "The 135i's own sequences"; replayed against the first owner's
     recordings; what has run since is in the table): of step 1 the profile (`models.Profile`, `session.Shape`); of step 2 the cold
     start with no holder, the load of a holder pushed in afterwards, the quit with no scan made, and the transfers

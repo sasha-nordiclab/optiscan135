@@ -175,7 +175,7 @@ function showPage(name) {
 }
 document.querySelectorAll("#set-tabs button").forEach((b) => (b.onclick = () => showPage(b.dataset.v)));
 
-// The scans folder: where the passes are written and the list of scans comes from (server.py scans_folder). The Mac
+// The scans folder: where the passes are written and the list of scans comes from (app/server.py scans_folder). The Mac
 // app's Settings menu asks for it through window.optiscanMenu.
 async function chooseScans(body) {
   let r, out;
@@ -189,7 +189,7 @@ async function chooseScans(body) {
   location.reload();  // the list of scans and the page's choices come from the new folder
 }
 // The scans folder row of General: the path, cut in the middle where it does not fit (the whole path in the title), and the
-// buttons that change or show it. Default goes back to the folder the program starts with (DEFAULT_SCANS of server.py).
+// buttons that change or show it. Default goes back to the folder the program starts with (DEFAULT_SCANS of app/server.py).
 function middleOf(text, el) {
   const cs = getComputedStyle(el), c = document.createElement("canvas").getContext("2d");
   c.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;

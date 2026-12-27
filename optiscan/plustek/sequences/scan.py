@@ -14,7 +14,7 @@ transport motor for about 200 s; the chip then brings the holder back by itself
 is not back in time, the motor stop of optiscan/plustek/chip/sequence.py is sent and the run
 ends; the holder then stays where it is.
 
-Run on the scanner once, 2026-12-07: 36219 lines in 202.8 s, the holder back
+First run on the scanner 2026-12-07: 36219 lines in 202.8 s, the holder back
 15.4 s after the last data (docs/protocol.md, "Whole session").
 
 `step_select=2` is not the vendor's scan: the pass is made in quarter steps to
@@ -23,12 +23,12 @@ make the motor quieter (docs/protocol.md, "Motor tables"). Reg 0xa0 goes from
 and the scan table is the one the driver's own arithmetic gives for that step
 select: half the step period, four steps per line. Nothing else differs. The
 holder must then be back within 17 s instead of 25, in case the chip counts
-the way back in steps of the pass. Run on the scanner once, 2026-12-07:
+the way back in steps of the pass. First run on the scanner 2026-12-07:
 36219 lines in 202.8 s, the holder back after 15.4 s, as with half steps.
 
 `step_select=3`, eighth steps, is the default of the whole pass of the `scan`
 command since 2026-12-08: reg 0xa0 = 0b, a quarter of the step period, eight
-steps per line. Run on the scanner once, 2026-12-08, at sensor speed 1 and
+steps per line. First run on the scanner 2026-12-08, at sensor speed 1 and
 exposure 2: 36219 lines in 405.6 s, the holder back after 15.5 s, the frames
 where the quarter-step pass has them; the quietest of the three to the owner's
 ear. Step select 4 only makes the motor hum (optiscan/plustek/trials/steptest.py). The passes
@@ -40,8 +40,8 @@ reg 0xa0 with both and writes `moves.reg_a0()` back after the return.
 Given a 135i (io.model): the vendor's scan (half steps, exposure 1, its own levels; 600, 1200, 1800, 2400, 3600 or
 7200 dpi) on that model's line, tables and registers (session.shape), with its own end of the pass (`_return_135i`), as
 the first scan of a session or a later one (`after_pass`, `loaded_again`). Replayed against its owners' recordings
-(tests/models/test_135i.py, tests/models/test_135i_second.py); at 1200 and 3600 it has run on an owner's scanner (2026-12-20). A pass of
-our own on a 135i is `Scan.own`.
+(tests/models/test_135i.py, tests/models/test_135i_second.py); at 1200, 3600 and 7200, and as a later scan, it has run on an owner's scanner
+(2026-12-20 to 22). A pass of our own on a 135i is `Scan.own`.
 """
 
 from __future__ import annotations
@@ -219,8 +219,8 @@ def samples(data: bytes, line_pixels: int = session.LINE_PIXELS) -> list:
 
 
 class Scan(FrontEnd):
-    pass_reg02 = 0x30  # reg 0x02 of the pass; optiscan/plustek/sequences/framescan.py sets other values for the trials of optiscan/plustek/trials/backtest.py only
-    # optiscan/plustek/trials/speedtest.py only: a pass read without the shading table (scan mode
+    pass_reg02 = 0x30  # reg 0x02 of the pass; optiscan/plustek/sequences/framescan.py sets other values for passes that stay or run backwards
+    # optiscan/plustek/sequences/widescan.py and optiscan/plustek/trials/speedtest.py only: a pass read without the shading table (scan mode
     # 03, as the calibration scans, for 23), other registers of the pass and
     # another length of a line. Not the vendor's.
     pass_mode = 0x23
@@ -230,9 +230,6 @@ class Scan(FrontEnd):
     # without the motor (_still_lines).
     still_registers = session.CAL_DARK
     still_bytes = BLOCK
-    # A trial, not run: the motor's reference voltage during the pass, 0 to 3
-    # (reg 0x3b bits 6-7; the vendor's is 3, which end is less current is not
-    # known). Written right before the pass, ff written back after it.
 
     @property
     def motor_reverse(self) -> bool:
@@ -490,7 +487,8 @@ class Scan(FrontEnd):
             return moves.table(m.fast_tick_ns)
         if moves.select == HALF:
             return motor_tables.pack(m.fast_table)
-        # another model in finer steps: the vendor's speed for it, by its arithmetic (never run)
+        # another model in finer steps: the vendor's speed for it, by its arithmetic (ran on two owners' 135i's; the long way
+        # home stalled on one, docs/protocol/holder.md)
         return motor_tables.pack(motor_tables.curve_table(
             m.fast_tick_ns, fast=True, curve=m.curve, back_ratio=m.back_ratio, step_select=moves.select, entries=moves.entries()))
 
@@ -512,7 +510,7 @@ class Scan(FrontEnd):
             slow = motor_tables.pack(table)
             registers = pass_registers(table, self.exposure, self.dpi, self.pass_lines, self.pass_line_bytes, m.pass_,
                                        m.channel_ticks if self.own else 0)
-        if self.pass_reg02 != 0x30:  # optiscan/plustek/trials/backtest.py: MTRREV (0x04) and/or no AGOHOME (0x20) in the pass's reg 0x02 = 30; not the vendor's
+        if self.pass_reg02 != 0x30:  # optiscan/plustek/sequences/framescan.py: MTRREV (0x04) and/or no AGOHOME (0x20) in the pass's reg 0x02 = 30; not the vendor's
             registers = session.swapped(registers, {"002=30": "002=%02x" % self.pass_reg02})
         if self.pass_swap:
             registers = session.swapped(registers, self.pass_swap)

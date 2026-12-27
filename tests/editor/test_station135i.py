@@ -1,6 +1,6 @@
 """The editor's whole round on an OpticFilm 135i: a real Station (app/scanning/scanner.py) with the driver it makes on Connect
 (optiscan/plustek/model135i/driver135i.py) over the made-up scanner of tests/models/test_driver135i.py, and over the simulated one of
-app/scanning/simulated.py. None of these rounds has run on a scanner."""
+app/scanning/simulated.py. No real scanner is needed; what ran on one: docs/plan.md, item 3."""
 
 import errno
 import json

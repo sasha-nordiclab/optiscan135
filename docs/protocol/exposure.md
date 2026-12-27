@@ -5,7 +5,7 @@ How long a line is exposed, for all colours or for each, where the sensor stops 
 Part of the [protocol notes](../protocol.md); the marks in square brackets that say where a statement comes from
 are explained there.
 
-## Longer exposure in the vendor driver (read 2026-12-07, not tried)
+## Longer exposure in the vendor driver (read 2026-12-07)
 
 From `CScan::StartScan1`, `CAsic::AdjustTG` and `CAsic::SetSTEPNO`. **[mac]**
 
@@ -29,7 +29,8 @@ From `CScan::StartScan1`, `CAsic::AdjustTG` and `CAsic::SetSTEPNO`. **[mac]**
   + `LPERIOD`) / `LPERIOD`) lines x 31104 bytes, in units of 0x2000 rounded
   up. For the vendor's pass that is 0x10 and STEPNO 3, as recorded.
 
-`scan --exposure N` (N = 2, 3, 4) does this with our levels:
+`scan --exposure N` (then N = 2, 3, 4; now any number from 1 to 8, and eighth steps instead of quarter steps:
+[driver.md](../driver.md)) does this with our levels:
 `LPERIOD` 14000 x N for the pass only, the scan table with the step period x N
 (quarter steps: 7000, 10500, 14000 ticks), STEPNO and FASTNO 2, reg 0x2b = 04,
 and the level of the shading table divided by N, so that the pictures stay as
@@ -385,13 +386,15 @@ moves and returns apart. `python3 tools/trials/frametest.py <directory>` gives f
 every pass the share of each channel past the converter's range and the
 level against the first pass, and for two passes with the same exposure the
 shift between them and the noise in thin, middle and dense places of the
-film. It rests on everything "Frame by frame" lists as not known, and on
+film. It rests on everything ["Frame by frame"](passes.md#frame-by-frame-written-2026-12-07-run-that-day-by-frametest-and-once-by-scan---plan) lists as not known, and on
 exposures 12 and 16 (a quarter step every 16.8 and 22.4 ms); 12 ran on the
 scanner 2026-12-07, 16 never.
 
 Both are tested against the model of the scanner only
 (`tests/driver/test_experiments.py`); the two tools were tried on made-up data with
-a known noise, a known full pixel and a pass moved by one line.
+a known noise, a known full pixel and a pass moved by one line. (Both ran later
+that day: ["The sweep on the scanner"](#the-sweep-on-the-scanner-2026-12-07), ["The frame test on the
+scanner"](#the-frame-test-on-the-scanner-2026-12-07-1915).)
 
 ## The sweep with the slot empty (2026-12-11)
 
@@ -615,8 +618,8 @@ What it says:
 - The noise of the pairs says the same: in counts it rises with the level up
   to 40000 to 48000 and falls above (red at 4: 501 at 40000 to 44000, 405 at
   48000 to 52000).
-- This is why the join had to stay below half of the clip level ("`scan
-  --plan --ultra`" above), and what "a channel reads low well before it
+- This is why the join had to stay below half of the clip level (["`scan
+  --plan --ultra`"](there-and-back.md#scan---plan---ultra-two-forward-passes-per-frame-written-2026-12-07-run-once-that-day-see-below)), and what "a channel reads low well before it
   clips" is.
 - The rise of the level with the exposure (+2.7, +4.2, +7.5 % at 4, 6, 12)
   is there at every level, so it is not the pixels running full. It is a
@@ -695,4 +698,4 @@ Numbers of the real run:
   part of that figure is the grain of the film, which both passes see, not
   noise.
   The measured split between scanner noise and film grain is in
-  ["Scanner noise against film grain from two repeated passes"](#scanner-noise-against-film-grain-from-two-repeated-passes-2026-12-07) below.
+  ["Scanner noise against film grain from two repeated passes"](#scanner-noise-against-film-grain-from-two-repeated-passes-2026-12-07) above.

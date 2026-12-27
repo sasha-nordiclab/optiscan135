@@ -11,7 +11,7 @@ const $ = (id) => document.getElementById(id);
 const FORMATS = { dng: "DNG: the raw scan", "tiff-prophoto": "TIFF 16 bit, ProPhoto RGB", tiff: "TIFF 16 bit, sRGB", jpeg: "JPEG full size", instagram: "JPEG for Instagram" };
 const SHORT = { "tiff-prophoto": "TIFF ProPhoto", tiff: "TIFF sRGB", jpeg: "JPEG", instagram: "Instagram", dng: "DNG" };
 const EXT = { "tiff-prophoto": "tif", tiff: "tif", jpeg: "jpg", instagram: "jpg", dng: "dng" };
-const SUB = { "tiff-prophoto": "tiff-prophoto", tiff: "tiff-srgb", jpeg: "jpeg", instagram: "instagram", dng: "dng" };  // server.py EXPORT_FOLDERS
+const SUB = { "tiff-prophoto": "tiff-prophoto", tiff: "tiff-srgb", jpeg: "jpeg", instagram: "instagram", dng: "dng" };  // app/scans/exports.py EXPORT_FOLDERS
 const FITS = { crop: "Crop", pad: "Pad", none: "As is" };
 const FIT_TITLES = { crop: "Crop: a frame that is not 4:5 is cut to 4:5, 1080 x 1350", pad: "Pad: the whole frame inside 4:5, the rest of the 1080 x 1350 canvas filled with the border colour", none: "As is: nothing cropped, nothing added; the frame only made smaller to fit 1080 x 1350" };
 const COLOURS = { white: "White", black: "Black" };
@@ -131,7 +131,7 @@ function note(text, title = "") {
 // ---------- the large picture: the frame clicked in the strip as the chosen format writes it ----------
 // At once the picture of the strip (loaded already), then a quick small render, then one as sharp as its place on the
 // screen can show. A click on it: the frame at its full size (seconds for the first look), a click again: back.
-const ROUGH = 720;  // server.py PREVIEW: the quick render
+const ROUGH = 720;  // app/scans/exports.py PREVIEW: the quick render
 let previewTimer = 0, previewSeq = 0, previewOf = "", drawn = "", zoomed = false;  // drawn: what the picture shown was made from; made again from the same it does not go soft first
 const zoomAt = { x: 0.5, y: 0.5 };  // the place of the picture clicked for the full size, as shares of its sides
 const shownFrame = () => (scan?.frames.find((f) => f.number === lastFrame) || scan?.frames[0])?.number;

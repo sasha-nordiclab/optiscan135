@@ -1,7 +1,7 @@
 """A trial: a pass with the holder moving backwards, over lines a forward pass
 has just taken.
 
-Not a vendor sequence. Run once on the scanner, 2026-12-07 20:53
+Not a vendor sequence. Run on the scanner 2026-12-07 20:53
 (local/scans/20261207-205331-backtest, docs/protocol.md "The pass backwards on
 the scanner"): data came at the first attempt, the holder moved backwards, the
 chip went on to the home sensor afterwards; the turned-round backward pass
@@ -24,13 +24,9 @@ BACKSCAN (reg 0x09) for positioning moves only (CScan::StartMove).
 What is not known:
 
 - the cause of the 75 lines (backlash, lines of the ramp, or both) and of the
-  drift; whether the shift repeats from run to run;
-- the offsets between the channels in a backward pass (expected opposite to a
-  forward pass, the 12 lines of optiscan/film/frames.py going the other way; not
-  measured: tools/trials/backtest.py compares each channel with itself, so the shifts
-  it finds are equal);
-- a backward pass starting right where a forward one ended, without the fast
-  move in between; other exposures.
+  drift; whether the shift repeats from run to run.
+  (`sweeps` below answered what else was open: a direction repeats itself, the
+  channel offsets, a backward pass right where a forward one ended.)
 
 Safety bound, checked before anything is sent: `first_line + 2 * lines` must
 not pass the lines of a whole pass at 3600 dpi. The backward pass begins at
@@ -44,7 +40,7 @@ sent; the holder not at the home sensor afterwards ends the run (framescan's
 
 tools/trials/backtest.py reads the stored passes.
 
-`sweeps` (written 2026-12-07, run once that day) is the same without the return and the
+`sweeps` (written 2026-12-07, run three times that day) is the same without the return and the
 fast move in between: one pass per exposure over the same lines, alternately
 forward and backward. Pass 0 has the fast move to `first_line`; every later
 pass is "here" (starts where the pass before stopped, 003=30 written first) and
@@ -56,8 +52,7 @@ against the ramp), and the offsets between the channels in a backward pass.
 Result of `--sweeps 2,2,2,2` (docs/protocol.md "There and back on the
 scanner"): reg 0x101 = d0 after a pass without AGOHOME and the next pass starts
 from there; backward against forward 91 lines, each direction repeats itself;
-channel offsets as in a forward pass. Unknown: other exposures, other runs,
-more than 1600 lines. Failure: the holder stays inside, switch the scanner off
+channel offsets as in a forward pass. Exposures 2,6 over 5500 lines ran too. Failure: the holder stays inside, switch the scanner off
 and on and run `eject`.
 """
 

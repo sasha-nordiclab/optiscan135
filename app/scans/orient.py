@@ -1,4 +1,4 @@
-"""Which way up a frame lies, from an ONNX model that tells how many quarter turns a picture is turned (used by Scan.upright in server.py)."""
+"""Which way up a frame lies, from an ONNX model that tells how many quarter turns a picture is turned (used by Scan.upright in app/scans/openscan.py)."""
 
 from __future__ import annotations
 

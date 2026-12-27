@@ -424,7 +424,7 @@ class Slot(Left):
 
 
 class RollersMiss(unittest.TestCase):
-    """What an owner's 135i showed on 2026-12-21: made-up scanners, since none of it has run."""
+    """What an owner's 135i showed on 2026-12-21, on made-up scanners: a load asked for again has not run on a real one."""
 
     def run_(self, io, d, steps="load,quit,start"):
         return of135i.Run(io, Path(d), io.sleep, io.clock, say=lambda text: None, environ={models.TRIAL_VARIABLE: steps})

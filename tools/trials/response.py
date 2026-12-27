@@ -4,7 +4,7 @@ at the shortest one, by how many counts the sensor had collected.
 
     python3 tools/trials/response.py local/scans/<time>-frametest
 
-Needs numpy (the system python3 has it). Nothing here talks to the scanner.
+Needs numpy (it comes with the extra "editor"). Nothing here talks to the scanner.
 
 The passes come out equally bright (the shading table divides by the
 exposure), so over a linear sensor the ratio of two passes is the same at

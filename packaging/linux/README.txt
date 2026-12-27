@@ -2,7 +2,7 @@ OptiScan 135 for Linux (experimental)
 =====================================
 
 This is a free program for scanning 35 mm film with the Plustek
-OpticFilm 135 (and, later, the 135i).
+OpticFilm 135 and, as an experiment, the 135i, 8200i and 8300i.
 
 This Linux build is new and has not yet been tried with a scanner on
 Linux: the author only has a Mac. It starts, but nobody has scanned

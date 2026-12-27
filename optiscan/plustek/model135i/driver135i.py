@@ -17,12 +17,12 @@ a 135i's line is stored as 5184 pixels; its 72 more lie at the far end of the li
 Every call is behind models.step_allowed ("start", "load", "eject", "quit"; "preview" and "frames" for the passes)
 and goes to a log in `log_dir` in the format of the usbtrace recordings (optiscan/core/runlog.py).
 
-The strip's rounds of optiscan/plustek/model135i/strip135i.py ran through here on an owner's 135i on 2026-12-21: the preview, frames back
-and forth, an infrared pass, a cancel. What has not run is behind steps of its own besides (of135i.steps_needed):
-"again", passes from the home sensor once the holder is home from others (the stages "after scan" and "scan stopped",
-calibrated as a later scan of the session); "reload", the next holder loaded after an eject without the quit and the
-start. Where such a step is not allowed the refusal says how it goes without it. "out" brings out a holder the
-scanner was switched on with.
+The strip's rounds of optiscan/plustek/model135i/strip135i.py ran through here on an owner's 135i on 2026-12-21 and 22: the preview,
+frames back and forth, six frames in a row, an infrared pass, a cancel. Two things ask for steps of their own besides
+(of135i.steps_needed); both ran on that scanner on 2026-12-22, as commands of the Scanner Tester: "again", passes from the home sensor once the holder is home from others
+(the stages "after scan" and "scan stopped", calibrated as a later scan of the session); "reload", the next holder loaded after
+an eject without the quit and the start. Where such a step is not allowed the refusal says how it goes without it. "out"
+brings out a holder the scanner was switched on with.
 
 Not written: a whole pass (`scan`) and 7200 dpi frame by frame (both rows of the sensor); the vendor's whole scan at
 7200 is the command line's (optiscan/plustek/model135i/of135i.py).

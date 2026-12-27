@@ -111,7 +111,7 @@ formula is the one of Analog Devices' AD9826 family.
 with Ghidra (`tools/ghidra/DecompileByName.java`; the C output is in
 `local/ghidra/c/`, not in git) **[mac]**, and it reproduces every front-end
 code of both scan traces exactly **[trace]**. Not yet run on the scanner by our
-code.
+code. (It ran on 2026-12-07: ["Whole session"](session.md#whole-session).)
 
 How a calibration line becomes a level:
 

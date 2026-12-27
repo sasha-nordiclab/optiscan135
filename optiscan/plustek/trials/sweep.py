@@ -1,7 +1,7 @@
 """A trial with motor power off: what the sensor gives over open light at
 several gain codes and line periods, 128 lines each, dark and lit.
 
-Not a vendor sequence; run on the scanner once (2026-12-07). It answers, without film
+Not a vendor sequence; run on the scanner 2026-12-07 and 2026-12-11. It answers, without film
 and without a move of the holder:
 
 - whether LPERIOD sets the line period of a scan with motor power off (the

@@ -154,7 +154,7 @@ class Strip(unittest.TestCase):
 
 class AStoppedScan(unittest.TestCase):
     """A whole scan of optiscan/plustek/model135i/of135i.py ended in its pass, on the model: as the vendor's program ends one
-    (tests/models/test_135i.py, AStopInAPass). Never run on a 135i."""
+    (tests/models/test_135i.py, AStopInAPass). Ran on an owner's 135i 2026-12-21."""
 
     def scan(self, folder, **how):
         io = Scanner()

@@ -8,7 +8,7 @@ are explained there.
 ## A strip without idle moves (written 2026-12-12, ran on the scanner the same day)
 
 The author's wish of 2026-12-12: fewer moves of the holder that take no picture, more work on the computer. What
-moves today in the editor, from the code and the sections above: the load (in and back), the preview pass (17 s),
+moves today in the editor, from the code, ["Holder load"](session.md#holder-load) and ["Frames in one go forward"](passes.md#frames-in-one-go-forward-written-2026-12-10-run-on-the-scanner-that-evening): the load (in and back), the preview pass (17 s),
 the chip's return after it (15.5 s, idle), the fast move to the first frame (1.3 to 13 s, idle), the passes, the
 chip's return after the last (2 to 15 s, idle), the quit move.
 
@@ -101,10 +101,14 @@ when the rows are joined, not line by line); Scan at 3600 or 1800 dpi with the h
 `join_passes`. Anything else that starts at the home sensor (Eject, a new preview, an Ultra scan, a preview of
 frames, the calibration) brings the holder home first (`strip_home`); so does a wait of more than
 `STRIP_WAIT_SECONDS` = 600 s after the preview and the closing of the app. Not run on the scanner: the editor's own
-path, more than one frame in a chain, frames with different numbers of exposures, the wait limit.
+path, more than one frame in a chain, frames with different numbers of exposures, the wait limit. (The first two and the
+wait limit have run since, on 2026-12-13: ["The run of 2026-12-13"](#the-run-of-2026-12-13-on-the-scanner-what-the-strip-plans-do-and-where-their-pictures-lie-hw).)
 
 
-### A preview from where the holder stands (written 2026-12-12, not run on the scanner)
+### A preview from where the holder stands (written 2026-12-12)
+
+The preview of the frames ran that evening (the scans named in the next section) and on 2026-12-13
+(["The run of 2026-12-13"](#the-run-of-2026-12-13-on-the-scanner-what-the-strip-plans-do-and-where-their-pictures-lie-hw)). As written:
 
 The editor's second Preview (the frames at their own exposures) used to bring the holder home first. Now a pass
 starts from where the holder is and only the direction changes:
@@ -140,7 +144,10 @@ starts from where the holder is and only the direction changes:
   the sensor gave them (no shading) until the passes are joined. Before, a pass at speed 1 showed only the rough
   picture (one line and pixel in ten), soft when enlarged.
 
-### Every scan from where the holder stands (written 2026-12-12, not run on the scanner)
+### Every scan from where the holder stands (written 2026-12-12)
+
+What ran of it on 2026-12-13, with the plan of the next section (at 7200 one frame, with no crossing before it): ["The run of 2026-12-13"](#the-run-of-2026-12-13-on-the-scanner-what-the-strip-plans-do-and-where-their-pictures-lie-hw).
+As written:
 
 The author, the installed app on the scanner, 2026-12-12 (late): the Scan button of one frame still had the holder
 come out to the home sensor and the scan begin from the start. What the code did (the scans of that evening in
@@ -207,7 +214,9 @@ crossing at 300, a forward crossing at sensor speed 1, two backward passes at 36
 wait there, `home_now` from among the frames. A scan after the wait limit or after Stop still starts at the home
 sensor (3600: `there_and_back`, the holder home after it).
 
-### One plan from wherever the holder stands (written 2026-12-13, not run on the scanner)
+### One plan from wherever the holder stands (written 2026-12-13)
+
+What ran of it the same day: ["The run of 2026-12-13"](#the-run-of-2026-12-13-on-the-scanner-what-the-strip-plans-do-and-where-their-pictures-lie-hw). As written:
 
 A review of the Scan tab on the plan of preview `20261213-002751` found the holder still jerking back and forth:
 
