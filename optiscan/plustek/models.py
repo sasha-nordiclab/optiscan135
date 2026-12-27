@@ -110,8 +110,8 @@ OF8300I = Model("OpticFilm 8300i", 0x181F, False, "", infrared=True)
 TRIAL_MODELS = {m.product_id: m for m in (OF8200I, OF8300I)}
 
 NOT_WRITABLE = (
-    "this is an %s: only `status` works with it. Nothing in this driver was ever "
-    "sent to one, and its registers differ from the 135's (docs/protocol.md)"
+    "this is an %s: the 135's own commands are not sent to it, its registers are different. "
+    "`status` reads any model; what else runs on this one: docs/driver.md"
 )
 
 # A model that is not writable as a whole is written to step by step (docs/plan.md, item 3): a step is one
