@@ -1014,6 +1014,44 @@ class FrameByFrame(Frames):
         self.assertEqual(json.loads((out / "edit.json").read_text())["frames"], {"1": {"rotation": 90}, "3": {"rotation": 180}})
         self.assertEqual(json.loads((out / "turns.json").read_text()), {"3": "hand"})
 
+    def test_the_corrections_made_on_a_preview_go_to_the_first_scan_of_a_frame(self):
+        json = __import__("json")
+        station, preview = self.station(), self.scans / "preview"
+        preview.mkdir(parents=True, exist_ok=True)
+        (preview / "edit.json").write_text(json.dumps({"frames": {"1": {"rotation": 90}, "2": {"contrast": 2.0}, "3": {"rotation": 180, "brightness": 5.0}}}))
+        (preview / "turns.json").write_text(json.dumps({"1": "auto", "3": "hand"}))
+        (preview / "dust-marks").mkdir()
+        (preview / "dust-marks" / "marks.json").write_text(json.dumps({"frames": {"1": {"marks": [{"r": 3, "points": [[1, 1]]}]}}}))
+        station.scan_frames({"name": "preview", "exposures": [3, 0, 2], "mirror": False}); first = Path(wait(station)["last_scan"])
+        kept = lambda d, name: json.loads((d / name).read_text())  # noqa: E731
+        self.assertEqual(kept(first, "edit.json")["frames"], {"1": {"rotation": 90}, "2": {"rotation": 180, "brightness": 5.0}})  # by the film's numbers: 1 and 3
+        self.assertEqual(kept(first, "turns.json"), {"1": "auto", "2": "hand"})
+        self.assertFalse((first / "dust-marks").exists())  # those are of the pixels of the preview
+        # frame 1 corrected in the scan and scanned again keeps that; frame 2, new to the scan, has the preview's
+        (first / "edit.json").write_text(json.dumps({"frames": {"1": {"rotation": 270}, "2": {"rotation": 180}}}))
+        time.sleep(1.1)
+        station.scan_frames({"name": "preview", "exposures": [4, 4, 0], "mirror": False}); out = Path(wait(station)["last_scan"])
+        self.assertEqual(kept(out, "edit.json")["frames"], {"1": {"rotation": 270}, "2": {"contrast": 2.0}, "3": {"rotation": 180}})
+
+    def test_the_frames_of_a_preview_are_known_by_where_they_lie(self):
+        """The Cut table of the preview: frame 1 taken out, so that its second frame is the third of the film; one put in."""
+        json = __import__("json")
+        a, b, out = self.scans / "a", self.scans / "b", self.scans / "out"
+        for d in (a, b, out):
+            d.mkdir(parents=True)
+        spans = {1: (0, 100), 2: (110, 210), 3: (220, 320)}
+        (a / "edit.json").write_text(json.dumps({"frames": {"1": {"contrast": 2}, "2": {"contrast": 3}, "3": {"contrast": 4}}}))
+        (a / "cut.json").write_text(json.dumps({"windows": [[112, 205, 0, 9], [221, 322, 0, 9], [330, 400, 0, 9]]}))
+        (b / "edit.json").write_text(json.dumps({"frames": {"1": {"contrast": 7}, "2": {"contrast": 8}}}))
+        joins.carry_from_preview([a, b], spans, out, [1, 2, 3], {1, 2, 3})
+        self.assertEqual(json.loads((out / "edit.json").read_text())["frames"], {"1": {"contrast": 7}, "2": {"contrast": 2}, "3": {"contrast": 3}})
+        self.assertFalse((out / "turns.json").exists())
+        for text in ("[]", "{", '{"frames": 3}', '{"frames": {"1": 3, "x": {}}}'):  # someone else's file, or a broken one
+            (a / "edit.json").write_text(text)
+            joins.carry_from_preview([a], spans, out, [1], {1})
+        joins.carry_from_preview([self.scans / "gone"], spans, out, [1], {1})
+        self.assertEqual(json.loads((out / "edit.json").read_text())["frames"]["1"], {"contrast": 7})
+
     def test_after_an_eject_frames_of_a_new_preview_add_to_the_strip_scanned(self):
         json = __import__("json")
         station = self.station()

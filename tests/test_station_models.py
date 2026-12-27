@@ -225,6 +225,24 @@ class FramesByHand(Models):
         self.assertNotIn(other, json.dumps(s))
 
     @on_both
+    def test_the_corrections_of_the_preview_go_with_its_frame(self, station, key):
+        for n in (1, 2, 3):
+            preview = Path(self.go(station, 600)["last_scan"]) if n < 3 else None  # the third frame has no preview of its own
+            if preview:
+                (preview / "edit.json").write_text(json.dumps({"frames": {"1": {"rotation": 90 * n}}}))
+                (preview / "turns.json").write_text('{"1": "hand"}')
+            s = self.go(station, 3600)
+        self.assertEqual(self.doc(s, "edit.json")["frames"], {"1": {"rotation": 90}, "2": {"rotation": 180}})
+        self.assertEqual(self.doc(s, "turns.json"), {"1": "hand", "2": "hand"})
+        preview = Path(self.go(station, 600)["last_scan"])
+        (preview / "edit.json").write_text('{"frames": {"1": {"rotation": 270}}}')
+        for ways in ({"return_value": False}, {"side_effect": ValueError}):  # pushed on after the preview; not to be told: the frame is kept
+            with mock.patch.object(scanner.editor8200i, "stands", **ways):
+                s = self.go(station, 3600)
+            self.assertIsNone(s["error"])
+        self.assertEqual((len(self.doc(s)["frames"]), sorted(self.doc(s, "edit.json")["frames"])), (5, ["1", "2"]))
+
+    @on_both
     def test_what_the_model_cannot_do_is_refused_in_its_words(self, station, key):
         name = station._driver.name
         for options, said in (({"dpi": 2400}, "2400 dpi"), ({"dpi": 7200, "exposure": 4.5}, f"Exposure 4.5: an {name} scans from 1 to 4.3 at 7200 dpi."),

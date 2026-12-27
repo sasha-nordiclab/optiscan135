@@ -976,6 +976,7 @@ PROGRAM = {
     ("DELETE", "learned"): lambda h, query: h.json(h.forget_learned()),
     ("GET", "infrared"): Handler.infrared,
     ("GET", "memory"): lambda h, query: h.json(memory_now()),
+    ("GET", "notify"): lambda h, query: h.json({"offered": desktop.notifies()}),
     ("GET", "graphics"): lambda h, query: h.json({"offered": dust.graphics_offered()}),
     ("GET", "scans"): lambda h, query: h.json(scan_list(scanner.SCANS)[0]),
     ("GET", "scans", "folder"): Handler.where_scans,

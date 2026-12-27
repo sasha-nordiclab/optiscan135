@@ -1525,6 +1525,7 @@ class Marks:
 
     def _run(self, what: str, n: int) -> None:
         import traceback
+        began = time.monotonic()
         try:
             if self.job["queue"]:
                 self.repair_all(self.job["queue"])
@@ -1537,7 +1538,23 @@ class Marks:
         except Exception as e:  # shown by the page
             traceback.print_exc()
             self.job["error"] = f"{type(e).__name__}: {e}"
+        said = self.ended(what, n)
         self.job["running"] = False
+        scanner.notify_end(scanner.SCANS, time.monotonic() - began, said)
+
+    def ended(self, what: str, n: int) -> str:
+        """What the system's notification says of the repair that has just ended; "" of one the person stopped, and of a new
+        look at the infrared. All frames in one go are told once."""
+        job, m = self.job, self.shared["latest"]
+        if what != "repair" or job.get("stopped"):
+            return ""
+        if job["error"]:
+            return f"The dust repair failed: {job['error']}"
+        if not job.get("queue"):
+            return f"Dust repair done: frame {m.label(n)}."
+        done, failed = len(job["repaired"]), [str(m.label(f["frame"])) for f in job["failed"]]
+        return (f"Dust repair done: {done} frame{'' if done == 1 else 's'}."
+                + (f" Not repaired: frame{'' if len(failed) == 1 else 's'} {', '.join(failed)}." if failed else ""))
 
     def step(self, name: str) -> None:
         """What the running job is at, for the page."""
@@ -1841,7 +1858,7 @@ def route(h, method: str, parts: list, scan) -> None:
     if method == "GET" and parts == ["info"]:
         frames = m.data["frames"]
         now = {n: m.settings(n) for n in range(1, m.count + 1)}
-        return h.json({"name": m.dir.name, "frames": m.count, "labels": list(scan.labels) or list(range(1, m.count + 1)),
+        return h.json({"name": m.dir.name, "preview": scan.only_preview, "frames": m.count, "labels": list(scan.labels) or list(range(1, m.count + 1)),
                        "marked": {n: len(f.get("marks", [])) for n, f in frames.items()},
                        "checked": {n: len(f.get("checked", [])) for n, f in frames.items()},
                        "repaired": [n for n, s in now.items() if m.is_repaired(n, s)],

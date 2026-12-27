@@ -442,6 +442,12 @@ class Scan(Exports):
         listed = jsonfile.read(self.dir / "scan.json").get("frames")
         return listed if isinstance(listed, list) else []
 
+    @property
+    def only_preview(self) -> bool:
+        """Whether this is only a preview: a pass at 300 dpi or, of a scanner fed by hand, a frame that no scan was made of
+        (scan.json lists the frames of a scan; its preview is a pass at 1200 or 600 dpi and lists none)."""
+        return not self._listed() if self.by_hand else self.dpi == meter.PRESCAN_DPI
+
     def _frame_passes(self) -> dict:
         """Frame number of this scan -> (the exposure of its first pass, the exposures of all its passes), from scan.json of
         a scan made frame by frame, the entry of the same number on the film (self.labels); empty when the file does not tell."""
@@ -1232,7 +1238,7 @@ class Scan(Exports):
                 out["made"] = [{"number": n, "full": list(develop.frame_size(self.windows[n - 1], self.dpi, self.width))[::-1]} for n in have]
                 have = [n for i, n in enumerate(have, 1) if n == i]
             out["count"], out["turning"], out["turned"] = len(self.windows), self.turning, list(self.turned)
-            out["dpi"] = self.dpi
+            out["dpi"], out["preview"] = self.dpi, self.only_preview
             out["lines"], out["pixels"] = self.pass_lines(), self.width  # of the pass: what raw crops are asked in
             out.update(
                 strip={"exposure": self.exposure, "range": chain.RANGE, "purity": chain.PURITY,

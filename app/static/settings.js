@@ -299,6 +299,7 @@ export function openSettings() {
   drawInfrared();
   drawMemory();
   drawGraphics();
+  drawNotify();
   if (update) drawUpdate(); else $("set-version").textContent = "";
   $("set-reset").textContent = "Reset all settings";
   dialog.showModal();
@@ -352,6 +353,14 @@ $("set-learn-forget").onclick = async () => {
   await drawLearning("DELETE");
   window.dispatchEvent(new Event("optiscan:learn"));
 };
+// A notification when a scan or repair ends (General): shown where the system can; "notify" is read by app/scanner.py (notify_end).
+async function drawNotify() {
+  $("set-notify").checked = pref("notify", false) === true;
+  let offered = false;
+  try { offered = (await (await fetch("/api/notify")).json()).offered === true; } catch (e) { /* no answer: not shown */ }
+  $("set-notify-row").hidden = !offered;
+}
+$("set-notify").onchange = () => setPref("notify", $("set-notify").checked);
 // The graphics card (General): shown where the dust repair can use one; "graphics" is read by app/dust.py before a repair.
 async function drawGraphics() {
   $("set-graphics").checked = pref("graphics", true) !== false;

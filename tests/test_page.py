@@ -250,6 +250,28 @@ class ScannerPanelTests(unittest.TestCase):
         self.assertIn('pref("graphics", true) !== false', settings)
         self.assertIn('setPref("graphics", $("set-graphics").checked)', settings)
 
+    def test_notifications_are_off_until_switched_on(self):
+        """General: read by app/scanner.py as "notify", shown only where the system can show one."""
+        box = need(self, "set-notify")
+        self.assertEqual(box.attrs.get("type"), "checkbox")
+        self.assertTrue(box.inside(need(self, "set-general")))
+        self.assertIn("hidden", need(self, "set-notify-row").attrs)
+        settings = SCRIPTS["settings.js"]
+        self.assertIn('fetch("/api/notify")', settings)
+        self.assertIn('pref("notify", false) === true', settings)
+        self.assertIn('setPref("notify", $("set-notify").checked)', settings)
+
+    def test_a_scan_that_is_only_a_preview_is_said_to_be_one(self):
+        """Edit, Export and Dust: a note, hidden for a scan (Scan.only_preview)."""
+        for name, section in (("preview-only", "frame-section"), ("ex-preview-only", None)):
+            note = need(self, name)
+            self.assertIn("hidden", note.attrs)
+            if section:
+                self.assertTrue(note.inside(need(self, section)))
+        self.assertIn('$("preview-only").hidden = !scan.preview;', SCRIPTS["main.js"])
+        self.assertIn('$("ex-preview-only").hidden = !scan?.preview;', SCRIPTS["export.js"])
+        self.assertIn("$('preview-only').hidden = !info.preview;", (STATIC / "dust.html").read_text(encoding="utf-8"))
+
     def test_the_memory_limit_is_a_slider(self):
         """General: the limit in GB, read by the server as "memory", its bounds and what is taken now from /api/memory."""
         slider = need(self, "set-memory")
@@ -1124,6 +1146,7 @@ class OtherModelsTests(unittest.TestCase):
         self.assertIn('const BUTTON_DEFAULTS = { positive: "preview", negative: "scan", custom: "none", intelliscan: "scan", quickscan: "preview" };', self.js)
         self.assertIn('s.button.name === "eject" ? "eject" : buttonActions()[s.button.name]', self.js)
         self.assertIn('{ preview: "sc-hand-preview", scan: "sc-hand-scan" }', self.js)
+        self.assertNotIn("button.action", self.js)
 
     def test_the_frame_under_the_light_is_shown_while_it_is_scanned(self):
         """Its rows are asked for by the number of the picture, and an answer about another one is dropped."""
@@ -1146,7 +1169,6 @@ class OtherModelsTests(unittest.TestCase):
         self.assertIn('comesOut() ? "sc-eject"', self.body("nextStep"))
 
     def test_stop_says_that_it_waits(self):
-        self.assertNotIn("button.action", self.js)
         self.assertIn("const stopWaits = () => !!snap?.stopping && !of135();", self.js)
         for name in ("paintButtons", "applyHand"):
             self.assertIn("Stopping…", self.body(name))

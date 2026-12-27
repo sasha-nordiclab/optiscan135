@@ -11,6 +11,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 MAC, WINDOWS = sys.platform == "darwin", sys.platform == "win32"
@@ -200,6 +201,30 @@ def on_sleep(call) -> object | None:
         return None
     centre = AppKit.NSWorkspace.sharedWorkspace().notificationCenter()
     return centre.addObserverForName_object_queue_usingBlock_(AppKit.NSWorkspaceWillSleepNotification, None, None, lambda notice: call())
+
+
+NOTIFY_AFTER = 20.0  # seconds: the end of work that took less was watched, and is not told
+
+
+def notifies() -> bool:
+    """Whether this system can show a notification of ours: a Mac, and a Linux with notify-send. Not Windows yet."""
+    return MAC or (not WINDOWS and shutil.which("notify-send") is not None)
+
+
+def notify(text: str) -> None:
+    """A notification of the system, for the person who went to do something else. A Mac shows it as Script Editor's
+    (osascript; the words go as an argument, not into the script). Nothing is raised and nothing waits for it."""
+    if not notifies():
+        return
+    command = (["osascript", "-e", "on run argv", "-e", f'display notification (item 1 of argv) with title "{NAME}"', "-e", "end run", text]
+               if MAC else ["notify-send", "--app-name", NAME, "--", NAME, text])
+
+    def show() -> None:
+        try:
+            subprocess.run(command, capture_output=True, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    threading.Thread(target=show, daemon=True, name="notify").start()
 
 
 def show_folder(path: Path) -> None:

@@ -775,6 +775,54 @@ def carry_settings(base: Path, out: Path, was: list, now: list, again=()) -> Non
             atomic.write(out / file, json.dumps({key: moved} if key else moved, indent=1))
 
 
+def settings_in(folder: Path) -> tuple[dict, dict]:
+    """The corrections of the frames of a scan (edit.json) and who turned them (turns.json), by the place of the frame in
+    the scan; {} for a file that is not there or cannot be read."""
+    edits, turns = jsonfile.read(folder / "edit.json").get("frames"), jsonfile.read(folder / "turns.json")
+    return ({k: v for k, v in edits.items() if k.isdigit() and isinstance(v, dict)} if isinstance(edits, dict) else {}), turns
+
+
+def add_settings(out: Path, frames_: dict) -> None:
+    """{place in the scan `out`: (corrections, who turned the frame or None)} into its edit.json and turns.json; what they
+    say of other frames stays."""
+    if not frames_:
+        return
+    edits, turns = settings_in(out)
+    for at, (settings, who) in frames_.items():
+        edits[str(at)] = settings
+        turns.pop(str(at), None)
+        if who:
+            turns[str(at)] = who
+    atomic.write(out / "edit.json", json.dumps({"frames": edits}, indent=1))
+    if turns or (out / "turns.json").exists():
+        atomic.write(out / "turns.json", json.dumps(turns, indent=1))
+
+
+def carry_from_preview(previews: list, spans: dict, out: Path, now: list, fresh) -> None:
+    """The corrections and turns made on a preview of the film into the scan `out`, for the frames `fresh` (film numbers)
+    that no earlier scan had. `previews`: the folders, the one asked first in front; `spans`: {film number: (first line,
+    line after)} of the plan, in the lines of a preview; `now`: the film numbers of the frames of `out`, in order. The
+    frames of a preview are known by where they lie: one may have been taken out or put in on the Cut table. Dust marks
+    stay behind, they are of the pixels of the preview."""
+    found: dict = {}
+    for folder in previews:
+        edits, turns = settings_in(folder)
+        windows = jsonfile.read(folder / CUT_FILE).get("windows")  # not there while the cut is the one found, which is the plan's
+        if not isinstance(windows, list) or not all(isinstance(w, list) and len(w) == 4 for w in windows):
+            windows = list(spans.values())
+        for n in fresh:
+            if n in found or n not in spans:
+                continue
+            a, b = spans[n]
+            shared = lambda w, a=a, b=b: min(w[1], b) - max(w[0], a)  # noqa: E731
+            at = max(range(len(windows)), key=lambda i: shared(windows[i]), default=None)
+            if at is None or shared(windows[at]) <= 0.5 * min(b - a, windows[at][1] - windows[at][0]):
+                continue
+            if str(at + 1) in edits:
+                found[n] = edits[str(at + 1)], turns.get(str(at + 1))
+    add_settings(out, {i: found[n] for i, n in enumerate(now, 1) if n in found})
+
+
 def carry_repair(src: Path, dst: Path, i: int, m: int) -> None:
     """The repair of frame `i` of an earlier scan beside the marks of frame `m` of the new one, as carried-* files: the
     frame it was made of with its key, the patch, and the pictures of the Check view. Links where the folders are on

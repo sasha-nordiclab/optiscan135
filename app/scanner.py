@@ -35,11 +35,12 @@ from optiscan.driver135i import Driver135i  # noqa: E402
 from optiscan.usbio import LibusbNotFound, ProtocolError, ScannerNotFound, UsbIo  # noqa: E402
 from optiscan import editor8200i  # noqa: E402
 from optiscan.picture import defects, fill, infrared, negative, wide  # noqa: E402  (numpy, like the rest of the station)
+import desktop  # noqa: E402  (app/desktop.py)
 import jsonfile  # noqa: E402  (app/jsonfile.py)
 from ahead import Ahead  # noqa: E402
 from framesjob import PLAN_SCALE, FramesJob, FramesView, put_together  # noqa: E402
-from joins import (CUT_FILE, EXPOSURES, carry_settings, film_base, frames_text, join_hand, made_at, model_of, scale_for,  # noqa: E402
-                   station_model, table_level, whole_frames)
+from joins import (CUT_FILE, EXPOSURES, add_settings, carry_from_preview, carry_settings, film_base, frames_text, join_hand,  # noqa: E402
+                   made_at, model_of, scale_for, settings_in, station_model, table_level, whole_frames)
 from livepicture import FINE, FINE_WIDTH, STRIP_WIDTH, LivePicture, film_columns, fine_step, strip_step  # noqa: E402
 
 SCANS = ROOT / "local" / "scans"
@@ -174,6 +175,13 @@ def home_text(path: Path) -> str:
     return "~" + text[len(home):] if text == home or text.startswith(home + "/") else text
 
 
+def notify_end(scans: Path, seconds: float, text: str) -> None:
+    """The system's notification that work of `seconds` has ended, when the person switched it on (Settings › General,
+    "notify" in editor.json) and it took long enough to go away from."""
+    if text and seconds >= desktop.NOTIFY_AFTER and jsonfile.read(scans / PREFS_FILE).get("notify") is True:
+        desktop.notify(text)
+
+
 # The buttons on the scanner are driver.BUTTONS, or a by-hand driver's own `buttons`. What a press does is the page's
 # business: Eject ejects, the others do what the person set for them there (Settings, Scanner buttons).
 LISTEN_SECONDS = 0.2  # between two looks at the buttons while nothing else runs
@@ -263,6 +271,7 @@ class Station(LivePicture):
         self._notes: list = []  # what the person should know of the last job, a sentence each: also in its scan.json
         self._stopping, self._stop_text = False, None  # Stop was asked for in this job; what the page is told while the pass goes on till it may end
         # A scanner whose holder is pushed by hand (an 8200i, an 8300i)
+        self._shown = None  # (its folder, the picture) of the last preview of a frame fed by hand: its corrections go to the first scan after it
         self._seen = None  # (the preview, the driver's answer of the infrared pass after it), till the frame is scanned (_hand_infrared)
         self._advice = None  # the exposures the frame in the window can take (editor8200i.advise), after its preview
         self._film: dict = {}  # dpi -> the scan of this film its next frame at that dpi adds to, the one scanned into last at the end (Station.frame)
@@ -357,7 +366,7 @@ class Station(LivePicture):
             self._pass, self._error, self._folder, self._raw = None, None, None, None
             self._message = ("New strip: push the holder to a frame, then Scan." if self._by_hand
                              else "New strip: Preview finds its frames.")
-            self._film, self._advice, self._seen, self._picture, self._notes = {}, None, None, None, []
+            self._film, self._advice, self._seen, self._shown, self._picture, self._notes = {}, None, None, None, None, []
         return True
 
     def works_with(self, name: str) -> bool:
@@ -701,6 +710,7 @@ class Station(LivePicture):
                 continue
             self._heard = False  # a button pressed during a job is dropped, as the vendor's driver drops it
             self._keep_awake(True)
+            began = time.monotonic()
             try:
                 try:
                     with self._motor_step():
@@ -714,7 +724,13 @@ class Station(LivePicture):
             finally:
                 self._keep_awake(self._waiting())
                 with self._lock:
+                    # a preview or a scan, and not one the person stopped (or the computer's sleep did)
+                    said = ((self._error or {}).get("text") or self._message) if self._busy == "scan" and not self._stopping else ""
                     self._busy, self._activity, self._moving = None, None, None
+                try:
+                    notify_end(self.scans, time.monotonic() - began, said)
+                except Exception as e:  # nothing here may kill the worker
+                    self._logged(f"No notification: {type(e).__name__}: {e}")
 
     def _motor_step(self):
         """The step of the fast moves of the holder, as chosen in Settings ("motorstep": "fine" for eighth steps, else the
@@ -1040,7 +1056,7 @@ class Station(LivePicture):
             offers = driver.offers()
         with self._lock:
             if self._key != key:
-                self._film, self._advice, self._seen, self._picture, self._told_new = {}, None, None, None, set()
+                self._film, self._advice, self._seen, self._shown, self._picture, self._told_new = {}, None, None, None, None, set()
             self._key, self._by_hand, self._limits, self._offers = key, by_hand, limits, offers
 
     def _connect(self) -> None:
@@ -1306,7 +1322,7 @@ class Station(LivePicture):
         lost, stopped = [], None  # what of the frame a failure or a Stop left out, and what the person was told of that
         infra, infra_from = None, "scan"
         if preview:
-            self._advice = self._seen = None
+            self._advice = self._seen = self._shown = None
             one = self._hand_pass(dpi, 1, "Preview of the frame", "Preview done.", mirror)
             if one is None:
                 return
@@ -1320,6 +1336,8 @@ class Station(LivePicture):
             made, found, missing = got
             if missing:
                 lost, stopped = [missing], (self._message, self._error)
+            # the corrections made on the preview are for this frame when the holder has not been moved since
+            corrected = self._still_shown(made[0][1]["frame"], dpi)
             if capture:
                 # the infrared pass made after the preview, when the holder has not been moved since; else one more pass,
                 # which is not asked for after a failure or a Stop
@@ -1360,12 +1378,16 @@ class Station(LivePicture):
         else:
             out, count = self._add_frame(dpi, block, window, None if infra is None else editor8200i.as_infrared(layer, dpi),
                                          {"exposure": exposure, "passes": sweep}, said, mirror)
+            if corrected is not None:
+                self._carry_hand(corrected, out)
         if not preview and hasattr(driver, "pushed"):
             driver.pushed()  # the simulation: the holder stands at the next frame
         with self._lock:
             if not preview:
                 self._film.pop(dpi, None)
-                self._film[dpi], self._seen = out, None  # the one scanned into last at the end
+                self._film[dpi], self._seen, self._shown = out, None, None  # the one scanned into last at the end
+            else:
+                self._shown = (out, seen)
             self._folder, self._last_scan, self._last_frames = out, str(out), count
         if preview:
             self._hand_done("Preview done: Scan this frame, or push the holder on.")
@@ -1388,6 +1410,25 @@ class Station(LivePicture):
                 self._hand_done("Preview and infrared done: Scan this frame, or push the holder on.")
             else:
                 self._hand_done("The preview is kept, without infrared.", (self._message, self._error))
+
+    def _still_shown(self, frame: np.ndarray, dpi: int) -> Path | None:
+        """The folder of the last preview when `frame`, a colour pass at `dpi`, is of the same place of the film."""
+        if self._shown is None:
+            return None
+        try:
+            return self._shown[0] if editor8200i.stands(self._shown[1], frame, dpi, self._driver.of) else None
+        except Exception as e:  # the frame is scanned: it is not lost for this
+            self._logged(f"The preview was not compared with the frame: {type(e).__name__}: {e}")
+            return None
+
+    def _carry_hand(self, preview: Path, out: Path) -> None:
+        """The corrections of a frame's preview to the frame just added to `out`, the last of its cut."""
+        try:
+            edits, turns = settings_in(preview)
+            if "1" in edits:
+                add_settings(out, {len(jsonfile.read(out / CUT_FILE)["windows"]): (edits["1"], turns.get("1"))})
+        except Exception as e:
+            self._logged(f"The corrections of the preview were not taken over: {type(e).__name__}: {e}")
 
     def _hand_done(self, text: str, stopped: tuple | None = None) -> None:
         """The last word of a frame, with the notes of it. `stopped`: (message, error) of the failure or the Stop that ended
@@ -2060,6 +2101,7 @@ class Station(LivePicture):
                     self._scanned[job.out_dpi] = sorted(numbers)
             if laid_over and not job.preview:  # the settings of the frames scanned before follow them to the new folder
                 carry_settings(job.base, out, made["was"], numbers, made["again"])
+            self._carry_preview(job, out, numbers, made["was"])
             with self._lock:
                 if self._raw is not None and self._raw["out"] == out:
                     self._raw["joined"] = True  # the frame files are gone: the lines are in pass.raw
@@ -2070,6 +2112,22 @@ class Station(LivePicture):
             self._fail("develop", f"Frames not put together: {type(e).__name__}: {e}. The frame-N.raw files are in {out.name}.{room(e)}")
             return False
         return True
+
+    def _carry_preview(self, job: FramesJob, out: Path, numbers: list, was: list) -> None:
+        """The corrections made on the preview into the scan made of it, for the frames that are new to the scan (one
+        scanned before keeps those of the scan). A preview of the frames takes those of the preview it is laid over. The
+        scan is whole without them: a failure is told in the log only."""
+        try:
+            if job.preview:
+                previews = [job.base] if job.kept is not None else []
+            elif job.plan_name:  # the frames previewed one by one, if they were, then the preview they were found on
+                previews = list(dict.fromkeys(p for p in (self._preview_base(self._strip_of(job.plan_name)), self.scans / job.plan_name) if p))
+            else:
+                previews = []
+            spans = {f["number"]: (f["window"][0] // PLAN_SCALE, -(-f["window"][1] // PLAN_SCALE)) for f in job.every}
+            carry_from_preview(previews, spans, out, numbers, set(numbers) - (set() if job.preview else set(was)))
+        except Exception as e:
+            self._logged(f"The corrections of the preview were not taken over: {type(e).__name__}: {e}")
 
     def _frames_done(self, job: FramesJob, made: bool, short: tuple | None, waits: bool) -> None:
         """What the page is told at the end of the job. `made`: its pass.raw is there; `short`: of _keep_whole."""

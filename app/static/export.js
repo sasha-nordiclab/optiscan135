@@ -234,7 +234,7 @@ async function loadFrames() {
   if (!s?.ready) { scan = null; drawFrames(); return; }
   const fresh = !scan || scan.name !== s.name || scan.frames.length !== s.frames.length;
   const before = scan && JSON.stringify([scan.at, scan.frames]);
-  scan = { name: s.name, path: s.path, frames: s.frames, at: Math.max(fresh ? Date.now() : scan.at, window.optiscanVersion?.() || 0) };  // at: the thumbnails' version
+  scan = { name: s.name, path: s.path, preview: s.preview, frames: s.frames, at: Math.max(fresh ? Date.now() : scan.at, window.optiscanVersion?.() || 0) };  // at: the thumbnails' version
   if (fresh) ticked = new Set(s.frames.map((f) => f.number));
   if (fresh || before !== JSON.stringify([scan.at, scan.frames])) drawFrames();  // the same frames as they were: the row stays as it is
   schedulePreview(true);
@@ -277,6 +277,7 @@ function count() {
   $("ex-count").textContent = scan ? `${n} of ${scan.frames.length} frames of ${scan.name} ticked` : "";
   $("ex-count").title = scan ? `The open scan: ${scan.path || scan.name}` : "";
   $("ex-go").disabled = running || !scan || !n;
+  $("ex-preview-only").hidden = !scan?.preview;
   if (!scan) $("ex-preview").hidden = true;
   $("ex-all").disabled = $("ex-none").disabled = !scan;
 }

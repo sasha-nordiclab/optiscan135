@@ -91,6 +91,7 @@
     </section>
     <section>
       <h2>Repair</h2>
+      <div id="preview-only" class="text note preview-only" hidden title="The open scan is the quick, small pass that finds the frames. Marks and repairs made here are of the small picture and do not go over to the scan">Preview only: not scanned at full size yet. Marks stay with the preview.</div>
       <div class="row"><button id="repair" class="big" title="Replace everything marked in this frame; then the repaired pieces are shown to check">Repair this frame</button><button id="repair-all" class="big" hidden title="Repair every frame of this scan that has marks not repaired yet, one after another">All frames</button><button id="stop" class="big" hidden title="End the repair: the frame at work stays as it was, the marks too; frames repaired before it stay repaired. Pressed again, Repair goes on from the pieces already made">Stop</button></div>
       <div id="bar" hidden><i></i></div>
       <div id="repair-note" class="text note"></div>
@@ -457,7 +458,7 @@ window.dustShown = async n => { const now = await get('info'); if (told && n == 
     note = 'Opening the scan…'; resize(); await new Promise(f => setTimeout(f, 300)); info = await get('info');
     if (s.ready && info.error) { note = info.error; draw(); return; } }
   note = '';
-  $('ir').hidden = !info.infrared; $('repair-all').hidden = info.frames < 2;
+  $('preview-only').hidden = !info.preview; $('ir').hidden = !info.infrared; $('repair-all').hidden = info.frames < 2;
   if (info.infrared) $('repair-all').title += '. In frames not opened here yet the dust is first found in their infrared picture (not for black and white film)';
   const want = +new URLSearchParams(location.hash.slice(1)).get('frame') || 1;
   resize(); show(); open(Math.min(Math.max(want, 1), info.frames));

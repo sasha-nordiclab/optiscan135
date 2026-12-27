@@ -488,6 +488,22 @@ from; with it the server lets the browser keep them for an hour (`server.kept`),
 - The log has every scanner job asked for with its options, one refused because the scanner is busy, and the errors of the page
   (`POST /api/page-error`; the page sends at most 6 a minute, the server takes 20; the Dust window's own are not sent).
 
+## A notification at the end, and a preview named as one
+
+- "Notify when a scan or repair ends" (`notify` in editor.json, off until switched on; issue 33): the station's worker and the
+  dust repair call `scanner.notify_end` when they are done. Told are a preview or a scan (the job "scan") and a repair, "All frames" once
+  at its end, with the words of the page or the error; not what took under 20 s (`desktop.NOTIFY_AFTER`), nor what was stopped.
+  A Mac shows it through `osascript`, so under Script Editor's name: one of our own needs `UNUserNotificationCenter` and, as far as
+  sipkewoudstra found, a signed bundle. Linux: `notify-send`. Windows: nothing, and the switch is not shown.
+- `Scan.only_preview` (issue 35) says whether the open scan is only a preview: a pass at 300 dpi or, of a scanner fed by hand, one whose
+  scan.json lists no frames. Edit, Dust and Export then show a line; no window is locked.
+- Corrections and turns (edit.json, turns.json) made on a preview go into the first scan of each frame when the passes are put
+  together (`joins.carry_from_preview`): of the preview of the frames if there is one, else of the preview they were found on. The
+  frames are matched by where they lie, because the Cut table may have taken one out. A frame the scan had already keeps its own
+  (`carry_settings`). A preview of the frames takes those of the preview it is laid over. Of a scanner fed by hand the corrections go
+  with the first scan after the preview, when the holder still stands where it stood for it (`editor8200i.stands`). Dust marks stay behind: they
+  are of the pixels of the preview. What is set after the passes were put together is not taken.
+
 ## Without a scanner
 
 `python app/server.py --simulate <pass.raw>` plays a stored pass of a 135. `--simulate-model 135i`, `8200i` or `8300i` plays it as

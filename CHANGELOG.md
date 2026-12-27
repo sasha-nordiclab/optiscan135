@@ -14,6 +14,12 @@ Settings › General › About and in `optiscan --version`.
   marked. They are now looked for where the colour picture has a small dark spot. On 13 frames of a 135i and an 8200i this adds 40 to 130 %
   to the marks, with one or two in a hundred of them wrong. Frames whose infrared marks are there already keep them:
   press Redo from infrared in Dust to look again. Reported by alfonscarpio.
+- **A notification when a scan or a dust repair has ended.** Off until you switch it on in Settings › General: "Notify when a scan or
+  repair ends". It comes for work of more than 20 seconds, also when it failed, and not for what you stopped. On a Mac it is shown
+  under the name of Script Editor; Linux needs `notify-send`; Windows has none yet. Asked for by sipkewoudstra, who wrote the first version.
+- **Edit, Dust and Export say when the open scan is only a preview**: "Preview only: not scanned at full size yet". Suggested by sipkewoudstra.
+- **What you correct on a preview goes over to the scan.** Colours, tones and turns set on the preview were left behind; the first scan of
+  each frame now begins with them. On a strip, a frame scanned again keeps what was set in its scan. Dust marks do not go over.
 
 ## 0.3.5 (2026-12-26)
 

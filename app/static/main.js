@@ -925,6 +925,7 @@ async function openScan(want = 1) {  // want: the frame to show first
     }
     for (const f of news) { state.settings[f.number] = settings[f.number]; known[f.number] = settings[f.number].rotation; }
     state.scan = scan.ready ? scan : { ...scan, ready: true, partial: true };  // ready: the page draws the frames it has
+    $("preview-only").hidden = !scan.preview;
     baseNote();
     buildStrips(had);
     had = scan.frames.length;
