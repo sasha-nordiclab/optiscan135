@@ -15,7 +15,9 @@ from __future__ import annotations
 import functools
 import re
 import sys
+import threading
 import time
+from collections import deque
 from datetime import datetime
 from pathlib import Path
 
@@ -74,6 +76,7 @@ class Logged:
         self.log = open(self.path, "a", encoding="utf-8", errors="backslashreplace")  # a system's words for an error may be in any letters
         self.bulk = open(str(self.path) + ".bulk", "ab")
         self.t0 = clock()
+        self._writing = threading.Lock()
         self.note("log opened for the %s" % getattr(getattr(io, "model", None), "name", "scanner"))
         self.note("written by " + written_text())
 
@@ -89,17 +92,45 @@ class Logged:
         self.io.step = name
         self.note("step %s" % name)
 
+    _held = None  # lines kept in memory while a pass is read (`hold`)
+
     def _line(self, text: str) -> None:
+        line = "t=%.6f %s\n" % (self.clock() - self.t0, text)
+        if self._held is not None:
+            self._held.append(line)
+        else:
+            self._write(line)
+
+    def _write(self, text: str) -> None:
         try:
-            self.log.write("t=%.6f %s\n" % (self.clock() - self.t0, text))
+            self.log.write(text)
             self.log.flush()
         except OSError:
             pass
+
+    # While a pass is read a line of the log must not hold up the next read (optiscan/behind.py): the thread that reads
+    # calls `hold` and `release`, the thread that writes the lines of the pass calls `write_held`.
+
+    def hold(self) -> None:
+        if self._held is None:
+            self._held = deque()
+
+    def write_held(self) -> None:
+        with self._writing:
+            held = self._held
+            text = "".join(held.popleft() for _ in range(len(held))) if held else ""
+            if text:
+                self._write(text)
+
+    def release(self) -> None:
+        self.write_held()
+        self._held = None
 
     def note(self, text: str) -> None:
         self._line("NOTE " + " ".join(str(text).split()))
 
     def close(self) -> None:
+        self.release()
         for f in (self.log, self.bulk):
             try:
                 f.close()

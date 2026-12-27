@@ -207,6 +207,8 @@ has the calls of a 135. What differs is asked, not assumed:
 - `scan_frames` and `strip_frames` of a 135i return `notes`, a sentence for each exposure they had to change, and leave the
   exposure planned in the pass as `asked`.
 - `stage()["holder"]` of a 135i: whether a holder is inside or at the slot, None when it cannot be told.
+- `on_data` and the "data" events of `report` come in the thread that writes the files of a pass, not in the caller's; it has ended
+  when the call returns. (An 8200i and an 8300i have no such thread.)
 - `button()` gives a byte of `driver.BUTTONS`; Eject is any of `driver.EJECT_BYTES` (44, and 48 on one 135i).
 - A scanner fed by hand (`by_hand`) has `prepare(say)` in place of start and load, `offers()` (resolutions, the longest
   exposure and the seconds at each, what is on no recording), `frame(dpi, exposure, infrared=, live=, say=)`, `way_out` (what
@@ -248,6 +250,7 @@ has the calls of a 135. What differs is asked, not assumed:
 - `optiscan/of8200i.py`, `optiscan/driver8200i.py`, `optiscan/editor8200i.py`: a scan of the 8200i and 8300i as lists, the driver
   that sends them, and the calls of the editor
 - `optiscan/runlog.py`: the log of a step
+- `optiscan/behind.py`: the thread that writes the lines of a pass while the next are read
 - `tests/`: every sequence compared with the vendor traces (`trace_io.py` plays a
   recording back in place of the scanner); guard tests
 - `tools/vendor_config.py`: decodes the vendor's per-model config file

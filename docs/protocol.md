@@ -4080,8 +4080,26 @@ frame, forward; the round with its preview took 80.8 s). The other resolutions h
   and gives it to the one whose dust it shows at 12 places or more; a part that then shows nobody's dust is removed, and the scan
   says which frames to scan again. On eight real frames of alfonscarpio their own infrared had 31 to 224 places, that of another
   frame no sure match at all. The slip made anew from four of them: 39 to 86 % of the marked area was false before, 1 to 3 % after,
-  also with the parts 300 and 600 lines off. A run with too little dust in every frame still tells nothing. That the
-  holder slips is not repaired; a slow pass forward kept its place (tsaijack, issue 26, one scan).
+  also with the parts 300 and 600 lines off. A run with too little dust in every frame still tells nothing. A slow pass
+  forward kept its place (tsaijack, issue 26, one scan).
+  - **What held the reads up** (measured 2026-12-27 on the model of a 135i that gives its lines at 8.4 MB/s in real time, the editor's
+    Station over it, an M4 Pro with other work on it; two frames and their infrared): between two reads the thread that reads
+    widens the lines (0.5 ms), writes and flushes them (0.1), draws them for the page (0.2), looks at the Eject button (0.3 at
+    the most) and writes two lines into the log of the transfers (0.02): 1 ms of the 59 a read has. But now and then a write takes
+    0.1 to 0.75 s, whatever its size, the log's 90 bytes as well as the 1 MB of lines: 14 gaps of up to 0.31 s in one pass with
+    nothing else done on purpose, up to 1.16 s with another program writing without a pause. That is the picture of pass 13 above; that
+    it was the cause there is a conclusion, not a measurement. Crops asked for by the page without a pause held nothing up.
+  - **The lines are written behind the reading** (2026-12-27, `optiscan/behind.py`; run on models only, on no scanner): one more
+    thread writes the files, counts, tells the page, and writes the log's lines of the pass. The reading waits 20 ms at the most
+    for it, and not at all while it is behind. The longest gap with the same measurements: 26 ms with another program writing (1157
+    before), 84 ms with every tenth write 0.5 s late (680 before). One gap of 0.37 s was left in another run, by the times of
+    the log's lines at the first read of a pass: up to there the log is written as before.
+    What is sent, its order and the looks at Stop and at the Eject button between the reads are the same. At the last lines of a
+    pass all is waited for, so a disk that fills ends the pass it filled in; the next pass begins once they are written. With 128 MB
+    waiting (7 s of an infrared pass, whose lines are kept twice as wide) the reading waits, and the scanner with it, as before.
+    It does not help against work in the program that keeps Python to itself (0.15 s in a test made for it).
+    The 135 goes the same way, also a whole pass by command (`scan`, `session`, `prescan`). The commands with a sink of their own
+    (`_run_to_files` in `optiscan/__main__.py`), `of135i.py`, and the 8200i and 8300i write between the reads as before.
 - **The first frame after a turn swings aside** on one owner's 135i (tsaijack, issue 26, 2026-12-24): scanned backward right after the
   preview the window's edges lie 42 to 50 pixels aside from line 700 to 2700 of the pass, both alike, are back by 3300, and
   the far bar is turned by half a degree; seen on ten strips, not when that frame is scanned forward. On schabert68's scanner the

@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 from optiscan import __main__ as cli
-from optiscan import driver, framescan, load, models, picture, quit, scan, session, widescan
+from optiscan import behind, driver, framescan, load, models, picture, quit, scan, session, widescan
 from optiscan.picture import wide
 from optiscan.sequence import emergency_stop
 from optiscan.usbio import ScannerNotFound
@@ -279,7 +279,8 @@ class CancelInThePass(unittest.TestCase):
                 seen.update(sent=len(model.sent), reads=model.reads, reg02=model.regs[0x02])
                 d.cancel()
 
-        with tempfile.TemporaryDirectory() as directory, self.assertRaises(driver.Stopped) as raised:
+        with tempfile.TemporaryDirectory() as directory, self.assertRaises(driver.Stopped) as raised, \
+                mock.patch.object(behind, "PATIENCE", 30):  # the model reads on at once, on a slow computer before the cancel
             d.scan(Path(directory), OPTIONS, on_data)
         e = raised.exception
         self.assertTrue(e.cancelled)

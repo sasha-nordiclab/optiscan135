@@ -18,7 +18,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import joins  # noqa: E402
-from optiscan import driver, framescan, session, widescan  # noqa: E402
+from optiscan import behind, driver, framescan, session, widescan  # noqa: E402
 from test_driver import FRAME_PASSES, WideFramesModel  # noqa: E402
 from test_scanner import Base, wait  # noqa: E402
 
@@ -30,7 +30,7 @@ class TheDriverTellsOfWholePasses(unittest.TestCase):
         before = sum(p["lines"] for p in FRAME_PASSES[:number]) * widescan.LINE_BYTES
         d = driver.Driver.over(model, sleep=model.sleep, clock=model.clock,
                                report=lambda e: e.get("event") == "data" and e["got"] > before and d.cancel())
-        with self.assertRaises(driver.Stopped) as raised:
+        with self.assertRaises(driver.Stopped) as raised, mock.patch.object(behind, "PATIENCE", 30):  # cancelled before the next read
             d.scan_frames(out, FRAME_PASSES, sensor_speed=1, **more)
         return model, raised.exception
 

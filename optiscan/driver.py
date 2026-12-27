@@ -30,6 +30,8 @@ from pathlib import Path
 from typing import NamedTuple
 
 from . import atomic, calibrate, framescan, load as load_seq, models, quit as quit_seq, scan as scan_seq, session, start as start_seq, widescan
+from .behind import Behind
+from .runlog import Logged
 from .sequence import BEFORE_ANY_WRITE, LOADER, MOTORENB, Aborted, Cancelled
 from .usbio import UsbIo
 
@@ -665,7 +667,9 @@ class Driver:
         number `first` + i in the file captured[i], `of_lines` lines of `line_bytes` in all, and the still lines of the
         calibration in `out`. `on_data(number, data)`: the data as it comes (it is in the file already). `note` (Noting): is
         told the bytes of every pass as they come, and closed before anything else is written. `average`: the rows of a
-        pass at sensor speed 1 are averaged afterwards, else both are kept (the room asked for). Returns
+        pass at sensor speed 1 are averaged afterwards, else both are kept (the room asked for). `on_data`, `note` and the
+        "data" events are called in the thread that writes the files (Behind), which has ended when this returns or raises; the
+        looks at a cancel and at the Eject button stay between the reads. Returns
         (the run's result, the lines got). Raises Refused before anything is sent (no room, a file that cannot be
         opened), Stopped when the sequence stopped or the person cancelled, and whatever else went wrong as it is."""
         total, got, wish = of_lines * line_bytes, 0, None  # `wish`: why the pass is to be ended
@@ -675,8 +679,8 @@ class Driver:
             raise Refused(reason, "disk")
         files, of_pass = open_all(captured), [0] * len(captured)
 
-        def sink(number: int, data: bytes) -> None:
-            nonlocal got, wish
+        def keep(number: int, data: bytes) -> None:
+            nonlocal got
             if self.ahead and not got:  # the calibration is over
                 self.ahead.began(lambda folder: self._known_rows(folder, run))
             written(files[number - first], data)
@@ -687,11 +691,20 @@ class Driver:
             if on_data:
                 on_data(number, data)
             self._emit("scan", "data", got=got, total=total)
+
+        taken = [0] * len(captured)  # bytes read of every pass; `of_pass`: those of them that are in the file
+
+        def sink(number: int, data: bytes) -> None:
+            nonlocal wish
+            taken[number - first] += len(data)
+            size = run.passes[number]["lines"] * line_bytes if hasattr(run, "passes") else total
+            behind.put(number, data, last=taken[number - first] >= size)
             if wish is None and self._cancel.is_set():
                 wish = "cancelled"
             elif self._eject_pressed():
                 wish = EJECT_PRESSED
-            if wish and self._may_stop(run, number, of_pass[number - first] // line_bytes):
+            if wish and self._may_stop(run, number, taken[number - first] // line_bytes):
+                behind.log_on()
                 raise Cancelled(wish)
 
         if hasattr(run, "frame_sink"):
@@ -700,11 +713,15 @@ class Driver:
             run.sink = lambda data: sink(first, data)
         self._emit("scan", "begin", total=total)
         r, stopped = None, None
+        behind = Behind(keep, run.io if isinstance(run.io, Logged) else None)
         try:
             r = do()
         except Aborted as e:
             stopped = e
         finally:
+            behind.close()  # what was read before the end is in the files
+            if behind.unsaid:  # only after a pass that was ended for another reason, which is the one told of
+                print("the last lines read are not all kept: %r" % behind.unsaid, file=sys.stderr)
             close_all(files)
             if note:
                 note.close()

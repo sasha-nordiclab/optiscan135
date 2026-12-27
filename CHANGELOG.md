@@ -20,6 +20,9 @@ Settings › General › About and in `optiscan --version`.
 - **Edit, Dust and Export say when the open scan is only a preview**: "Preview only: not scanned at full size yet". Suggested by sipkewoudstra.
 - **What you correct on a preview goes over to the scan.** Colours, tones and turns set on the preview were left behind; the first scan of
   each frame now begins with them. On a strip, a frame scanned again keeps what was set in its scan. Dust marks do not go over.
+- **A slow disk holds up the scanner less** (135 and 135i). The lines, and the log of a 135i, were written to the disk between two reads, and a
+  write now and then takes a third of a second or more, which kept the scanner waiting. In a quick infrared pass that can leave the holder a
+  frame off. They are now written beside the reading. Tried on models of the scanners only. Reported by sipkewoudstra.
 
 ## 0.3.5 (2026-12-26)
 
