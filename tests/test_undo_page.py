@@ -30,6 +30,17 @@ class UndoPage(unittest.TestCase):
             i = js.index(f'$("{button}").onclick')
             self.assertIn("if (!dropByHand()) return;", js[i:i + 100])
 
+    def test_a_save_that_failed_is_shown_and_tried_again(self):
+        js = (STATIC / "main.js").read_text()
+        i = js.index('$("saved").textContent = "Not saved";')
+        self.assertIn("setTimeout(() => { if (dirty.size) save(); }, 2000);", js[i:i + 250])
+        self.assertIn('$("saved").classList.remove("failed");', js[i:i + 400])
+
+    def test_the_dust_page_follows_a_repair_past_a_request_that_failed(self):
+        html = (STATIC / "dust.html").read_text()
+        self.assertEqual(html.count("job = await get('repair');"), 1)  # only the guarded one: the others keep the job they had
+        self.assertIn("try { job = await get('repair'); } catch { continue; }", html)
+
 
 if __name__ == "__main__":
     unittest.main()

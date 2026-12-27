@@ -325,7 +325,7 @@ async function open(n) { const turn = ++opening; openedAt = performance.now(); s
 async function redoInfrared() { if (!picture || (job && job.running)) return;
   const n = frame, a = await (await fetch(ours('infrared/' + n), { method: 'POST' })).json(); if (a.error) { note = a.error; draw(); return; }
   note = ''; lock(true); job = { what: 'infrared', running: true, done: 0, total: 0 }; draw();
-  while (job.running) { await new Promise(f => setTimeout(f, 400)); job = await get('repair'); draw(); }
+  while (job.running) { await new Promise(f => setTimeout(f, 400)); job = await get('repair').catch(() => job); draw(); }
   lock(false);
   if (job.error) { note = 'The infrared picture could not be read: ' + job.error; draw(); return; }
   const turn = opening; if (frame != n) return;
@@ -351,7 +351,8 @@ async function follow(n) { lock(true); stoppable(true); let told = (job.repaired
   const begin = k => { n = k; mended = []; mendedOf = n; mendedMarks = new Set(n == frame ? marks : []); draw(); };
   begin(n);
   const clock = setInterval(tick, 100);
-  while (job.running) { await new Promise(f => setTimeout(f, 400)); job = await get('repair'); job.got = performance.now();
+  while (job.running) { await new Promise(f => setTimeout(f, 400)); try { job = await get('repair'); } catch { continue; }  // a request that failed is asked again: the repair goes on behind
+    job.got = performance.now();
     if (all && job.repaired.length > told) { const ready = job.repaired.slice(told); told = job.repaired.length;
       await refresh(); if (ready.includes(frame)) await shown(frame); }  // before the pieces of the next frame: this one's stay until its repaired picture is there
     if (job.running && job.frame != n) begin(job.frame);

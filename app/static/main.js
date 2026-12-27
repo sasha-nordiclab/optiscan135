@@ -442,8 +442,11 @@ async function send() {
   } catch {
     for (const n of todo) dirty.add(n);
     $("saved").textContent = "Not saved";
+    $("saved").classList.add("failed");
+    setTimeout(() => { if (dirty.size) save(); }, 2000);  // once more, should the server only have been away for a moment
     return;
   }
+  $("saved").classList.remove("failed");
   if (!dirty.size) $("saved").textContent = "Saved";
   if (looks.length) version = Date.now();
   for (const n of looks) {

@@ -66,6 +66,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px;
 #base-note { font-size: 11px; }
 #base-note[hidden] { display: none; }
 footer { display: flex; justify-content: space-between; align-items: center; padding-top: 10px; }
+#saved.failed { color: #e8a0a0; }  /* "Not saved": not to be read past */
 #saved { color: var(--dim); min-width: 0; flex: 1; margin-right: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .text { user-select: text; white-space: normal; overflow-wrap: anywhere; margin: 4px 0; }
 .text .err { color: #e8a0a0; margin-top: 4px; }
