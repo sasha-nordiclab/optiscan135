@@ -96,7 +96,9 @@ the scan. The repair is made from them. `app/scans/dust.py`.
 move and then puts the scanner to sleep. `optiscan/plustek/sequences/quit.py`.
 
 **Exposure.** How long the sensor gathers light for one *line*, as a multiple of the vendor's *line period*. Exposure
-2 is twice the light and twice the time. Numbers in between, as 2.5, are allowed.
+2 is twice the light and twice the time. Numbers in between, as 2.5, are allowed: the period is a multiple of 16 ticks
+(`PERIOD_STEP`). A whole pass takes 1 to 8 (`EXPOSURES`), a pass of one frame on a 135 up to 12 (`ChannelPasses` in
+`framescan.py`). `scan_table` refuses a period at which the motor cannot keep up.
 `optiscan/plustek/sequences/scan.py`, [exposure.md](protocol/exposure.md). In Edit there is also a brightness that
 some code calls exposure; that one changes only the picture.
 

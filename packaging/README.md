@@ -62,6 +62,9 @@ OPTISCAN_SELFTEST=<scan name> "local/appbuild/dist/OptiScan 135.app/Contents/Mac
 `OPTISCAN_SMOKE=1` is the smaller check for a machine with no screen: it starts the server, asks it for the page and the
 list of scans, prints `SMOKE ok` and quits.
 
+`macos/release.sh` prints that line and goes on whatever it says, so read it: there must be no `error`, and `off`, the
+number of points that differ by more than 1, should be 0.
+
 ## Variables
 
 | Variable | Read by | Meaning |

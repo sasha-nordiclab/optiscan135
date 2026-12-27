@@ -266,9 +266,9 @@ places `app/system/desktop.py` names for each system.
 | the colour of a negative | `optiscan/picture/develop.py`, `negative.py`, `chain.py`; the shader `app/static/edit/gl.js` must give the same |
 | a control of Edit | `app/static/edit/main.js`, `ring.js`, `curves.js`; the layout is described by `tests/page/test_page.py` |
 | the Cut table | `app/static/cut/cut.js`, `cutview.js` → `Handler.cut_route` → `Scan.put_cut` (`app/scans/openscan.py`) |
-| how the passes of a frame become one, where a frame lies in the scan | `app/scanning/framesjob.py`, `app/scanning/joins.py`; `optiscan/picture/merge.py` |
+| how the passes of a frame become one, where a frame lies in the scan | `app/scanning/framesjob.py`, `app/scanning/joins.py`; `optiscan/picture/merge.py`; tests `tests/picture/test_merge.py` for the arithmetic, `tests/editor/test_faults.py` and `test_joins.py` for the editor |
 | dust | `app/static/dust.html`, `app/scans/dust.py` |
-| an export format | `app/static/export/export.js` → `Exports.export_many` (`app/scans/exports.py`); `optiscan/core/tiff.py`, `optiscan/core/dng.py`, `optiscan/picture/colour.py` |
+| an export format | `app/static/export/export.js` → `Exports.export_many` (`app/scans/exports.py`); `optiscan/core/tiff.py`, `optiscan/core/dng.py`, `optiscan/picture/colour.py`. The resolution in a file comes from `pitch_dpi` in `optiscan/film/frames.py` |
 | settings and keys | `app/static/shared/settings.js`, `prefs.js` → `Handler.prefs` |
 | dialogs, the file manager, where files live | `app/system/desktop.py` |
 | the log, the problem report, the look for updates | `app/system/support.py` |

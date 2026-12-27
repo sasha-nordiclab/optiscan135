@@ -159,7 +159,7 @@ What is skipped and when, which file tests what and where a new test goes: [test
 
 This is for an OpticFilm 135. The film is in the holder, Plustek's QuickScan Plus is closed.
 
-1. Put the holder a little into the slot, then switch the scanner on.
+1. Put the holder 10 to 15 mm into the slot, then switch the scanner on. With less the start-up move stops.
 2. Read where it stands. This sends nothing to the registers and is safe at any time:
 
    ```bash
@@ -193,10 +193,10 @@ word in the second column to get to the next line.
 | Where | Look for | What happens |
 |---|---|---|
 | `app/static/index.html` | `sc-eject` | the button; its `id` is the word to search for |
-| `app/static/scan/scanner.js` | `$("sc-eject").onclick` | calls `press("eject")`, which sends `POST /api/scanner/eject` |
+| `app/static/scan/scanner.js` | `$("sc-eject").onclick` | calls `press("eject")`, which sends `POST /api/scanner/eject`. While a pass runs it is `stopNow` instead, a `cancel` that brings the holder out afterwards |
 | `app/server.py` | `def scanner_route` | the table `jobs` there turns `eject` into `station.eject` |
 | `app/scanning/scanner.py` | `def eject` | puts `_eject` in the queue of the worker thread and answers at once |
-| `app/scanning/scanner.py` | `def _eject` | asks the driver for the stage and calls `d.eject()` |
+| `app/scanning/scanner.py` | `def _eject` | first `_strip_home`, for a holder left in the strip; then by the stage: `d.start()` for a scanner just switched on, `d.out_move()` after the start-up move, `d.eject()` after a load or a pass |
 | `optiscan/plustek/driver.py` | `def eject` | is `quit` without the standby: reads the registers, refuses a wrong state, runs the sequence |
 | `optiscan/plustek/sequences/quit.py` | `class Quit` | `steps` is the list of what is sent: `self.write((0x03, 0x00))` and so on |
 | `optiscan/plustek/chip/sequence.py` | `def write`, `def run_motor` | the parts all sequences are made of; `run_motor` starts the motor and watches it |
@@ -208,7 +208,8 @@ What to search for in other cases:
 
 - **a button or a text of the page**: the `id` next to the text in `index.html`, then that `id` in `app/static/`;
 - **a request**: its last word in `app/server.py`; the table of routes is in [app/README.md](../app/README.md);
-- **a register**: `rg -i '0x0f' optiscan/plustek`; its name and bits in [protocol/chip.md](protocol/chip.md);
+- **a register**: it is written as a number or inside a string, so search for both: `rg -i '0x7d|\b07d=' optiscan/plustek`;
+  its name and bits in [protocol/chip.md](protocol/chip.md);
 - **a file in a scan's folder**: the table "What lies in the scans folder" in [architecture.md](architecture.md);
 - **why it is so**: the comment beside the line often names a section, as `docs/protocol.md, "Motor tables"`. Look the
   name up on that [page of contents](protocol.md).
@@ -338,7 +339,8 @@ Nobody has walked this way yet. What follows is read from the code, not tried.
   fed by hand. The second is the shorter way: besides connecting, status and cancelling it has `prepare`, `frame`,
   `stage`, `way_out`, `button` and `quit`. What else `Station` asks (`by_hand`, `offers`, `frame_problem`, the names,
   the resolutions, the profile `of`) it inherits from `ByHand` in `optiscan/plustek/model8200i/editor8200i.py`.
-- Write that class first, playing a stored picture. Then the editor can be tried before a byte is sent to the scanner.
+- Write that class first, playing a stored picture. Then the editor can be tried before a byte is sent to the scanner:
+  name the class in `SIMULATED` of `app/server.py` and start with `--simulate-model <name>`.
 - The Scanner Tester records one scanner of another maker, the PrimeFilm 1800 AFL, on Windows. The driver has no
   commands for it.
 
@@ -389,6 +391,10 @@ For a slider of Edit there is more, because its value is kept with the frame:
 
 - a default and limits in `optiscan/picture/chain.py` (`DEFAULTS`, `LIMITS`) and the same in `app/static/edit/ring.js`;
 - its name in the two lists of sliders in `app/static/edit/main.js` (`updateUi`, `buildControls`);
+- its way to the screen: `draw` in the same file hands the values to the shader (in `put` when the cells round the picture
+  differ in it), and `app/static/edit/gl.js` declares a uniform for it and sets it in its own `draw`. Without this the
+  slider is saved and exported, but the picture on the screen does not change. A slider of detail, as sharpness, goes
+  into the list `DETAIL` and `optiscan/picture/detail.py` instead;
 - what it does to the picture: [the second part of the colour](#change-the-colour-of-a-negative).
 
 Never put an `await` at the top level of a script: some versions of WebKit then leave the window dead.
