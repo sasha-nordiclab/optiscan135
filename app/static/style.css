@@ -194,9 +194,10 @@ button[data-icon] { padding: 4px 8px; }
 #tabs button { position: relative; border: 0; border-radius: 0; background: none; padding: 0 18px; color: var(--dim2); font-size: 13px; font-weight: 500; }
 #tabs button + button::before { content: "\203A"; position: absolute; left: -3px; top: 50%; transform: translateY(-52%); color: var(--track); font-size: 14px; pointer-events: none; }
 #tabs button:hover:not(.on) { color: var(--text-hi); background: rgba(255, 255, 255, .04); }
-#update-note, #cloud-note { margin-left: auto; align-self: center; padding: 2px 9px; border: 1px solid var(--dim); border-radius: 10px; color: var(--text-hi); font-size: 12px; text-decoration: none; white-space: nowrap; cursor: pointer; }
-#update-note[hidden], #cloud-note[hidden] { display: none; }
-#update-note:not([hidden]) + #cloud-note { margin-left: 8px; }
+#update-note, #cloud-note, #scanned-note, #room-note { margin-left: auto; align-self: center; padding: 2px 9px; border: 1px solid var(--dim); border-radius: 10px; color: var(--text-hi); font-size: 12px; text-decoration: none; white-space: nowrap; cursor: pointer; }
+#update-note[hidden], #cloud-note[hidden], #scanned-note[hidden], #room-note[hidden] { display: none; }
+#tabs > a:not([hidden]) ~ a { margin-left: 8px; }
+#scanned-note { border-color: var(--text-hi); }
 #settings .note a { color: var(--text); }
 #tabs button.on { color: #fff; box-shadow: inset 0 -2px 0 var(--accent); background: var(--ctl-off); }
 body:has(#tabs) #app { height: calc(100vh - 30px); }
@@ -315,7 +316,7 @@ body:has(#tabs) #app.bare { height: 100vh; }
 /* Connect once the scanner is ready with a holder in: it says so, quietly; a press reads the scanner again */
 #sc-connect.ready { font-weight: 500; color: #9ad09a; }
 #scanner h3.step, #sc-frames h3.step, #sc-hand h3.step { margin-top: 9px; color: var(--text); }
-#sc-where a { color: var(--text); text-decoration: underline; }  /* yellow is for the button to press next */
+#sc-where a, #room-copies { color: var(--text); text-decoration: underline; }  /* yellow is for the button to press next */
 /* What the scanner does or did last (the message, the activity of a job, the question after Eject): a card over the
    bottom of the pass, beside the column, so that nothing in the column moves when it comes or goes */
 #sc-slot { display: none; }
@@ -445,15 +446,18 @@ button.primary:hover:not(:disabled), #ex-go:hover:not(:disabled) { background: v
 #sc-frames-note:has(+ #sc-replace:not([hidden])) { display: none; }  /* the warning takes its place: Scan under it does not move */
 #sc-replace[hidden] { display: none; }
 .frame-row.scanned .pick::after { content: "\2022"; color: #e0b070; margin-left: 1px; }
-#project-ask, #closing-ask, #report-ask { width: 420px; max-width: calc(100vw - 40px); box-sizing: border-box; padding: 14px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
-#project-ask::backdrop, #closing-ask::backdrop, #report-ask::backdrop { background: rgba(0, 0, 0, .45); }
-#project-ask h3, #closing-ask h3, #report-ask h3 { margin: 0 0 6px; }
-#project-ask .note, #closing-ask .note, #report-ask .note { color: var(--text); font-size: 13px; }
+#project-ask, #closing-ask, #report-ask, #room-ask { width: 420px; max-width: calc(100vw - 40px); box-sizing: border-box; padding: 14px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
+#project-ask::backdrop, #closing-ask::backdrop, #report-ask::backdrop, #room-ask::backdrop { background: rgba(0, 0, 0, .45); }
+#project-ask h3, #closing-ask h3, #report-ask h3, #room-ask h3 { margin: 0 0 6px; }
+#project-ask .note, #closing-ask .note, #report-ask .note, #room-ask .note { color: var(--text); font-size: 13px; }
 #report-ask-text { margin: 8px 0; padding: 8px 8px 8px 24px; max-height: 40vh; overflow-y: auto; font-size: 12px; overflow-wrap: anywhere; background: var(--panel2); border: 1px solid var(--line); border-radius: 5px; user-select: text; -webkit-user-select: text; }
 #report-ask-text li + li { margin-top: 4px; }
-#project-ask .err { color: #e8a0a0; }
-#project-ask #project-delete, #closing-ask :is(#closing-go, #closing-now) { flex: none; }
-#project-ask #project-keep, #closing-ask #closing-keep { flex: 1; }
+#room-ask-list { max-height: 40vh; overflow-y: auto; margin: 8px 0; }
+#room-ask-list label { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; font-size: 13px; }
+#room-ask-list label span { flex: 1; }
+#project-ask .err, #room-ask .err { color: #e8a0a0; }
+#project-ask #project-delete, #room-ask #room-remove, #closing-ask :is(#closing-go, #closing-now) { flex: none; }
+#project-ask #project-keep, #room-ask #room-keep, #closing-ask #closing-keep { flex: 1; }
 #closing-ask .row[hidden] { display: none; }
 #ex-delete[hidden] { display: none; }
 

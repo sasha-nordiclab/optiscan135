@@ -196,6 +196,7 @@ def finish() -> None:
     out), an export that runs waited for, then the window closed."""
     try:
         server.Handler.station.release()
+        server.Handler.bring_late()  # a scan made meanwhile and not opened yet
     except Exception as e:
         print(f"closing: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
     exported()
@@ -418,6 +419,7 @@ def main() -> int:
             desktop.in_browser(url, lambda: server.Handler.station.snapshot()["busy"] is not None, server.exports.exporting)
     try:
         server.Handler.station.release()  # a job stopped, the holder home, then out all the way (Station.release)
+        server.Handler.bring_late()
     except Exception:
         pass
     httpd.shutdown()

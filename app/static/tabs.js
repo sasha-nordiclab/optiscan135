@@ -32,6 +32,7 @@ function show(tab) {
   app.style.display = tab === "dust" ? "none" : "";
   for (const t of ["scan", "cut", "edit", "export"]) app.classList.toggle(`tab-${t}`, tab === t);
   dust.hidden = tab !== "dust";
+  window.dispatchEvent(new CustomEvent("optiscan:tab", { detail: tab }));
   if (tab === "dust") {
     // The page develops the frame from the saved corrections: one not sent yet, or still on its way, is waited for.
     Promise.resolve(window.optiscanSave?.()).catch(() => {}).then(async () => {

@@ -258,6 +258,7 @@ let unsaved = '';  // what the page says while the marks on it are not the marks
 const waiting = new Map(); let sending = null;
 function save(more) { waiting.set(frame, { body: JSON.stringify({ marks, checked, review, ...more }), m: marks.length, k: checked.length });  // of this frame: another may be open when it is sent
   saving = 1; draw(); return sending ??= send(); }
+window.dustSaved = () => sending;  // the marks on their way: waited for before another scan is opened (scanner.js)
 async function send() { while (waiting.size) { const [n, w] = waiting.entries().next().value; waiting.delete(n);
     const r = await fetch(ours('marks/' + n), { method: 'PUT', body: w.body }).catch(() => null);  // null: no answer at all
     const ok = !!r && r.ok, said = unsaved, why = r ? 'the editor answered ' + r.status : 'the editor did not answer';

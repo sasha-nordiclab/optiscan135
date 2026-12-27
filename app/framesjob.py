@@ -20,7 +20,7 @@ from optiscan import frames, framescan, meter, models, session, stored  # noqa: 
 from optiscan.picture import fill, wide  # noqa: E402
 import jsonfile  # noqa: E402  (app/jsonfile.py)
 from joins import (INFRARED_PART, across_window, cut_windows, infrared_parts, infrared_place, infrared_ways, join_frames, join_infrared, slip_note,  # noqa: E402
-                   join_passes, join_preview, made_at, model_of, own_fills, preview_place, scale_for, station_model, table_level)
+                   join_passes, join_preview, made_at, model_of, own_fills, preview_place, scale_for, station_model, staying, table_level)
 from livepicture import (ALIGN_REACH, ALIGN_ROWS, FINE, FINE_PIXELS, FINE_WIDTH, STRIP_PIXELS, STRIP_WIDTH, film_columns,  # noqa: E402
                          fine_step, strip_step, thin)
 
@@ -419,8 +419,10 @@ def put_together(job: FramesJob, scans: Path) -> dict:
     windows = ([[f["window"][0] // PLAN_SCALE, -(-f["window"][1] // PLAN_SCALE), *f["window"][2:]] for f in there] if job.preview
                else [list(was[f["number"]]["window"]) if f["number"] not in numbers and was.get(f["number"], {}).get("window")  # where the pass before laid it
                      else job.laid_window(f) for f in there])
-    late = join_preview(out, chosen, job.base, windows, job.out_dpi, width, placed=placed)
-    join_infrared(out, job.base, [f["first_line"] - s for f, s in zip(chosen, late)], infrared_late, job.out_dpi, width, lines)
+    # a frame that stays, stays to its edge
+    stay = [] if job.preview else staying(*([w for f, w in zip(there, windows) if (f["number"] in numbers) == new] for new in (False, True)))
+    late = join_preview(out, chosen, job.base, windows, job.out_dpi, width, placed=placed, stay=stay)
+    join_infrared(out, job.base, [f["first_line"] - s for f, s in zip(chosen, late)], infrared_late, job.out_dpi, width, lines, stay)
     new = {f["number"]: {**f, "late_lines": s} for f, s in zip(said, late)}
     said = [{**(new.get(f["number"]) or {**was.get(f["number"], {"number": f["number"], "exposure": before.get("exposure", 1)}), "kept": True}),
              "window": list(w)} for f, w in zip(there, windows)]

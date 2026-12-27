@@ -12,7 +12,7 @@
 <script type="application/json" id="prefs">{}</script>
 </head>
 <body>
-<nav id="tabs"><div id="logo" title="NordicLab OptiScan 135: an open driver and film editor for the Plustek OpticFilm 135"><span class="lab">NordicLab</span><b>OptiScan</b><i>135</i></div><button data-tab="scan" class="on" title="The scanner: resolution, exposure, preview and scan, the quality of the scan, calibration. The pass is shown as the sensor read it, a negative">Scan</button><button data-tab="cut" title="The whole pass as a positive: set where the frames are cut and which way up they are">Cut</button><button data-tab="edit" title="Colour, tone and detail of the frames">Edit</button><!-- The Dust window is shown for the time being, for trying its repair (2026-12-12); it was put away 2026-12-10 until the repair works. --><button data-tab="dust" title="Mark dust and scratches on the frames of the open scan, repair them and check the result">Dust</button><button data-tab="export" title="Which frames go out, in which formats and into which folders">Export</button><a id="update-note" hidden title="A newer version of OptiScan is out: open its page"></a><a id="cloud-note" hidden title="The scans folder is kept by a cloud service, which may take scans off this disk: open the settings"></a></nav>
+<nav id="tabs"><div id="logo" title="NordicLab OptiScan 135: an open driver and film editor for the Plustek OpticFilm 135"><span class="lab">NordicLab</span><b>OptiScan</b><i>135</i></div><button data-tab="scan" class="on" title="The scanner: resolution, exposure, preview and scan, the quality of the scan, calibration. The pass is shown as the sensor read it, a negative">Scan</button><button data-tab="cut" title="The whole pass as a positive: set where the frames are cut and which way up they are">Cut</button><button data-tab="edit" title="Colour, tone and detail of the frames">Edit</button><!-- The Dust window is shown for the time being, for trying its repair (2026-12-12); it was put away 2026-12-10 until the repair works. --><button data-tab="dust" title="Mark dust and scratches on the frames of the open scan, repair them and check the result">Dust</button><button data-tab="export" title="Which frames go out, in which formats and into which folders">Export</button><a id="scanned-note" hidden></a><a id="room-note" hidden title="There is little room left on the disk of the scans: see which scans are only earlier copies and can go"></a><a id="update-note" hidden title="A newer version of OptiScan is out: open its page"></a><a id="cloud-note" hidden title="The scans folder is kept by a cloud service, which may take scans off this disk: open the settings"></a></nav>
 <iframe id="dust-tab" title="Dust and scratches" hidden></iframe>
 <div id="busy">Loading…</div>
 <div id="app" class="tab-scan">
@@ -54,6 +54,7 @@
       <div class="row tools"><select id="scan-list" title="The scans in the folder, newest first"></select></div>
       <div class="row"><button id="open-scan" title="Open the chosen scan">Open</button><button id="open-folder" title="Open a folder with a pass.raw from anywhere">Folder…</button></div>
       <div id="scan-folder" class="note" title="Where the scans are kept"></div>
+      <div class="note"><span id="room-line" title="The room left on the disk the scans are kept on"></span> <a href="#" id="room-copies" title="Every scan of frames is a folder with the whole strip in it. Lists the folders whose frames all lie in a newer scan of the same film too, for you to remove">Earlier copies…</a></div>
     </section>
     <section id="calibration">
       <h2>Calibration</h2>
@@ -246,11 +247,19 @@
 <script type="module" src="cutview.js"></script>
 <script type="module" src="scanview.js"></script>
 <script type="module" src="export.js"></script>
+<script type="module" src="room.js"></script>
 <dialog id="project-ask" aria-labelledby="project-ask-title">
   <h3 id="project-ask-title">Delete project?</h3>
   <div id="project-ask-text" class="note"></div>
   <div class="row"><button id="project-delete" title="Delete the scan folder for good. This cannot be undone">Delete</button><button id="project-keep" title="Keep the project as it is" autofocus>Keep</button></div>
   <div id="project-ask-error" class="note err" hidden></div>
+</dialog>
+<dialog id="room-ask" aria-labelledby="room-ask-title">
+  <h3 id="room-ask-title">Earlier copies</h3>
+  <div id="room-ask-text" class="note"></div>
+  <div id="room-ask-list"></div>
+  <div class="row"><button id="room-remove" title="Delete the ticked folders for good. This cannot be undone">Remove</button><button id="room-keep" title="Remove nothing" autofocus>Close</button></div>
+  <div id="room-ask-error" class="note err" hidden></div>
 </dialog>
 <dialog id="report-ask" aria-labelledby="report-ask-title">
   <h3 id="report-ask-title">Report a problem</h3>

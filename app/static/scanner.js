@@ -99,6 +99,7 @@ async function openChosen() {
   location.reload();
 }
 $("open-scan").onclick = openChosen;
+window.addEventListener("optiscan:scans", () => loadList().catch(() => {}));  // some were removed (room.js)
 $("scan-list").onchange = () => { if ($("scan-list").value !== (opened?.name ?? `path:${opened?.path}`)) openChosen(); };
 // Any folder with a pass.raw: the server asks macOS for it. A cancelled dialog changes nothing.
 $("open-folder").onclick = async () => {
@@ -621,16 +622,63 @@ function apply(s) {
   if (seenButton !== undefined && pressed !== seenButton && !busy) {
     const action = s.button.name === "eject" ? "eject" : buttonActions()[s.button.name];  // Eject is not the person's to set
     const b = $((s.by_hand ? { preview: "sc-hand-preview", scan: "sc-hand-scan" } : { eject: "sc-eject", preview: "sc-preview", scan: "sc-frames-go" })[action] || "");
-    if (b && !b.disabled) setTimeout(() => b.click());
+    // a preview that waits to be shown is what the press is about: its frames are the ones to scan
+    if (b && !b.disabled) (held?.preview ? takeHeld() : Promise.resolve()).then(() => setTimeout(() => b.click()));
   }
   seenButton = pressed;
   if (opening) {
     seenLast = s.last_scan;
     seenFrames = s.last_frames;
-    if (s.by_hand) inPlace = true;  // the picture of the frame stays till its scan is there, also while an infrared pass goes on
-    pullRows().then(() => openOnServer({ name: lastPart(s.last_scan) })).then(() => openInPlace(s.by_hand && s.last_frames || 1)).catch(() => location.reload());
+    if (tabNow() !== "scan" && opened) hold(s);
+    else {
+      held = null;
+      showHeld();
+      if (s.by_hand) inPlace = true;  // the picture of the frame stays till its scan is there, also while an infrared pass goes on
+      pullRows().then(() => openOnServer({ name: lastPart(s.last_scan) })).then(() => openInPlace(s.by_hand && s.last_frames || 1)).catch(() => location.reload());
+    }
+  } else if (!before && s.unopened && !busy) hold(s);  // the page was loaded anew meanwhile
+  if (held && !busy && !inPlace && tabNow() === "scan") takeHeld();
+}
+
+// ---------- a scan that ends while the person works in another window ----------
+// Edit, Cut, Dust and Export stay as they are: the top bar says what was scanned, and a click there, or going to Scan,
+// takes the new scan. What was changed in the old one meanwhile goes along (app/later.py, when the server opens it).
+let held = null, taking = false;  // held: {name, frames: numbers on the film, preview, frame: the one to show, of a film fed by hand}
+const tabNow = () => document.querySelector("#tabs button.on")?.dataset.tab || "scan";
+function hold(s) {
+  const u = s.unopened || { name: lastPart(s.last_scan), frames: [], preview: false };
+  held = { ...u, frame: s.by_hand ? s.last_frames : null };
+  showHeld();
+}
+function showHeld(why = "") {
+  const note = $("scanned-note");
+  note.hidden = !held;
+  if (!held) return;
+  const n = held.frames, many = n.length > 1 ? `Frames ${n.slice(0, -1).join(", ")} and ${n.at(-1)}` : `Frame ${n[0]}`;
+  note.textContent = why || `${held.preview ? "Preview ready" : n.length ? `${many} scanned` : "Scan ready"} · Show`;
+  note.title = "The scanner is done with this. Click to take it into every window, with what you changed meanwhile; you stay in the window and on the frame you are at";
+}
+async function takeHeld() {
+  if (!held || taking) return;
+  taking = true;
+  try {
+    // a repair under way writes into the scan on screen: what it mends would stay behind
+    const repair = await fetch("/api/dust/repair").then((r) => r.json()).catch(() => null);
+    if (repair?.running && repair.what === "repair") { showHeld("Scan ready · after the dust repair"); return; }
+    const { name, frames, frame } = held, at = window.optiscanFrame?.();
+    held = null;
+    showHeld();
+    await $("dust-tab").contentWindow?.dustSaved?.();
+    await openOnServer({ name });
+    await openInPlace(frame || 1, frame && tabNow() === "scan" ? [] : [at?.label, ...frames]);
+  } catch {
+    location.reload();
+  } finally {
+    taking = false;
   }
 }
+$("scanned-note").onclick = (e) => { e.preventDefault(); takeHeld(); };
+window.addEventListener("optiscan:tab", (e) => { if (e.detail === "scan" && held && snap && !snap.busy) takeHeld(); });
 
 // Another scan, or this one turned over, on the server: the corrections made so far are kept first, and from then on the
 // other windows take none for the frames they still show ("optiscan:opening", main.js).
@@ -643,25 +691,38 @@ async function openOnServer(what) {
 // The scan just made, into the page without loading it anew: the rows of the pass stay on the screen until the
 // server has developed the frames and the picture of the pass has come, then the picture takes their place. The other
 // windows take the new scan at "optiscan:opened" or when they are next shown; only the two that show the old scan's own
-// things over it, Cut (its boxes) and Dust, are loaded anew when the scan ends while they are up.
-async function openInPlace(frame = 1) {  // frame: the one to show, of a film fed by hand the one just added
+// things over it, Cut (its boxes) and Dust, are loaded anew when the person takes the scan there.
+async function openInPlace(frame = 1, labels = []) {  // frame: the one to show, of a film fed by hand the one just added; labels: numbers on the film, the first the scan has is shown instead
   const app = $("app");
-  if (app.style.display === "none" || app.classList.contains("tab-cut")) { location.reload(); return; }
+  let name;
+  if (app.classList.contains("tab-cut")) { location.reload(); return; }
   inPlace = true;
   loadPlan();  // the frame table needs the open scan, not a ready one: it is there while the frames are developed
   try {
     for (;;) {
       const scan = await fetch("/api/scan").then((r) => r.json());
-      if (scan.ready) break;
+      if (scan.ready) {
+        const has = labels.map((l) => scan.frames.findIndex((f) => f.label === l) + 1).find((n) => n > 0);
+        frame = has || frame;
+        name = scan.name;
+        break;
+      }
       if (scan.error) throw new Error(scan.error);
       $("sc-progress").textContent = scan.progress ? `${scan.progress.stage} (${scan.progress.done}/${scan.progress.total})` : "Opening the scan…";
       await new Promise((r) => setTimeout(r, 150));
     }
     const img = $("strip-img"), before = img.getAttribute("src");
     window.dispatchEvent(new CustomEvent("optiscan:opened", { detail: { frame } }));
+    if (app.style.display === "none") {  // Dust: a page of its own, loaded anew once the frame it is told is of the new scan
+      for (const end = performance.now() + 20000; performance.now() < end; await new Promise((r) => setTimeout(r, 40))) {
+        const on = window.optiscanFrame?.();
+        if (on?.scan === name && on.number === frame) break;
+      }
+      if (tabNow() === "dust") document.querySelector('#tabs [data-tab="dust"]').click();
+    }
     const until = performance.now() + 6000;  // the picture of the new scan has come (or never will): then the rows go
     while (performance.now() < until && (img.getAttribute("src") === before || !img.complete || !img.naturalWidth)) await new Promise((r) => setTimeout(r, 40));
-    loadPlan(true);  // the frame table and the list of scans, as a page loaded anew has them
+    await loadPlan(true);  // the frame table and the list of scans, as a page loaded anew has them
     loadList().catch(() => {});
   } finally {
     inPlace = false;

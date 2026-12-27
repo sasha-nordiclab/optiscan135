@@ -5,6 +5,13 @@ Settings › General › About and in `optiscan --version`.
 
 ## Not released yet
 
+- **Go on working while the scanner scans.** When a scan ends while you are in Cut, Edit, Dust or Export, you stay there, on your frame. The
+  top bar says which frames are scanned; click it, or go to Scan, and they are added to the film with everything you changed meanwhile.
+  Before, the page went over to the new scan by itself, and a correction made while it was being opened could stay behind in the old one. Raised by alfonscarpio.
+- **Room on the disk.** Scan › Scans says how much is free, and the top bar when less than 10 GB is left. Every scan of frames is a
+  folder with the whole strip in it; Earlier copies… lists the folders that a newer scan of the same film holds whole and removes those you
+  tick, after comparing every line. Nothing is removed by itself.
+- **A scanned frame stays as it is when the one beside it is added** (135 and 135i). The pass of the new frame went over the last lines of its neighbour.
 - **Learn from my exports, being tried.** Off until you switch it on in Settings › General. The program then notes with what corrections
   you export each frame and offers them for other frames: Edit has a button Learned under the number of the frame, which applies
   them on top of Auto, and Auto beside it, which takes them off. Only what you did alike on one strip after another counts, so

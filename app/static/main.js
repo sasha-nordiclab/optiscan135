@@ -996,6 +996,8 @@ start()
   .catch((e) => { console.error(e); $("message").textContent = String(e); });
 
 // ---------- export: the formats, folders and the work are export.js's; the corrections are saved first ----------
+// The frame on screen: of which scan, its place there and its number on the film; null while another scan is being opened.
+window.optiscanFrame = () => (between || !state.scan ? null : { scan: state.scan.name, number: state.frame, label: state.scan.frames[state.frame - 1]?.label ?? state.frame });
 window.optiscanVersion = () => version;  // when the small pictures changed last (export.js shows the same ones)
 window.optiscanSave = async (last = false) => {  // last: also after "optiscan:opening", while the server still has the scan of before (cut.js)
   clearTimeout(saveTimer);

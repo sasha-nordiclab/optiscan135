@@ -462,13 +462,31 @@ def infrared_across(out: Path, count: int, width: int, late: dict) -> dict:
     return seen
 
 
+def staying(kept: list, new: list) -> list:
+    """[(first line, line after)] of the frames that stay (`kept`, windows) outside the windows of the frames laid over them
+    (`new`). The pass of a frame is wider than the frame, and its margins lie over the edge of the one beside it."""
+    out = [(int(w[0]), int(w[1])) for w in kept]
+    for lo, hi in ((int(w[0]), int(w[1])) for w in new):
+        out = [part for a, b in out for part in ((a, min(b, lo)), (max(a, hi), b)) if part[0] < part[1]]
+    return out
+
+
+def put_back(dst, before, spans: list, size: int) -> None:
+    """The lines of `spans` (staying) in the file `dst` as the pass `before` has them, `size` bytes a line."""
+    for lo, hi in spans:
+        for at in range(max(0, lo), min(hi, len(before)), 512):
+            dst.seek(at * size)
+            dst.write(before[at : min(at + 512, hi)].tobytes())
+
+
 def join_infrared(out: Path, base: Path | None, at: list, late: dict, dpi: int = frames.DPI, width: int = frames.WIDTH,
-                  lines: list | None = None) -> bool:
+                  lines: list | None = None, stay: list = ()) -> bool:
     """infrared.raw in `out` beside its pass.raw: the infrared parts of the frames (INFRARED_PART, removed here),
     each on the lines its colour part was laid at (`at`, one per frame in order) less the lines it lies late by
     (`late`); the rest as `base` has it (the scan the frames were added to) or zeros (holes of the file). `lines`: how
     many lines each colour part has; those a frame has no infrared for are 65535 there, clear film, and not what the
-    frame scanned before it at that place left (the 8200i's frames are kept so: Station._frame). Nothing is written,
+    frame scanned before it at that place left (the 8200i's frames are kept so: Station._frame). `stay`: lines that stay as
+    `base` has them (staying). Nothing is written,
     and False returned, when neither a frame nor `base` has infrared: a scan without infrared has no such file."""
     parts = {n: out / (INFRARED_PART % n) for n in range(1, len(at) + 1) if (out / (INFRARED_PART % n)).exists()}
     whole, size = session.pass_lines(dpi), width * 2
@@ -487,6 +505,8 @@ def join_infrared(out: Path, base: Path | None, at: list, late: dict, dpi: int =
             if hi > lo:
                 dst.seek((first + lo) * size)
                 dst.write(block[lo:hi].tobytes())
+        if there and stay:
+            put_back(dst, stored.mapped(before).reshape(whole, width), stay, size)
     for path in parts.values():
         atomic.remove(path)
     return True
@@ -688,6 +708,32 @@ def whole_frames(out: Path, passes: list, chosen: list) -> tuple | None:
     return less, [chosen[f - 1] for f in frames_kept]
 
 
+def film_numbers(windows: list, listed) -> list[int]:
+    """The number on the film of the frame in each of `windows` (x0, x1, y0, y1 of the pass), from the frames scan.json
+    lists (`listed`): a scan made frame by frame has frames 2, 3 and 5 of the holder where its windows are 1, 2, 3.
+    An entry with a "window" names the window that overlaps it along the pass by more than half; without windows, the
+    numbers in order when there are as many. A window no entry names gets the lowest number not taken."""
+    listed = [f for f in listed if isinstance(f, dict)] if isinstance(listed, list) else []
+    num = lambda f: f.get("number") if isinstance(f.get("number"), int) and not isinstance(f.get("number"), bool) and f.get("number") > 0 else None  # noqa: E731
+    placed = [(num(f), f["window"]) for f in listed if num(f) and isinstance(f.get("window"), list) and len(f["window"]) == 4]
+    if placed:
+        out = []
+        for w in windows:
+            best, most = None, 0
+            for n, k in placed:
+                o = min(w[1], k[1]) - max(w[0], k[0])
+                if o > most and o > 0.5 * min(w[1] - w[0], k[1] - k[0]) and n not in out:
+                    best, most = n, o
+            out.append(best)
+    elif len(listed) == len(windows) and all(num(f) for f in listed) and len({num(f) for f in listed}) == len(listed):
+        out = [num(f) for f in listed]
+    else:
+        out = [None] * len(windows)
+    taken = {n for n in out if n}
+    free = (n for n in range(1, 10 ** 6) if n not in taken)
+    return [n if n else next(free) for n in out]
+
+
 def cut_windows(base: Path, before: dict) -> dict:
     """{film number: window} of the frames of the scan in `base` as the person cut them in the Cut tab (cut.json there,
     which the scan's own join wrote first and the Cut tab writes over; `before`: its scan.json). Empty when cut.json
@@ -715,9 +761,22 @@ def without(window: list, other) -> list:
 def carry_settings(base: Path, out: Path, was: list, now: list, again=()) -> None:
     """edit.json and turns.json of the scan in `base` into `out`: the settings are kept by the place of a frame in the
     scan, which moves when a frame is added, so each goes to where its frame (film number) lies now. The frame
-    scanned again keeps its settings too.
+    scanned again keeps its settings too. Dust: carry_marks."""
+    carry_marks(base, out, was, now, again)
+    place = {n: i for i, n in enumerate(now, 1)}
+    for file, key in (("edit.json", "frames"), ("turns.json", None)):
+        try:
+            doc = json.loads((base / file).read_text())
+            kept = doc.get(key, {}) if key else doc
+            moved = {str(place[was[int(i) - 1]]): v for i, v in kept.items() if 0 < int(i) <= len(was) and was[int(i) - 1] in place}
+        except (OSError, ValueError, AttributeError, KeyError):
+            continue
+        if moved:
+            atomic.write(out / file, json.dumps({key: moved} if key else moved, indent=1))
 
-    The dust marked in the Dust tab (dust-marks/marks.json, app/dust.py) follows the same way, of the frames that
+
+def carry_marks(base: Path, out: Path, was: list, now: list, again=()) -> None:
+    """The dust marked in the Dust tab (dust-marks/marks.json, app/dust.py) follows the same way, of the frames that
     stay only: a frame scanned again (`again`, film numbers) has other pixels and starts without marks, and the
     records put aside of an earlier cut stay behind (all of them are still in `base`), but not the marks that wait for a
     frame to reach them again ("left", dust.Marks.follow), and those of a frame of the Cut table that has no number in the
@@ -764,15 +823,6 @@ def carry_settings(base: Path, out: Path, was: list, now: list, again=()) -> Non
                     carry_repair(base / "dust-marks", out / "dust-marks", i, m)
     except (OSError, ValueError, AttributeError, KeyError, TypeError):
         pass
-    for file, key in (("edit.json", "frames"), ("turns.json", None)):
-        try:
-            doc = json.loads((base / file).read_text())
-            kept = doc.get(key, {}) if key else doc
-            moved = {str(place[was[int(i) - 1]]): v for i, v in kept.items() if 0 < int(i) <= len(was) and was[int(i) - 1] in place}
-        except (OSError, ValueError, AttributeError, KeyError):
-            continue
-        if moved:
-            atomic.write(out / file, json.dumps({key: moved} if key else moved, indent=1))
 
 
 def settings_in(folder: Path) -> tuple[dict, dict]:
@@ -867,12 +917,12 @@ def carry_repair(src: Path, dst: Path, i: int, m: int) -> None:
 
 
 def join_preview(out: Path, chosen: list, base: Path, windows: list, dpi: int = framescan.PREVIEW_DPI, width: int = frames.WIDTH,
-                 placed: bool = False) -> list:
+                 placed: bool = False, stay: list = ()) -> list:
     """pass.raw in `out`: the preview in `base` with the frames of `chosen` (part-F.raw, as for join_frames) laid
     over it, each where its picture lies in `base` (late_lines: a pass after a move does not start to the line where
     the arithmetic puts it). `placed`: the frames were placed by the preview already (preview_place) and are laid at
     their "first_line": `base` may hold a frame laid off its picture, and a match against it would move the new one
-    off too. `windows` (of every frame of the holder) go to cut.json. Returns the lines each frame came late by."""
+    off too. `stay`: lines that stay as `base` has them (staying). `windows` (of every frame of the holder) go to cut.json. Returns the lines each frame came late by."""
     size, whole = width * 6, session.pass_lines(dpi)
     before = stored.mapped(base / "pass.raw").reshape(whole, width, 3)
     late = []
@@ -884,6 +934,7 @@ def join_preview(out: Path, chosen: list, base: Path, windows: list, dpi: int = 
             lo, hi = max(0, -at), min(len(part), whole - at)
             dst.seek((at + lo) * size)
             dst.write(part[lo:hi].tobytes())
+        put_back(dst, before, stay, size)
     atomic.write(out / CUT_FILE, json.dumps({"windows": windows}))
     write_width(out, width, dpi)
     for n in range(1, len(chosen) + 1):

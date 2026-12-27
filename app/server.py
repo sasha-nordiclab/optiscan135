@@ -38,6 +38,7 @@ import handover  # noqa: E402  (app/handover.py)
 import jsonfile  # noqa: E402  (app/jsonfile.py)
 import learn  # noqa: E402  (app/learn.py)
 import memory  # noqa: E402  (app/memory.py)
+import room  # noqa: E402  (app/room.py)
 import scanner  # noqa: E402  (app/scanner.py)
 import simulated  # noqa: E402  (app/simulated.py)
 import support  # noqa: E402  (app/support.py)
@@ -250,6 +251,34 @@ class Handler(BaseHTTPRequestHandler):
         """What the program is making of the scans, whichever is open: deleting one, or closing, would cut it off."""
         export = exports.exporting()
         return {"export": export, "dust": not export and dust.repairing()}  # a repair may be a part of the export
+
+    @staticmethod
+    def bring_late() -> set:
+        """The changes made in the open scan since the scanner made later ones of it, into those (Station.bring_late)."""
+        scan, station = Handler.scan, getattr(Handler, "station", None)
+        return station.bring_late(scan.dir) if scan is not None and station is not None else set()
+
+    @staticmethod
+    def in_use() -> set:
+        """The scan folders that are not offered as copies: the one open, those the scanner's next jobs build on."""
+        return Handler.station.in_use() | ({Handler.scan.dir.name} if Handler.scan is not None else set())
+
+    def room(self, query: dict):
+        """The room on the disk of the scans; with ?copies=1 also the scans a newer one holds whole (room.py)."""
+        found = {"copies": room.listed(scanner.SCANS, self.in_use())} if query.get("copies") else {}
+        return self.json({**room.disk(scanner.SCANS), **found})
+
+    def room_made(self, query: dict):
+        """Removes the copies named by {"names"}, for good."""
+        names = self.body().get("names")
+        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+            return self.json({"error": "names: a list of the scans to remove"}, 400)
+        if Handler.station.snapshot().get("busy"):
+            return self.json({"error": "The scanner is busy: remove the copies when it is done."}, 409)
+        if any(self.work().values()):
+            return self.json({"error": "An export or a dust repair is running: remove the copies when it has ended."}, 409)
+        gone = room.remove(scanner.SCANS, names, self.in_use())
+        return self.json({"removed": gone, **room.disk(scanner.SCANS)})
 
     def project_deleted(self, query: dict):
         ours = self.scan is not None and Handler.station.works_with(self.scan.dir.name)  # asked while its scan.json is there
@@ -526,6 +555,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(station.snapshot(), 202)
             if parts[0] == "new-strip":  # the scan open is put away too: the windows start empty
                 self.asked("new-strip")
+                self.bring_late()
                 if not station.new_strip():
                     return self.json({"error": "The scanner is busy: try again when it is done."}, 409)
                 with Handler.swap_lock:
@@ -911,6 +941,11 @@ class Handler(BaseHTTPRequestHandler):
         elif Handler.earlier != d.resolve():
             Handler.earlier = None
         early, Handler.early = Handler.early, None
+        station = getattr(Handler, "station", None)
+        if station is not None:
+            if d.name in self.bring_late() and early is not None:  # read before the changes came: read again
+                early.dropped, early = True, None
+            station.opened(d.name)
         if early is not None and early.dir == d.resolve() and early.mirror == bool(mirror) and early.film == early._film() and not early.error:
             with Handler.swap_lock:
                 Handler.scan = early  # made while the holder was on its way back: ready, or nearly
@@ -978,6 +1013,8 @@ PROGRAM = {
     ("GET", "memory"): lambda h, query: h.json(memory_now()),
     ("GET", "notify"): lambda h, query: h.json({"offered": desktop.notifies()}),
     ("GET", "graphics"): lambda h, query: h.json({"offered": dust.graphics_offered()}),
+    ("GET", "room"): Handler.room,
+    ("POST", "room"): Handler.room_made,
     ("GET", "scans"): lambda h, query: h.json(scan_list(scanner.SCANS)[0]),
     ("GET", "scans", "folder"): Handler.where_scans,
     ("POST", "scans", "folder"): lambda h, query: h.scans_folder(h.body()),

@@ -33,6 +33,30 @@ one from anywhere. Tried in the simulation only.
 - The Frames table stays that of the strip in the scanner (`Station.plan`), so the next frames are scanned as if nothing else were
   open. A scan that ends is opened in the place of the one on screen, whose corrections are saved.
 
+## Scan: working on while the scanner scans
+
+- A scan that ends while another window than Scan shows is not opened (`scanner.js`, `hold`): the bar at the top says "Frames 3 and 4 scanned ·
+  Show" (`#scanned-note`). A click there, or going to Scan while the scanner is idle, takes it (`takeHeld`), in the same window
+  and on the frame with the same number on the film; Cut is loaded anew. With nothing open, or in Scan, it opens at once as before.
+  While a dust repair runs it waits: the repair writes into the scan on screen.
+- The server remembers what was not opened yet (`Station.snapshot`, "unopened"), so a page loaded anew says it again. Frames of
+  several scans in a row add up there: each is made from the one before.
+- A new scan takes the corrections, turns, cut and dust marks of the one before when it is put together. What is changed after that is
+  taken over when another scan is opened, at New strip and when the program closes (`Station.bring_late`, `app/later.py`): each file's time of
+  writing is compared with that of the first copying, noted in the new scan's scan.json as "took". Dust marks of frames scanned
+  again stay behind. A cut with another count of frames is not taken over, its corrections are, by the numbers on the film.
+- A frame that stays keeps its lines up to the edge of its window (`joins.staying`); the margins of a pass laid beside it
+  used to go over them, 173 lines in the simulated strip.
+- A button of the scanner pressed while a preview waits to be shown takes the preview first, then does what it does.
+
+## Scan: the room on the disk
+
+- `app/room.py`. A scan of frames is a whole strip (1.1 GB at 3600), made as a clone on APFS, a full copy elsewhere, where the room for that
+  is asked before the scanner moves (`Station._no_room`). Less than 10 GB free is said in the top bar.
+- An earlier copy is a scan of the same film (scan.json "of") and dpi whose every frame has the same bytes in a newer one, colour and
+  infrared, with no change made in it since, no exports or links inside, and not in use. The list compares some lines of each frame, the removal all of them.
+- Nothing goes by itself. Sizes are the blocks of the files; clones share theirs, so less may come free.
+
 ## Scan: when something fails, and when the app is closed
 
 Written 2026-12-22, tried on the model of the scanner and in the simulation only.

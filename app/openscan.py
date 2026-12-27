@@ -32,7 +32,7 @@ import memory  # noqa: E402  (app/memory.py)
 import orient  # noqa: E402  (app/orient.py)
 import scanner  # noqa: E402  (app/scanner.py)
 from exports import Exports  # noqa: E402  (app/exports.py)
-from joins import CUT_FILE  # noqa: E402
+from joins import CUT_FILE, film_numbers  # noqa: E402
 from projects import folder_text, link_inside, linked  # noqa: E402  (app/projects.py)
 
 STRIP_PIXELS = 43  # every 43rd pixel of the sensor: 120 wide
@@ -186,32 +186,6 @@ def colours_aligned(rows: np.ndarray, lag: tuple, step: int, count: int) -> np.n
     line there is, so only the lines at the front of a pass under way keep a fringe."""
     index = np.arange(count)
     return np.stack([rows[np.minimum(index + round(lag[c] / step), len(rows) - 1), :, c] for c in range(3)], axis=-1)
-
-
-def film_numbers(windows: list, listed) -> list[int]:
-    """The number on the film of the frame in each of `windows` (x0, x1, y0, y1 of the pass), from the frames scan.json
-    lists (`listed`): a scan made frame by frame has frames 2, 3 and 5 of the holder where its windows are 1, 2, 3.
-    An entry with a "window" names the window that overlaps it along the pass by more than half; without windows, the
-    numbers in order when there are as many. A window no entry names gets the lowest number not taken."""
-    listed = [f for f in listed if isinstance(f, dict)] if isinstance(listed, list) else []
-    num = lambda f: f.get("number") if isinstance(f.get("number"), int) and not isinstance(f.get("number"), bool) and f.get("number") > 0 else None  # noqa: E731
-    placed = [(num(f), f["window"]) for f in listed if num(f) and isinstance(f.get("window"), list) and len(f["window"]) == 4]
-    if placed:
-        out = []
-        for w in windows:
-            best, most = None, 0
-            for n, k in placed:
-                o = min(w[1], k[1]) - max(w[0], k[0])
-                if o > most and o > 0.5 * min(w[1] - w[0], k[1] - k[0]) and n not in out:
-                    best, most = n, o
-            out.append(best)
-    elif len(listed) == len(windows) and all(num(f) for f in listed) and len({num(f) for f in listed}) == len(listed):
-        out = [num(f) for f in listed]
-    else:
-        out = [None] * len(windows)
-    taken = {n for n in out if n}
-    free = (n for n in range(1, 10 ** 6) if n not in taken)
-    return [n if n else next(free) for n in out]
 
 
 def auto_turn_chosen() -> bool:

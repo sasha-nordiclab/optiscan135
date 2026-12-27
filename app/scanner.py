@@ -28,15 +28,16 @@ import usb.core
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from optiscan import atomic, framefind, frames, framescan, load as load_seq, meter, models, moves, of8200i, scan as scan_seq, session  # noqa: E402
+from optiscan import atomic, framefind, frames, framescan, load as load_seq, meter, models, moves, of8200i, scan as scan_seq, session, widescan  # noqa: E402
 from optiscan.driver import (BUTTONS, EJECT_PRESSED, Busy, DiskFull, Driver, NotDeveloped, Refused, ScanOptions, Stopped,  # noqa: E402
-                             VendorAppRunning)
+                             VendorAppRunning, room_problem)
 from optiscan.driver135i import Driver135i  # noqa: E402
 from optiscan.usbio import LibusbNotFound, ProtocolError, ScannerNotFound, UsbIo  # noqa: E402
 from optiscan import editor8200i  # noqa: E402
 from optiscan.picture import defects, fill, infrared, negative, wide  # noqa: E402  (numpy, like the rest of the station)
 import desktop  # noqa: E402  (app/desktop.py)
 import jsonfile  # noqa: E402  (app/jsonfile.py)
+import later  # noqa: E402  (app/later.py)
 from ahead import Ahead  # noqa: E402
 from framesjob import PLAN_SCALE, FramesJob, FramesView, put_together  # noqa: E402
 from joins import (CUT_FILE, EXPOSURES, add_settings, carry_from_preview, carry_settings, film_base, frames_text, join_hand,  # noqa: E402
@@ -244,6 +245,8 @@ class Station(LivePicture):
         self._ejected = False  # after the eject: the holder pushed in again is loaded by itself, as the vendor's driver does
         self.awake, self._awake_now = None, False  # fn(bool): keeps the computer from going to sleep (desktop.Awake.keep), and what it was told last
         self.on_lines_in = None  # called with the folder of a pass when its last line is on the disk, before the holder is back
+        self._steps: dict = {}  # name of a scan made in this run -> how it came from those before (later.Step), till it is opened
+        self._unopened = None  # what was made last and not opened yet: {"name", "frames": film numbers, "preview"}
         self._plan = None  # (key, plan) of the preview measured last
         # the step of the driver ("start", "load", "scan", "quit", "out") between its begin and its end: what fails then
         # leaves the holder on its way (_broken)
@@ -314,6 +317,7 @@ class Station(LivePicture):
                     "offers": self._offers if by_hand else None,  # editor8200i.ByHand.offers: what a frame may be asked for
                     "hand_picture": self._picture.about() if self._picture else None,  # its rows: hand_rows
                     "notes": list(self._notes), "stopping": self._stopping and self._busy is not None,
+                    "unopened": dict(self._unopened) if self._unopened else None,  # the page may be at work on another scan: it asks first
                     "inside": self._inside,  # the holder is left somewhere inside, and Eject is what comes next
                     "folder": str(self._folder) if self._folder else None, "folder_text": desktop.folder_text(self._folder) if self._folder else None}
 
@@ -355,7 +359,7 @@ class Station(LivePicture):
                 return False
             self._plan, self._previewed, self._strip_root, self._scanned, self._loaded_at = None, {}, None, {}, time.time()
             self._rows, self._fine, self._pending, self._lines, self._back = [], [], bytearray(), 0, None
-            self._only = self._here = None
+            self._only = self._here = self._unopened = None
             self._revision, self._changes = 0, {"coarse": [], "fine": []}
             self._pass, self._error, self._folder, self._raw = None, None, None, None
             self._message = ("New strip: push the holder to a frame, then Scan." if self._by_hand
@@ -369,6 +373,34 @@ class Station(LivePicture):
             known = {self._plan[1].get("name") if self._plan else None, self._strip_root,
                      *(Path(p).name for p in (self._last_scan, self._folder) if p)}
         return name in known or self._strip_of(name) in known - {None}
+
+    def bring_late(self, source: Path | None) -> set:
+        """What the person changed in the scan `source`, the one on screen, since later scans were made after it, into
+        those (later.py). Before another scan is opened, and when the program closes. The names of the scans it went to."""
+        with self._lock:
+            steps = dict(self._steps)
+        went = set()
+        for name in steps if source is not None else ():
+            try:
+                if later.carry(steps, Path(source), name):
+                    went.add(name)
+            except Exception as e:  # the scan opens without it, and the changes are still in `source`
+                self._logged(f"The last changes of {Path(source).name} were not taken over into {name}: {type(e).__name__}: {e}")
+        return went
+
+    def opened(self, name: str) -> None:
+        """The scan `name` is on screen from now on: what is changed goes into it, and nothing of the ones before it any more."""
+        with self._lock:
+            for step in later.chain(self._steps, name):
+                self._steps.pop(step.out.name, None)
+            if self._unopened and self._unopened["name"] == name:
+                self._unopened = None
+
+    def in_use(self) -> set:
+        """The names of the scan folders the jobs to come build on."""
+        with self._lock:
+            return {self._strip_root, self._here, *(Path(p).name for p in (*self._previewed.values(), self._last_scan, self._folder) if p),
+                    *(self._steps), *([self._unopened["name"]] if self._unopened else [])} - {None}
 
     def in_scanner(self, name: str) -> bool:
         """Whether the scan folder `name` was made of the film that is in the scanner now: the preview its frames are
@@ -386,6 +418,7 @@ class Station(LivePicture):
             if self._busy:
                 return False
             self.scans = folder
+            self._steps, self._unopened = {}, None
             self._film = {}  # a film in progress of a scanner fed by hand lies in the old folder: the next frame starts one in the new
         return True
 
@@ -1383,6 +1416,8 @@ class Station(LivePicture):
             else:
                 self._shown = (out, seen)
             self._folder, self._last_scan, self._last_frames = out, str(out), count
+            waits = self._unopened["frames"] if self._unopened and self._unopened["name"] == out.name else []
+            self._unopened = {"name": out.name, "frames": [] if preview else [*waits, count], "preview": preview}
         if preview:
             self._hand_done("Preview done: Scan this frame, or push the holder on.")
         else:
@@ -1861,6 +1896,7 @@ class Station(LivePicture):
         elif result is not None:
             with self._lock:
                 self._last_scan, self._here = str(out), out.name
+                self._unopened = {"name": out.name, "frames": [], "preview": dpi == framescan.PREVIEW_DPI}
                 self._message = ("Scan done." if not one_way else "Preview done: the holder is home." if back
                                  else "Preview done: the holder waits at the far end for the scan.")
 
@@ -1978,6 +2014,11 @@ class Station(LivePicture):
             name = root  # a new preview of the same film (after an Eject): the frames add to the strip scanned so far
         job.name = name
         job.lay_over(self._preview_base(name, job.out_dpi, job.width) if name else None)
+        if problem := self._no_room(job):
+            if strip:
+                self._strip_since = time.monotonic()  # nothing sent: the holder waits on
+            self._fail("refused", f"{sentence(problem)} {ROOM}")
+            return
         result = self._run_frames(job)
         job.notes += (result or {}).get("notes") or []  # what the driver made otherwise than it was asked
         self._notes = list(job.notes)
@@ -1988,6 +2029,15 @@ class Station(LivePicture):
         if result is None and not preview:
             result, short = self._keep_whole(job)
         self._frames_done(job, result is not None and self._put_together(job), short, waits)
+
+    def _no_room(self, job: FramesJob) -> str | None:
+        """Why the frames could not be put together for want of room, or None. The driver asks for the room of the passes itself;
+        where the scan they are laid over is not cloned (joins.copy) a whole pass more is written beside them, and that
+        is asked before the scanner moves and not found out after the scan."""
+        if job.kept is None or sys.platform == "darwin":
+            return None
+        passes = sum(p["lines"] for p in job.passes) * (widescan.LINE_BYTES if job.speed == 1 else session.LINE_BYTES)
+        return room_problem(self.scans, passes + job.out_whole * job.width * 6)
 
     def _run_frames(self, job: FramesJob) -> dict | None:
         """The passes of the job, shown as they come: the driver's result, None when it did not get to its end."""
@@ -2071,6 +2121,9 @@ class Station(LivePicture):
         self._say("Putting the frames together...")
         self._stage("joining", "Putting the frames together")
         out, name, laid_over = job.out, job.name, job.kept is not None
+        # before the scan before is read: what the person changes in it from here on is brought after (bring_late)
+        base = job.base if laid_over else None
+        stamps = {p: later.stamp(p) for p in {base, *self._previews_of(job)} - {None}}
         try:
             made = put_together(job, self.scans)
             if job.speed == 2 and laid_over:
@@ -2084,7 +2137,8 @@ class Station(LivePicture):
                                  [{**p, "at_line": p["at_line"] // 2, "lines": p["lines"] // 2} for p in job.passes])
             elif job.speed == 1:  # nothing came live: the strip is made from the pass now (the frames left out as they were)
                 self._strip_from(out / "pass.raw", job.whole, job.width, job.k, job.kf, job.passes)
-            atomic.write(out / "scan.json", json.dumps({**made["about"], "film": film_choice(self.scans), **({"notes": job.notes} if job.notes else {}), "frames": made["frames"]}, indent=1))
+            atomic.write(out / "scan.json", json.dumps({**made["about"], "film": film_choice(self.scans), **({"notes": job.notes} if job.notes else {}),
+                                                          **({"took": {base.name: max(stamps[base])}} if base else {}), "frames": made["frames"]}, indent=1))
             numbers = [f["number"] for f in made["frames"]]
             with self._lock:  # from here on the folder is whole, and the next frames may be laid over it
                 if name and (laid_over or not job.preview):
@@ -2095,8 +2149,11 @@ class Station(LivePicture):
                     self._scanned[job.out_dpi] = sorted(numbers)
             if laid_over and not job.preview:  # the settings of the frames scanned before follow them to the new folder
                 carry_settings(job.base, out, made["was"], numbers, made["again"])
-            self._carry_preview(job, out, numbers, made["was"])
+            step = later.Step(out, base, made["was"], numbers, set(made["again"]), self._previews_of(job), self._spans(job),
+                              set(numbers) - (set() if job.preview else set(made["was"])), job.preview, stamps)
+            self._carry_preview(step)
             with self._lock:
+                self._steps[out.name] = step
                 if self._raw is not None and self._raw["out"] == out:
                     self._raw["joined"] = True  # the frame files are gone: the lines are in pass.raw
                     if self._pass:
@@ -2107,19 +2164,25 @@ class Station(LivePicture):
             return False
         return True
 
-    def _carry_preview(self, job: FramesJob, out: Path, numbers: list, was: list) -> None:
+    def _previews_of(self, job: FramesJob) -> list:
+        """The previews whose corrections go to the frames that are new to the scan of `job`, the one asked first in front."""
+        if job.preview:
+            return [job.base] if job.kept is not None else []
+        if not job.plan_name:
+            return []
+        # the frames previewed one by one, if they were, then the preview they were found on
+        return list(dict.fromkeys(p for p in (self._preview_base(self._strip_of(job.plan_name)), self.scans / job.plan_name) if p))
+
+    @staticmethod
+    def _spans(job: FramesJob) -> dict:
+        return {f["number"]: (f["window"][0] // PLAN_SCALE, -(-f["window"][1] // PLAN_SCALE)) for f in job.every}
+
+    def _carry_preview(self, step: later.Step) -> None:
         """The corrections made on the preview into the scan made of it, for the frames that are new to the scan (one
         scanned before keeps those of the scan). A preview of the frames takes those of the preview it is laid over. The
         scan is whole without them: a failure is told in the log only."""
         try:
-            if job.preview:
-                previews = [job.base] if job.kept is not None else []
-            elif job.plan_name:  # the frames previewed one by one, if they were, then the preview they were found on
-                previews = list(dict.fromkeys(p for p in (self._preview_base(self._strip_of(job.plan_name)), self.scans / job.plan_name) if p))
-            else:
-                previews = []
-            spans = {f["number"]: (f["window"][0] // PLAN_SCALE, -(-f["window"][1] // PLAN_SCALE)) for f in job.every}
-            carry_from_preview(previews, spans, out, numbers, set(numbers) - (set() if job.preview else set(was)))
+            carry_from_preview(step.previews, step.spans, step.out, step.now, step.fresh)
         except Exception as e:
             self._logged(f"The corrections of the preview were not taken over: {type(e).__name__}: {e}")
 
@@ -2133,6 +2196,10 @@ class Station(LivePicture):
                 self._pass = None
                 return
             self._last_scan, self._here = str(job.out), job.out.name
+            waits, new = self._unopened, {f["number"] for f in job.chosen}
+            if waits and job.kept is not None and waits["name"] == job.base.name:  # the page has not shown those either
+                new |= set(waits["frames"])
+            self._unopened = {"name": job.out.name, "frames": sorted(new), "preview": job.preview}
             if short is not None:  # what the stop said stays, with what became of the frames
                 (message, error), kept, lost = short
                 more = " ".join([f"{frames_text(kept)} kept" + (f", {frames_text(lost, False)} not scanned." if lost else "."), *job.notes])
