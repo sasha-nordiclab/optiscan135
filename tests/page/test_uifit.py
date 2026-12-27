@@ -97,7 +97,7 @@ class InterfaceFits(unittest.TestCase):
                 clones = chrome_clones()
                 # its own process group: on a timeout node is asked to stop first (it closes its Chrome, which then deletes its
                 # copy of the app); only if it has not gone in 30 s are node and that Chrome killed together
-                node = subprocess.Popen(["node", str(ROOT / "tools" / "uifit.mjs"), f"http://127.0.0.1:{port}/", "--json"],
+                node = subprocess.Popen(["node", str(ROOT / "tests" / "page" / "uifit.mjs"), f"http://127.0.0.1:{port}/", "--json"],
                                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
                 try:
                     out, err = node.communicate(timeout=600)

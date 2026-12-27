@@ -131,6 +131,20 @@ console.log(JSON.stringify(bad));"""
         self.assertEqual(json.loads(out.stdout or "null"), [], out.stderr)
 
 
+class Addresses(unittest.TestCase):
+    def test_every_file_a_page_or_a_script_asks_for_is_there(self):
+        """A module whose import is not found does not run at all, and nothing on the page says so."""
+        asks = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(?\s*)["'](\.{1,2}/[^"']+)["']|\b(?:src|href)=["']([\w./-]+\.(?:js|css))["']|\burl\(["']?(\.{0,2}[\w./-]+)["']?\)""")
+        found = 0
+        for path in sorted(p for p in STATIC.rglob("*") if p.suffix in (".js", ".css", ".html")):
+            for m in asks.finditer(path.read_text(encoding="utf-8")):
+                name = next(filter(None, m.groups()))
+                found += 1
+                with self.subTest(f"{path.relative_to(STATIC).as_posix()}: {name}"):
+                    self.assertTrue((path.parent / name).resolve().is_file())
+        self.assertGreater(found, 50)  # the pattern still sees them
+
+
 class PathTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "needs node")
     def test_the_name_at_the_end_of_a_path(self):
