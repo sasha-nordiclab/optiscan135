@@ -192,6 +192,7 @@ file in it:
 |---|---|
 | [optiscan/](optiscan/README.md) | the driver, the `optiscan` command, the picture maths |
 | [optiscan/plustek/](optiscan/plustek/README.md) | what talks to Plustek's scanners: the chip, the sequences, the models |
+| [optiscan/sp500/](optiscan/sp500/README.md) | the Fujifilm Frontier SP-500, being written |
 | [app/](app/README.md) | the editor: a local server and the page it shows |
 | [tests/](tests/README.md) | the tests; no scanner is needed |
 | [tools/](tools/README.md) | programs run by hand: reading passes, trials, the vendor's program, the tester for owners |

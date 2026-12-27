@@ -13,6 +13,7 @@ package. The words of the trade (pass, shading table, AFE and so on) are in the 
 | `film/` | where the frames lie in a pass, what exposure the film can take, a rough preview. Sends nothing. |
 | `picture/` | picture maths on stored lines and densities. Sends nothing. |
 | `plustek/` | the Plustek scanners: everything that is sent to them. See [its README](plustek/README.md). |
+| `sp500/` | the Fujifilm Frontier SP-500, a scanner of another kind, with a command of its own. See [its README](sp500/README.md). |
 | `__main__.py` | the command line: reads the arguments, calls the above, prints. |
 
 ```mermaid
@@ -29,6 +30,8 @@ flowchart TD
     picture --> film
     picture -->|"sizes, levels"| plustek
     picture --> core
+    sp500 --> picture
+    sp500 --> core
 ```
 
 - `core/` imports nothing else of the package but its version number.
@@ -80,6 +83,7 @@ flowchart TD
 | `detail.py` | Microcontrast, sharpening and grain on a developed picture. Used by the editor. |
 | `develop.py` | Measures the numbers of a strip and develops frames with them; writes TIFF and JPEG. Used by the editor. |
 | `fill.py` | How much of the converter's range a pass used and whether it clipped. Shown in the editor as Scan quality; also used by `editor8200i.py`. |
+| `honeycomb.py` | The picture of a Frontier SP-500 from the shots of its sensor, and the light for a scan from the preview. Used by `sp500/`. |
 | `infrared.py` | Holds the `infrared.raw` format and turns an infrared pass into a mask of dust and scratches. |
 | `merge.py` | Joins several passes of the same film, at different exposures, into one. Used by the editor; also runs on its own. |
 | `negative.py` | Colour negative to positive: film base, density, balance. Used by the editor and `tools/passes/positive.py`. |
@@ -92,8 +96,8 @@ flowchart TD
 
 ## A scanner of another maker
 
-It would go in a folder of its own beside `plustek/`, with its own transport on `core/libusb.py`; `core/atomic.py` and
-`core/behind.py` can serve it as they are. What assumes Plustek today:
+It goes in a folder of its own beside `plustek/`, with its own transport on `core/libusb.py`, as [`sp500/`](sp500/README.md)
+does; `core/atomic.py` and `core/behind.py` can serve it as they are. What assumes Plustek today:
 
 - `film/` and `picture/` import their line widths and levels from `plustek/`;
 - `core/runlog.py` writes a register read in the form of the GL126 chip's request, and `core/tiff.py` and

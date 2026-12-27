@@ -71,6 +71,7 @@ none had, to test that a step is then refused before anything is written.
 |---|---|
 | `driver/` | the OpticFilm 135 and what every driver shares |
 | `models/` | the 135i, 8200i and 8300i |
+| `sp500/` | the Fujifilm Frontier SP-500 |
 | `editor/` | the editor's server, its scanner side, scans and exports |
 | `page/` | the page in `app/static/` |
 | `picture/` | frames and the maths of the picture, on made-up data |
@@ -142,6 +143,17 @@ in the table below: `tooling/test_docs.py` fails when it is missing there.
 | `test_driver8200i.py` | The 8200i driver on a made-up scanner, and against recorded lines |
 | `test_editor8200i.py` | The editor's side of an 8200i and 8300i: sensor rows, infrared, exposure, a film frame by frame |
 
+### `sp500/`
+
+| File | What it tests |
+|---|---|
+| `test_sp500.py` | The layers of the driver one by one, and together on the scanner made of code. |
+| `test_sp500_capture.py` | Recordings of USB traffic read back: USBPcap, usbmon, a session of our own. |
+| `test_sp500_session.py` | A whole session on the scanner made of code, and what becomes of it when something goes wrong. |
+| `test_sp500_trace.py` | What the driver sends against the recorded exchange of Fujifilm's program, byte for byte. |
+
+`sp500_trace.json` is the exchange of Fujifilm's program with a scanner ([docs/sp500.md](../docs/sp500.md)).
+
 ### `editor/`
 
 | File | What it checks |
@@ -204,6 +216,7 @@ in the table below: `tooling/test_docs.py` fails when it is missing there.
 | `test_develop_speed.py` | The faster ways of developing give the same bits as the plain ones |
 | `test_framefind.py` | Frames and the holder found by the picture |
 | `test_frames.py` | Frame cutting at several resolutions, and the TIFF writer |
+| `test_honeycomb.py` | The picture of a Frontier SP-500 from its shots: a made-up scene taken apart and put together. |
 | `test_infrared.py` | Dust from an infrared pass, on synthetic film |
 | `test_merge.py` | Merging passes of different exposures |
 | `test_meter.py` | The measurement of a prescan and the plan of exposures |
