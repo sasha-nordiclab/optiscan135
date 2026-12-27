@@ -376,7 +376,7 @@ async function run(numbers) {
     const title = done.map((d) => d.out.files.join(", ") + (d.out.note ? `. ${d.out.note}` : "")).join("\n");
     const dust = dustText(done);  // said in the line itself, not in its tooltip: dust left in a file is to be seen
     const small = done.flatMap((d) => (d.out.optisave || []).map((o) => `${o.frame}: ${Math.round(100 * o.scale)} %`));
-    const saved = done.some((d) => d.out.optisave) ? `. OptiSave: ${small.length ? `frame${plural(small.length)} ${[...new Set(small)].join(", ")} of the full size` : "every frame needed the full size"}` : "";
+    const saved = done.some((d) => d.out.optisave) && (small.length || !out.stopped) ? `. OptiSave: ${small.length ? `frame${plural(small.length)} ${[...new Set(small)].join(", ")} of the full size` : "every frame needed the full size"}` : "";
     note(`${out.stopped ? "Stopped: " : ""}${files} file${plural(files)} in ${Math.round(seconds)} s. ${where}${saved}${dust ? `. ${dust}` : ""}`, title);
     $("saved").textContent = `${end}: ${files} file${plural(files)}${dust ? `. ${dust}` : ""}`;
     $("saved").title = title;
@@ -395,7 +395,8 @@ window.optiscanExport = run;
 $("ex-stop").onclick = async () => {
   $("ex-stop").disabled = true;
   $("ex-stop").textContent = "Stopping…";
-  try { await fetch("/api/export/stop", { method: "POST", body: "{}" }); } catch { $("ex-stop").disabled = false; $("ex-stop").textContent = "Stop"; }
+  const said = await fetch("/api/export/stop", { method: "POST", body: "{}" }).then((r) => r.json()).catch(() => null);
+  if (!said?.stopping) { $("ex-stop").disabled = false; $("ex-stop").textContent = "Stop"; }
 };
 
 // ---------- deleting the project: the strip just scanned is temporary ----------

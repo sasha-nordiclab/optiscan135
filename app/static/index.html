@@ -71,7 +71,7 @@
       <div id="cut-chosen" class="note"></div>
       <div class="row" id="turns"><button id="turn-left" title="Turn the chosen frame a quarter left">⟲ Turn left</button><button id="turn-right" title="Turn the chosen frame a quarter right">Turn right ⟳</button></div>
       <div class="row"><button id="cut-split" title="Cut the chosen frame in two at its middle along the film; move the edges after. For half frames, or two pictures the program took for one">Split</button><button id="cut-merge" title="Join the chosen frame and the next one along the film into one frame: a panorama that spans a bar of the holder">Merge with next</button></div>
-      <div class="row"><button id="cut-remove" title="Take the chosen frame out of the cut (the Delete key does the same)">Remove this frame</button></div>
+      <div class="row"><button id="cut-remove" title="Take the chosen frame out of the cut (the Delete key does the same)">Remove</button><button id="cut-back" hidden title="Put the frame just removed back where it was, with its corrections and dust marks (Ctrl/Cmd+Z does the same). Until the frames are changed again">Put it back</button></div>
       <div id="cut-note" class="note"></div>
       <h3 title="What the mouse does on the pass in the middle">On the pass</h3>
       <dl id="cut-help"><dt>Click a box</dt><dd>choose the frame; the right side shows it large</dd><dt>Drag inside a box</dt><dd>move it</dd><dt>Drag an edge or a corner</dt><dd>make the frame larger or smaller</dd><dt>Drag over empty film</dt><dd>a new frame</dd><dt>× or Delete</dt><dd>remove the chosen frame</dd><dt>Split, Merge</dt><dd>cut the chosen frame in two, or join it with the next</dd></dl>
@@ -114,7 +114,7 @@
       <h3 class="step" title="Writes the ticked frames in every ticked format">3 &middot; Export</h3>
       <div id="ex-preview-only" class="note preview-only" hidden title="The open scan is the quick, small pass that finds the frames. Scan them in the Scan window for files at full size">Preview only: not scanned at full size yet. The files will be small.</div>
       <div class="row"><button id="ex-go" class="big" title="Export the ticked frames in every ticked format">Export</button></div>
-      <div id="ex-progress" hidden><progress max="1" value="0"></progress><div class="what"></div><div class="frame" data-fit="elide"></div><div class="time"></div><div class="dust"></div><button id="ex-stop" title="Stop the export: the frames already written stay, the one in work is left out">Stop</button></div>
+      <div id="ex-progress" hidden><progress max="1" value="0"></progress><div class="what"></div><div class="frame" data-fit="elide"></div><div class="time"></div><div class="dust"></div><button id="ex-stop" title="Stop the export: the files already written stay, the one in work is left out">Stop</button></div>
       <div id="ex-note" class="note"></div>
       <div id="ex-project"><button id="ex-delete" hidden title="The strip just scanned is temporary: delete its folder (the raw pass and the files beside it) for good. Exported files are never touched. Asks first">Delete project…</button></div>
     </section>

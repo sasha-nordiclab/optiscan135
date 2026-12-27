@@ -20,6 +20,7 @@ import dust  # noqa: E402  (app/dust.py)
 
 PREVIEW = 720  # the longest side of the export preview
 _running: list = []  # the folders of the scans whose frames are being exported now: the scan may not be the one open any more
+_at_work: list = []  # those scans themselves (at_work)
 # OptiSave: a TIFF no larger than the detail of its frame needs. The frame's own sharpness (optiscan/picture/sharpness.py)
 # says up to which pitch the scanner gave detail; the file keeps that with a margin and no less than a share of the size.
 OPTISAVE_MARGIN = 1.15  # pixels per inch written for each one the sharper axis of the frame holds
@@ -30,6 +31,13 @@ OPTISAVE_WORTH = 0.9  # a reduction to more than this is not made: it saves litt
 def exporting(folder: Path | None = None) -> bool:
     """Whether frames are being exported, of the scan in `folder` or of any."""
     return folder in _running if folder is not None else bool(_running)
+
+
+def at_work(scan):
+    """The scan whose export the page asks about or stops: `scan`, the open one, unless only another is being exported
+    (the scanner's new scan was taken meanwhile)."""
+    at = list(_at_work)
+    return at[0] if at and scan not in at else scan
 
 
 def export_options(source: dict) -> dict:
@@ -64,8 +72,8 @@ EXPORT_EXT = {"tiff-prophoto": "tif", "tiff": "tif", "dng": "dng"}  # the others
 EXPORT_ROWS, EXPORT_ROWS_MENDING, EXPORT_MENDED = 0.9, 0.1, 0.95
 
 
-class Stopped(Exception):
-    """The person stopped the export (Exports.stop_export)."""
+class Stopped(dust.Stopped):
+    """The person stopped the export (Exports.stop_export). For the dust repair it is its own Stop: the pieces filled so far are kept."""
 
 
 class Exports:
@@ -140,6 +148,7 @@ class Exports:
             return None
         _running.append(self.dir)
         self.export_stop = self.export_stopped = False
+        _at_work.append(self)
         begun = []  # the files of the frame in work
         try:
             from optiscan import tiff
@@ -156,7 +165,7 @@ class Exports:
                 job = {"format": fmt, "options": t, "space": None if fmt == "dng" else "prophoto" if fmt == "tiff-prophoto" else "srgb",
                        "folder": into if into is not None else self.dir / "export" / EXPORT_FOLDERS[fmt],
                        "stem": f"{self.dir.name}-frame" if into is not None else "frame", "ext": EXPORT_EXT.get(fmt, "jpg"),
-                       "sizes": {n: self.optisave(n) for n in numbers} if t.get("optisave") and tif else {},  # measured before the pass is held
+                       "sizes": {n: self.optisave(n) for n in numbers if not self.export_stop} if t.get("optisave") and tif else {},  # measured before the pass is held
                        "out": {"format": fmt, "files": []}}
                 if t.get("optisave") and tif:
                     job["out"]["optisave"] = []
@@ -265,9 +274,12 @@ class Exports:
             except Stopped:
                 self.export_stopped = True
                 written = {self.dir / f for j in jobs for f in j["out"]["files"]}
+                mended = {self.dir / f for j in jobs if j["format"] != "dng" for f in j["out"]["files"]}  # a DNG has no repair in it
                 for p in begun:  # a file of the frame in work that is whole is kept
                     if p not in written:
                         p.unlink(missing_ok=True)
+                if mended.isdisjoint(begun):  # repaired, but in no file
+                    self.export_dust["repaired"] = [n for n in self.export_dust["repaired"] if n != self.export_state["frame"]]
             for kind, said in self.export_dust.items():  # once for a frame, whatever the number of its spaces
                 first = {}
                 for e in said:
@@ -277,6 +289,7 @@ class Exports:
         finally:
             self.export_state = {"running": False}
             _running.remove(self.dir)
+            _at_work.remove(self)
             self.export_lock.release()
 
     def _to_mend(self, n: int, s: dict) -> bool:
@@ -382,9 +395,12 @@ class Exports:
             self.export_dust["unrepaired"].append({"frame": label, "why": str(e) or type(e).__name__})
             return None
 
-        def progress(done, total):
+        def go_on():
             if self.export_stop:
                 raise Stopped
+
+        def progress(done, total):
+            go_on()
             self.export_state = {**self.export_state, "what": "dust", "done": done, "total": total}
 
         def touch(words):
@@ -392,7 +408,7 @@ class Exports:
             frame = (lambda: words) if space != "prophoto" else (lambda: develop.developed(
                 data, self.windows[n - 1], self.dpi, self.mirror, self.gains, self.numbers, n, s, grain))
             try:
-                if marks.mend(n, s, words, space, frame, progress):
+                if marks.mend(n, s, words, space, frame, progress, waiting=go_on):
                     self.export_dust["repaired"].append(label)
             except Stopped:
                 raise

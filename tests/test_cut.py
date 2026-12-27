@@ -169,6 +169,31 @@ class Cutting(unittest.TestCase):
         s.put_cut([list(self.found[0])])
         self.assertEqual(json.loads((self.folder / "edit.json").read_text())["frames"], {"1": {"brightness": 1}})
 
+    def test_a_frame_put_back_has_its_corrections_again(self):
+        a, b = [list(x) for x in self.found][:2]
+        moved = [b[0] + 10, *b[1:]]
+        whole = [{"frames": {"1": {"brightness": 1}, "2": {"brightness": 2}}}, {"1": "hand", "2": "auto"}]
+        out, new = [{"frames": {"1": {"brightness": 2}}}, {"1": "auto"}], [{"frames": {"2": {"brightness": 2}}}, {"2": "auto"}]
+
+        def after(*cuts):
+            """What is kept of frames `a` and `b` after these cuts, each by a Scan of its own as the page opens it."""
+            for name, doc in zip(("edit.json", "turns.json"), whole):
+                (self.folder / name).write_text(json.dumps(doc))
+            now = [a, b]
+            for windows, origin in cuts:
+                s = self.scan()
+                s.windows = [tuple(w) for w in now]
+                s.put_cut(windows, origin=origin)
+                now = windows
+            return [json.loads((self.folder / name).read_text()) for name in ("edit.json", "turns.json")]
+
+        self.assertEqual(after(([b], [2])), out)
+        self.assertEqual(after(([b], [2]), ([a, b], [None, 1])), whole)
+        self.assertEqual(after(([b], [2]), ([b], [1]), ([a, b], [None, 1])), whole)  # put back and out again before the page sent it: the same cut once more
+        self.assertEqual(after(([b], [2]), ([moved], [1]), ([a, moved], [None, 1])), new)  # another change ended the step back
+        self.assertEqual(after(([moved], [2]), ([moved], [1]), ([b], [None])), [{"frames": {}}, {}])  # neither is in b's window
+        self.assertEqual(after(([a, b], [None, 2])), new)  # drawn anew in one and the same cut: a new frame
+
     def test_turn_records_follow_their_frame(self):
         (self.folder / "turns.json").write_text(json.dumps({"1": "auto", "2": "hand"}))
         s = self.scan()

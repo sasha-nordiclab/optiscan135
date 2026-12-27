@@ -367,6 +367,11 @@ class Handler(BaseHTTPRequestHandler):
     # ---- what it asks of the scan open ----
     def scan_route(self, method: str, parts: list, query: dict):
         scan = self.scan
+        if (method, parts[1:]) in (("GET", ["export"]), ("POST", ["export", "stop"])):  # of the running export, whichever scan is open by now
+            at = exports.at_work(scan)
+            if at is None:
+                return self.json({"error": "no scan"}, 503)
+            return self.json(at.export_progress() if method == "GET" else {"stopping": at.stop_export()})  # it ends at its next step
         if scan is None:
             return self.json({"error": "no scan"}, 503)
         if parts[1:] == ["scan"] and method == "GET":
@@ -385,12 +390,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(scan.table_jpg(query.get("look") == "raw") if query.get("size") == "table" else scan.strip_jpg, "image/jpeg", headers=kept(query))
         if frame:
             return self.frame_route(method, scan, int(parts[2]), parts[3], query)
-        if parts[1:] == ["export"] and method == "GET":  # how far the running export is
-            return self.json(scan.export_progress())
         if parts[1:] == ["export", "preview"] and method == "GET":
             return self.export_preview(scan, query)
-        if parts[1:] == ["export", "stop"] and method == "POST":  # the running export ends at its next step
-            return self.json({"stopping": scan.stop_export()})
         if parts[1:] == ["export"] and method == "POST":
             return self.export(scan)
         return self.json({"error": "not found"}, 404)

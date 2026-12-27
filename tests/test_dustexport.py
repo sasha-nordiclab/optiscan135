@@ -13,6 +13,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
@@ -190,6 +191,54 @@ class Repaired(Bed):
         self.assertLess(int(full[y, x].max()), 100)
         self.assertGreater(int(np.abs(self.picture("instagram").astype(int) - plain["instagram"].astype(int)).max()), 30)
         self.assertEqual(sorted(p.name for p in self.marks.out.iterdir()), ["marks.json", "patch-1.npz"])  # no half-written file left
+
+    def test_a_stop_during_the_repair_writes_nothing_and_keeps_what_was_filled(self):
+        self.marks.put(1, {"marks": [MARK, FAR]})
+        fill, asked = self.marks.fill, []
+        self.marks.remember = True
+
+        def stopping(tile, hidden):
+            asked.append(1)
+            self.scan.stop_export()
+            return fill(tile, hidden)
+
+        self.marks.fill = stopping
+        self.assertEqual(self.scan.export([1], "tiff"), [])
+        self.assertTrue(self.scan.export_stopped)
+        self.assertEqual(self.scan.export_dust, {"repaired": [], "unrepaired": []})
+        self.assertEqual(list((self.folder / "export").rglob("frame-*")), [])
+        first = len(asked)
+        self.marks.fill = lambda tile, hidden: (asked.append(1), fill(tile, hidden))[1]
+        self.export("tiff")
+        self.assertEqual((first, len(asked)), (1, 2))  # two places: the one filled before the stop is not asked for again
+        self.assertEqual(self.scan.export_dust, {"repaired": [1], "unrepaired": []})
+
+    def test_a_stop_after_the_repair_does_not_call_a_dng_repaired(self):
+        self.marks.put(1, {"marks": [MARK]})
+        mend = dust.Marks.mend
+
+        def then_stop(*args, **kwargs):
+            done = mend(*args, **kwargs)
+            self.scan.stop_export()
+            return done
+
+        with mock.patch.object(dust.Marks, "mend", then_stop):
+            out = self.scan.export_many([1], [{"format": "dng"}, {"format": "jpeg"}])
+        self.assertEqual([o["files"] for o in out], [["export/dng/frame-1.dng"], []])
+        self.assertEqual(self.scan.export_dust, {"repaired": [], "unrepaired": []})
+
+    def test_a_stop_while_another_frame_is_repaired_does_not_wait_for_it(self):
+        self.marks.put(1, {"marks": [MARK]})
+        waits, got = threading.Event(), []
+        busy = SimpleNamespace(acquire=lambda timeout: waits.set() or time.sleep(0.01), locked=lambda: True)  # the Dust page repairs, and goes on
+        with mock.patch.object(self.marks, "mending", busy):
+            t = threading.Thread(target=lambda: got.append(self.scan.export([1], "tiff")), daemon=True)
+            t.start()
+            self.assertTrue(waits.wait(20))
+            self.scan.stop_export()
+            t.join(20)
+            self.assertFalse(t.is_alive())
+        self.assertEqual((got, self.scan.export_stopped, self.scan.export_dust["unrepaired"]), ([[]], True, []))
 
     def test_the_state_says_how_far_the_repair_is(self):
         self.marks.put(1, {"marks": [MARK, FAR]})

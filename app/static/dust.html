@@ -205,7 +205,7 @@ function draw() {
   if (seen.length) { if (over.width != c.width || over.height != c.height) { over.width = c.width; over.height = c.height; }
     const main = g; g = over.getContext('2d');  // path() draws with g
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, over.width, over.height); g.setTransform(zoom, 0, 0, zoom, ox, oy); g.lineCap = g.lineJoin = 'round';
-    for (const m of seen) { path(m); g.lineWidth = 2 * m.r + 3 / zoom; g.strokeStyle = 'rgba(255,255,255,.9)'; g.stroke(); }
+    for (const m of seen) { path(m); g.lineWidth = 2 * m.r + Math.min(3 / zoom, m.r);  /* never most of a mark that is small on the screen */ g.strokeStyle = 'rgba(255,255,255,.9)'; g.stroke(); }
     g.globalCompositeOperation = 'destination-out';
     for (const m of seen) { path(m); g.lineWidth = 2 * m.r; g.strokeStyle = '#000'; g.stroke(); }
     g.globalCompositeOperation = 'source-over';
@@ -216,14 +216,14 @@ function draw() {
     g.fillRect(-far, b[1], far + b[0], b[3] - b[1]); g.fillRect(b[2], b[1], far, b[3] - b[1]);
     const v = mode == 'check' ? verdict(b) : null;
     if (v) { g.lineWidth = 4 / zoom; g.strokeStyle = v == 'good' ? '#4cd964' : '#ff4d6a'; g.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]); } }
-  if (mouse && !pan && !space) { g.beginPath(); const a = kind == 'area' && !erasing(), l = 12 / zoom, dot = 3 / zoom;
+  if (mouse && !pan && !space) { g.beginPath(); const a = kind == 'area' && !erasing(), l = 12 / zoom, dot = 3 / zoom, edge = r + 2.5 / zoom;
     if (a) { g.moveTo(mouse[0] - l, mouse[1]); g.lineTo(mouse[0] + l, mouse[1]); g.moveTo(mouse[0], mouse[1] - l); g.lineTo(mouse[0], mouse[1] + l); }
-    else { g.arc(mouse[0], mouse[1], r, 0, 7);  // the ring of the brush, and a small cross at its middle: a ring a few pixels wide is not seen on a busy picture
-      if (r * zoom > 8) { g.moveTo(mouse[0] - dot, mouse[1]); g.lineTo(mouse[0] + dot, mouse[1]); g.moveTo(mouse[0], mouse[1] - dot); g.lineTo(mouse[0], mouse[1] + dot); } }  // not in a small brush: it would cover the speck
+    else { g.arc(mouse[0], mouse[1], edge, 0, 7);  // the ring of the brush, round what it covers, and a small cross at its middle: a ring a few pixels wide is not seen on a busy picture
+      if (r * zoom > 16) { g.moveTo(mouse[0] - dot, mouse[1]); g.lineTo(mouse[0] + dot, mouse[1]); g.moveTo(mouse[0], mouse[1] - dot); g.lineTo(mouse[0], mouse[1] + dot); } }  // not in a small brush: it would cover the speck
     // drawn twice, a wide dark line under a light one: seen on the light and on the dark places of any picture
     g.lineWidth = 5 / zoom; g.strokeStyle = 'rgba(0,0,0,.85)'; g.stroke();
     g.lineWidth = 2.5 / zoom; g.strokeStyle = '#fff'; g.stroke();
-    if (!erasing()) { g.beginPath(); g.arc(mouse[0], mouse[1], Math.max(r + 4 / zoom, 11 / zoom), 0, 7);  // the kind of the brush, as a ring of its colour round the white one: never so small that it is lost among the marks
+    if (!erasing()) { g.beginPath(); g.arc(mouse[0], mouse[1], Math.max(a ? 0 : edge + 4 / zoom, 11 / zoom), 0, 7);  // the kind of the brush, as a ring of its colour round the white one: never so small that it is lost among the marks
       g.lineWidth = 2 / zoom; g.strokeStyle = a ? '#4cd964' : `rgb(${COLOUR[kind]})`; g.stroke(); } }
   const n = { dust: 0, scratch: 0 }; marks.forEach(m => n[m.kind]++);
   $('badge').textContent = `Frame ${lab(frame)}` + (b ? ` · piece ${at} of ${p.length}` : '') + (mode == 'check' ? (aDown ? ' · BEFORE the repair' : ' · AFTER the repair') + (b && !marked(b) ? ' · nothing was marked here' : '')
@@ -340,7 +340,7 @@ async function open(n) { const turn = ++opening; openedAt = performance.now(); s
 async function redoInfrared() { if (!picture || (job && job.running)) return;
   const n = frame, a = await (await fetch(ours('infrared/' + n), { method: 'POST' })).json(); if (a.error) { note = a.error; draw(); return; }
   note = ''; lock(true); job = { what: 'infrared', running: true, done: 0, total: 0 }; draw();
-  while (job.running) { await new Promise(f => setTimeout(f, 400)); job = await get('repair').catch(() => job); draw(); }
+  while (job.running) { await new Promise(f => setTimeout(f, 400)); const now = await get('repair').catch(() => job); if (now.running !== undefined) job = now; draw(); }
   lock(false);
   if (job.error) { note = 'The infrared picture could not be read: ' + job.error; draw(); return; }
   const turn = opening; if (frame != n) return;
@@ -366,10 +366,10 @@ async function follow(n) { lock(true); stoppable(true); let told = (job.repaired
   const begin = k => { n = k; mended = []; mendedOf = n; mendedMarks = new Set(n == frame ? marks : []); draw(); };
   begin(n);
   const clock = setInterval(tick, 100);
-  while (job.running) { await new Promise(f => setTimeout(f, 400)); try { job = await get('repair'); } catch { continue; }  // a request that failed is asked again: the repair goes on behind
+  while (job.running) { await new Promise(f => setTimeout(f, 400)); try { const now = await get('repair'); if (now.running === undefined) continue; job = now; } catch { continue; }  // no answer, or no scan open for a moment: asked again, the repair goes on behind
     job.got = performance.now();
     if (all && job.repaired.length > told) { const ready = job.repaired.slice(told); told = job.repaired.length;
-      await refresh(); if (ready.includes(frame)) await shown(frame); }  // before the pieces of the next frame: this one's stay until its repaired picture is there
+      await refresh(); if (ready.includes(frame)) await shown(frame).catch(() => {}); }  // before the pieces of the next frame: this one's stay until its repaired picture is there
     if (job.running && job.frame != n) begin(job.frame);
     if (!mendedMarks.size && frame == n) mendedMarks = new Set(marks);  // found on its way, or opened meanwhile: the marks came after it
     if (job.what == 'repair' && job.frame == n) (job.boxes || []).forEach((box, i) => { if (mended[i] || frame != n) return;  // what a piece put in, as soon as it is there
@@ -379,7 +379,7 @@ async function follow(n) { lock(true); stoppable(true); let told = (job.repaired
   if (all) { mended = []; await refresh(); note = summary(job); draw(); return; }
   if (job.stopped) { mended = []; note = 'The repair was stopped: the frame is as it was.'; draw(); return; }
   if (job.error) { mended = []; note = 'The repair failed: ' + job.error; draw(); return; }
-  await refresh(); await shown(n); }
+  await refresh(); await shown(n).catch(() => { note = 'The frame is repaired, but its picture did not come: open the frame again.'; draw(); }); }
 // Frame n was repaired: when it is the one that is open, its repaired pieces are shown to check. Another opening shows its repair itself.
 async function shown(n) { const turn = opening; if (frame != n) return;
   await sending; if (turn != opening) return;
