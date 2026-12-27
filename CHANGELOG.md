@@ -46,6 +46,8 @@ Settings › General › About and in `optiscan --version`.
 - **A slow disk holds up the scanner less** (135 and 135i). The lines, and the log of a 135i, were written to the disk between two reads, and a
   write now and then takes a third of a second or more, which kept the scanner waiting. In a quick infrared pass that can leave the holder a
   frame off. They are now written beside the reading. Tried on models of the scanners only. Reported by sipkewoudstra.
+- **Zooming into a frame while it is scanned** showed parts of it lighter or darker than the rest the first time: they came without the
+  correction of the levels. On the screen only, the files of the scan were right.
 - **TIFFs name the program and the scanner**, as the JPEGs do. Asked for by sipkewoudstra.
 - **Windows**: folders inside the home folder are shown from "~" again, and when run from source a folder with an umlaut in its name
   can be chosen. Not run on Windows yet. Reported by sipkewoudstra.

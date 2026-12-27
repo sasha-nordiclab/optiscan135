@@ -90,6 +90,13 @@ class RawLinesOfAFramesJob(test_scanner.Frames):
             button(); wait(station)
         return station
 
+    def before_the_join(self, station, poll) -> list:
+        """What poll() returns on every look before the passes are joined. From then to the end of the job raw_window has its
+        lines from pass.raw, and those are not the simulated sensor's: there is hardly time for a look, but a slow machine
+        had one (GitHub, 2026-12-27). raw_lines tells the two apart: it has no line of such a pass until it is joined."""
+        looks = during(station, lambda: (poll(), station.raw_lines(0, 0)[1]))
+        return [look for look, joined in looks if not joined]
+
     def stored(self, first, count):
         """The lines the job should hold at first .. first + count: frames 1 and 3 where they lie, zeros between."""
         out = np.zeros((count, W, 3), dtype="<u2")
@@ -131,12 +138,12 @@ class RawLinesOfAFramesJob(test_scanner.Frames):
     def test_the_window_of_a_pass_at_sensor_speed_1_has_its_lines_while_it_runs(self):
         station = self.station(2.0)
         station.scan_frames({"name": "preview", "exposures": [3, 0, 2], "mirror": False})
-        looks = during(station, lambda: (station.raw_window(90, 80), station.raw_window(200, 60), station.snapshot()["busy"]))
+        looks = self.before_the_join(station, lambda: (station.raw_window(90, 80), station.raw_window(200, 60), station.snapshot()["busy"]))
         partial = 0
         for (rows, first, more, have), (between, *_), busy in looks:
             self.assertIsNone(between)  # the frame left out: nothing to show there
             if rows is None or not busy or have != session.pass_lines(3600):
-                continue  # nothing read yet, or the passes are joined already (raw_lines serves pass.raw then)
+                continue  # nothing read yet
             lines = np.arange(first, first + len(rows))
             inside = (lines >= 100) & (lines < 160)
             self.assertTrue(inside.any())
@@ -159,14 +166,14 @@ class RawLinesOfAFramesJob(test_scanner.Frames):
         station._driver.seconds = 2.0
         calls = self.spied(station)
         station.scan_frames({"name": "preview", "frames": [{"exposure": 3}, {"exposure": 0}, {"exposure": 2}], "mirror": False})
-        looks = during(station, lambda: (station.raw_window(280, 80), station.snapshot()["busy"]))
+        looks = self.before_the_join(station, lambda: (station.raw_window(280, 80), station.snapshot()["busy"]))
         p = next(p for p in calls[0] if p["pass_of_frame"] == 0)
         self.assertTrue(p["reverse"])
         lo, end = p["at_line"], p["at_line"] + p["lines"]
         partial = 0
         for (rows, first, more, have), busy in looks:
             if rows is None or not busy or have != session.pass_lines(3600):
-                continue
+                continue  # nothing read yet, or the lines are the preview's
             lines = np.arange(first, first + len(rows))
             inside = (lines >= lo) & (lines < end)
             if more:  # the part read so far: from its lowest line to the far side of the region asked for
@@ -183,8 +190,9 @@ class RawLinesOfAFramesJob(test_scanner.Frames):
     def test_a_later_pass_of_a_frame_is_not_served(self):
         station = self.station(1.0)
         station.scan_frames({"name": "preview", "frames": [{"exposure": 2.5, "colours": True}, {"exposure": 0}, {"exposure": 0}], "mirror": False})
-        looks = during(station, lambda: station.raw_lines(0, 400))
-        for rows, have in looks:
+        looks = self.before_the_join(station, lambda: (station.raw_lines(0, 400), station.raw_window(90, 80)))
+        self.assertEqual({first for _, (rows, first, *_) in looks if rows is not None}, {90})  # the first pass fills it from its near side; the second comes from the far one
+        for (rows, have), _ in looks:
             if rows is not None:
                 self.assertTrue((rows == self.stored(0, len(rows))).all())
                 self.assertLessEqual(have, self.FRAMES[0]["first_line"] + self.FRAMES[0]["lines"])  # the first pass only
