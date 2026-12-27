@@ -495,7 +495,7 @@ class Session:
             raise NotNow(str(e)) from None
         client, taken = self.client, m.reply_to(m.TAKE_FILM)
         with client.step("film"):
-            self._ask(m.LIVE_START, r.live_start(self.kind))
+            self._ask(m.LIVE_START, r.live_start(self.kind), 20)  # 8 s when it finds the strip put in too early
             self._live()
             self._last.pop(taken, None)
             self._look()
