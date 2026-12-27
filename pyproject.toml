@@ -47,4 +47,4 @@ optiscan = "optiscan.__main__:main"
 version = {attr = "optiscan.__version__"}
 
 [tool.setuptools]
-packages = ["optiscan", "optiscan.picture"]
+packages = ["optiscan", "optiscan.picture", "optiscan.sp500"]

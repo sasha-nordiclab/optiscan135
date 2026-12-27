@@ -109,6 +109,9 @@ def main(out: Path) -> None:
                 "https://github.com/duartebarbosadev/deep-image-orientation-detection\n"
                 "https://huggingface.co/DuarteBarbosa/deep-image-orientation-detection\nUsed unchanged, to turn frames upright.",
                 (TEXTS / "orientation-model-MIT.txt").read_text(encoding="utf-8")),
+        section("sp500-native\nLicence: MIT\nhttps://github.com/Toni-Chan/sp500-native\n"
+                "OptiScan's driver for the Fujifilm Frontier SP-500 (optiscan/sp500) is a port of its protocol code to Python.",
+                (TEXTS / "sp500-native-MIT.txt").read_text(encoding="utf-8")),
         section("PyInstaller bootloader\nLicence: GPL-2.0-or-later with the PyInstaller bootloader exception\nhttps://pyinstaller.org",
                 "The application is started by PyInstaller's bootloader. Its licence allows it to be distributed with\n"
                 "programs under any licence: \"In addition to the permissions in the GNU General Public License, the authors\n"
