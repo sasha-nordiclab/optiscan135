@@ -13,7 +13,7 @@ Needs Windows 10 or 11, 64-bit.
    answer Yes. The recorder needs it.
 
 You do not have to change the scanner's driver. Keep the one that works with
-QuickScan Plus or VueScan. Do not use SilverFast for the test: the test may
+QuickScan Plus, CyberView X or VueScan. Do not use SilverFast for the test: the test may
 upset its licence.
 
 USBPcap listens to every device on the scanner's USB controller, which can

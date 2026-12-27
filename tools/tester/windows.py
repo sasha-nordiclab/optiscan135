@@ -53,11 +53,11 @@ def _present_ids() -> list[str]:
 
 
 def devices_of(ids: list, details) -> list[dict]:
-    """The Plustek devices among instance ids; `details` gives (version, name) of one. No serial number is kept."""
+    """The film scanners among instance ids; `details` gives (version, name) of one. No serial number is kept."""
     found = []
     for one in ids:
         match = _ID.match(one)
-        if match and int(match[1], 16) == plan.VENDOR_ID:
+        if match and plan.ours(int(match[1], 16), int(match[2], 16)):
             version, name = details(one)
             found.append({"product": int(match[2], 16), "version": version, "usb_name": name})
     return found
@@ -226,7 +226,7 @@ class Windows(Mac):
                          "Leave the tester open, free some disk space and press Read the recording again.")
         lost = {}
         try:
-            kept = pcap.convert(sources, log, plan.VENDOR_ID, product, lost=lost)
+            kept = pcap.convert(sources, log, plan.vendor_of(product), product, lost=lost)
             whole = all(p.is_file() for p in made) and made[0].stat().st_size > 0
         except pcap.NotARecording as e:
             self._forget(made)
@@ -341,7 +341,7 @@ def record(folder: Path, parent: int) -> int:
     program = usbpcap()
     if not program:
         return NO_RECORDER
-    scanners = [i for i in _present_ids() if (m := _ID.match(i)) and int(m[1], 16) == plan.VENDOR_ID]
+    scanners = [i for i in _present_ids() if (m := _ID.match(i)) and plan.ours(int(m[1], 16), int(m[2], 16))]
     controllers = {_controller_of(i) for i in scanners} - {""}
     hub = [name for name, link in _hubs().items() if any(same_hub(link, c) for c in controllers)]
     if not hub:

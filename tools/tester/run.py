@@ -18,12 +18,12 @@ from optiscan import runlog
 from . import drive, infrared, plan
 from .mac import Problem, Unread
 
-VERSION = "0.11.0"
+VERSION = "0.12.0"
 END_SECONDS = 20                            # a program that was asked to quit and has not is stopped after this long
 FREE_GB = 10
 OFF_SECONDS = 30
 ERROR_FILE = "error.txt"                    # beside the log of a command of our driver that died: the error with its traceback
-MIN_TRANSFERS, MIN_IMAGE = 100, 5_000_000   # less than this is not a scan
+MIN_TRANSFERS = 100                         # less than this is not a scan
 GONE = {"e00002c0", "e00002ed"}             # no device, not responding: the scanner was switched off or unplugged
 GONE |= {"c0007000", "c0000e00", "c0010000"}   # the same from Windows, and a wait for a button that was given up
 _FIELD = re.compile(r"(\w+)=(\S+)")
@@ -63,7 +63,7 @@ def measure(log: Path) -> dict:
 
 
 def good(step: plan.Step, m: dict) -> bool:
-    return m["commands"] >= MIN_TRANSFERS and (not step.needs_image or m["image_bytes"] >= MIN_IMAGE)
+    return m["commands"] >= MIN_TRANSFERS and (not step.needs_image or m["image_bytes"] >= step.least)
 
 
 def _holes(lost: dict) -> str:
@@ -188,6 +188,8 @@ class Run:
             return {"label": self.data.get("label", ""), "names": list(model.names), "known": model.known,
                     "checks": [{"id": c.id, "title": c.title, "why": c.why, "usual": c.usual, "on": c.id in picked}
                                for c in plan.checks(model, self._program(), self.system.by_hand)],
+                    "windowsOnly": model.windows_only and self.system.name == "mac",
+                    "slot": "Leave the film out." if model.strip else "Leave the film holder out.",
                     "system": self.system.name, "ready": self.system.recorder_ready(),
                     "tester": VERSION, "scanner": self.data["scanner"], "program": self.data["program"],
                     "results": self.data["results"], "archive": self.data["archive"], "busy": self.busy, "phase": self.phase,
@@ -212,11 +214,18 @@ class Run:
         devices = self.system.devices()
         for d in devices:
             m = plan.model(d["product"], d["version"])
-            d.update(name=m.name, known=m.known, wanted=m.wanted, paper=d["product"] in plan.PAPER)
-        programs = self.system.programs()
+            d.update(vendor=m.vendor, name=m.name, known=m.known, wanted=m.wanted, paper=d["product"] in plan.PAPER)
+        programs = [p for p in self.system.programs() if self._fits(p)]
         if self._drivable(devices):
             programs.append(dict(plan.OWN_PROGRAM))
         return {"devices": devices, "programs": programs, "models": plan.catalogue()}
+
+    def _fits(self, program: dict) -> bool:
+        """Whether a scanning program can drive the chosen scanner on this system."""
+        if not self.data["scanner"]:
+            return True
+        m = self.model()
+        return program["kind"] in m.programs and not (m.windows_only and self.system.name == "mac")
 
     def _drivable(self, devices: list | None = None) -> bool:
         """Whether OptiScan's own driver is offered: a model it has untried commands for, on a Mac, with libusb there."""
@@ -285,7 +294,7 @@ class Run:
         with self.lock:
             self._idle()
             self._has_scanner()
-            program = next((p for p in self.system.programs() if p["path"] == path), None)
+            program = next((p for p in self.system.programs() if p["path"] == path and self._fits(p)), None)
             if path == plan.OWN_PROGRAM["path"] and self._drivable():
                 program = {**plan.OWN_PROGRAM, "version": VERSION}
             if not program:
@@ -611,7 +620,7 @@ class Run:
     def report(self) -> str:
         scanner, program = self.data["scanner"], self.data["program"] or {}
         lines = [f"# Scanner test: {scanner['name']}", "", f"- Written on it: {' '.join(self.data.get('label', '').split()) or 'not said'}",
-                 f"- USB: 07b3:{scanner['product']:04x}, version {scanner['version']:04x}, {scanner.get('usb_name') or 'no name'}",
+                 f"- USB: {plan.vendor_of(scanner['product']):04x}:{scanner['product']:04x}, version {scanner['version']:04x}, {scanner.get('usb_name') or 'no name'}",
                  f"- Program: {program.get('name', 'none')} {program.get('version', '')}".rstrip(), f"- Tester: {VERSION}",
                  f"- Its driver: {runlog.written_text()}"]
         lines += [f"- {k}: {v}" for k, v in self.system.facts().items()]
@@ -717,5 +726,5 @@ class Run:
     def tell(self) -> None:
         """Opens a new issue on GitHub in the person's browser, with the scanner's name in its title and nothing else."""
         from urllib.parse import quote
-        name = self.data.get("label") or (self.data["scanner"] or {}).get("name") or "a Plustek scanner"
+        name = self.data.get("label") or (self.data["scanner"] or {}).get("name") or "a scanner"
         self.system.browse("https://github.com/sasha-nordiclab/optiscan135/issues/new?title=" + quote(f"Scanner test: {name}"))

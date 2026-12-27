@@ -88,10 +88,10 @@ function leftovers() {
 function scannerStep() {
   if (!seen) return [el("p", {}, problem ? "The tester could not look for the scanner." : "Looking for the scanner…"), problem ? el("div", { class: "row" }, button("Look again", look, true)) : null];
   const again = el("div", { class: "row" }, button("Look again", look, !seen.devices.length));
-  if (!seen.devices.length) return [el("p", {}, "No Plustek scanner is connected. Connect its USB cable, switch it on and look again."), again, modelTable()];
-  return [el("div", { class: "choices" }, ...seen.devices.map((d) => el("button", { type: "button", class: "choice", disabled: d.paper, onclick: () => act("scanner", { product: d.product }, goNext) },
+  if (!seen.devices.length) return [el("p", {}, "No scanner this tester knows is connected. Connect its USB cable, switch it on and look again."), again, modelTable()];
+  return [el("div", { class: "choices" }, ...seen.devices.map((d) => el("button", { type: "button", class: "choice", disabled: d.paper, onclick: () => act("scanner", { product: d.product }, goNext).then(look) },
     el("span", {}, el("b", {}, d.name), d.wanted ? el("span", { class: "tag" }, "Most wanted") : null, el("br"), el("small", {}, d.paper ? "A paper scanner: this test is for film scanners" : d.known)),
-    el("small", {}, `07b3:${d.product.toString(16).padStart(4, "0")}`)))), again, modelTable()];
+    el("small", {}, `${d.vendor.toString(16).padStart(4, "0")}:${d.product.toString(16).padStart(4, "0")}`)))), again, modelTable()];
 }
 
 function recorderStep(step) {
@@ -116,6 +116,7 @@ function programStep() {
   if (!seen) return [el("p", {}, problem ? "The tester could not look for scanning programs." : "Looking for scanning programs…"), problem ? el("div", { class: "row" }, button("Look again", look, true)) : null];
   const again = button("Look again", look, !seen.programs.length);
   const noSilverFast = el("p", { class: "dim" }, "SilverFast cannot be used for the test, because the test may upset its licence. Please do not open it during the test.");
+  if (!seen.programs.length && state.windowsOnly) return [el("p", {}, `No program for the ${state.scanner.name} runs on a Mac of today, so there is nothing to record here. Please run the tester for Windows on the computer you scan with.`), el("div", { class: "row" }, again)];
   if (!seen.programs.length) return [el("p", {}, "No QuickScan Plus or VueScan was found. Install the one you use with this scanner, check that it scans, and look again."), noSilverFast, el("div", { class: "row" }, again)];
   return [el("p", {}, windows() ? "Choose the one you normally scan with." : "Choose the one you normally scan with. For each recording the tester makes a copy of it, records the copy and deletes it when the recording has ended. The installed program itself is not changed, but the copy may share its settings and licence."),
     el("div", { class: "choices" }, ...seen.programs.map((p) => el("button", { type: "button", class: "choice", onclick: () => act("program", { path: p.path }, goNext) },
@@ -130,7 +131,7 @@ function cycleStep(step) {
     if (state.phase === "wait") return [el("div", { class: "live" }, el("b", {}, "The scanner is off. Wait."), el("b", { class: "count", id: "left" }, String(state.left))), stop];
     const on = state.phase === "on";
     return [el("div", { class: "live" }, el("b", {}, on ? "Switch the scanner on now" : "Switch the scanner off now"),
-      on ? "Leave the film holder out." : "The tester notices by itself when it is off."), stop];
+      on ? state.slot : "The tester notices by itself when it is off."), stop];
   }
   const done = result(step.id).status === "done";
   return [done ? el("p", {}, "The scanner has started afresh. Go on with the next step.") : todo(step),

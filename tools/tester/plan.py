@@ -1,4 +1,4 @@
-"""What the scanner tester knows: Plustek's film scanners by USB id and what is known of each, the scanning programs it
+"""What the scanner tester knows: Plustek's film scanners and one of Pacific Image by USB id and what is known of each, the scanning programs it
 can record, and the checks of a test. Data and texts only; nothing here touches the Mac or the scanner. Where each
 model's line comes from: tools/tester/README.md, "The models"."""
 
@@ -6,7 +6,8 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-VENDOR_ID = 0x07B3
+VENDOR_ID = 0x07B3                    # Plustek
+SQ, GENESYS = 0x2770, 0x05E3          # the ids Pacific Image's scanners go by
 
 # How much is known of a model, from least to most.
 NOTHING, PARTLY, SCANS, OURS = "nothing", "partly", "scans", "ours"
@@ -24,6 +25,10 @@ class Model(NamedTuple):
     top: int = 7200                 # the highest resolution its programs offer, dpi
     names: tuple = ()               # what may be written on it, where one id is sold under several names
     wanted: bool = False            # its recordings are wanted most
+    vendor: int = VENDOR_ID
+    programs: tuple = ("QuickScan Plus", "VueScan")   # the kinds of program that drive it
+    windows_only: bool = False      # no program for it runs on a Mac of today
+    strip: bool = False             # the scanner pulls the bare film in by itself; there is no holder
 
 
 _SANE = "SANE has register tables for it."
@@ -48,12 +53,27 @@ MODELS = {
                   names=("OpticFilm 8200i SE", "OpticFilm 8200i Ai"), wanted=True),
     0x182F: Model("OpticFilm 9000i Ai", True, "", PARTLY, "Plustek's settings file is almost the 8300i's; no recording.", wanted=True),
     0x1B00: Model("OpticFilm 120 Pro", True, "", NOTHING, "Only its USB id is known. On a Mac use Plustek's own program: VueScan does not support it there.", medium=True, top=5300, wanted=True),
+    # Pacific Image. The product ids are no Plustek scanner's, so that the product alone goes on naming a model (`ours`).
+    0x0119: Model("PrimeFilm 1800 AFL", False, "SQ Scan08", PARTLY, "Also sold as MediaX SilverScan 1800AFL. Its commands have been described by others; no whole recording is published. It is tested on Windows only.",
+                  top=1800, wanted=True, vendor=SQ, programs=("CyberView X", "VueScan"), windows_only=True, strip=True),
+    0x0121: Model("PrimeFilm 1800 AFL (id 05e3:0121)", False, "", NOTHING, "One source gives a PrimeFilm 1800 AFL this id; nobody has shown such a scanner. It is tested on Windows only.",
+                  top=1800, vendor=GENESYS, programs=("CyberView X", "VueScan"), windows_only=True, strip=True),
 }
 # One id, two machines: the version number of the USB device tells them apart (SANE, pyopticfilm).
 VERSIONS = {(0x0C3A, 0x0400): ("v1", "GL843"), (0x0C3A, 0x0605): ("v2", "GL845"),
             (0x0C3B, 0x0400): ("v1", "GL843"), (0x0C3B, 0x0605): ("v2", "GL845")}
 # Plustek's office scanners in the same settings files: they feed or lie on paper, this test does not fit them.
 PAPER = {0x1301, 0x131C, 0x131E, 0x1320, 0x140E, 0x141F, 0x1426, 0x143D, 0x1443, 0x1801, 0x1802, 0x181B, 0x1823, 0x1826}
+
+
+def vendor_of(product: int) -> int:
+    known = MODELS.get(product)
+    return known.vendor if known else VENDOR_ID
+
+
+def ours(vendor: int, product: int) -> bool:
+    """Whether a device on USB is one the tester looks at: any of Plustek's, and of other makers those of the list."""
+    return vendor == vendor_of(product)
 
 
 def model(product: int, version: int = 0) -> Model:
@@ -74,7 +94,8 @@ def catalogue() -> list[dict]:
 
 
 # Names an application starts with -> what it is called in the steps.
-PROGRAMS = {"QuickScan Plus": "QuickScan Plus", "SilverFast": "SilverFast", "VueScan": "VueScan"}
+PROGRAMS = {"QuickScan Plus": "QuickScan Plus", "SilverFast": "SilverFast", "VueScan": "VueScan",
+            "CyberView": "CyberView X", "PfsLoader": "CyberView X"}   # CyberView X runs as PfsLoader.exe
 # Known, so that it is noticed when it is open, but never offered, copied or recorded: after a recording of its copy on a Mac an
 # owner's installed SilverFast 9 showed a licence error (2026-12-17; the author's decision: hands off it on every system).
 NOT_OFFERED = {"SilverFast"}
@@ -95,6 +116,7 @@ class Step(NamedTuple):
     infrared: bool | None = None   # whether the recording must hold an infrared scan; None: the tester cannot tell
     hint: str = ""              # what to try when it does not
     commands: tuple = ()        # kind "drive": the commands of OptiScan's own driver, in order (tools/tester/drive.py)
+    least: int = 5_000_000      # bytes of image data below which a recording with `needs_image` is no scan
     rounds: int = 1             # kind "drive": how often the commands are gone through
 
 
@@ -329,6 +351,8 @@ def checks(m: Model, program: str, by_hand: bool = False) -> list[Step]:
     person opens and closes the program and ends the recording (Windows)."""
     if program == OWN:
         return trials(m)
+    if m.strip:
+        return _checks_strip(m, program)
     quit_it = f"Quit {program} with Cmd+Q. Closing its window is not enough."
     opens = f"Press Start recording. {program} opens by itself; do not open it yourself."
     if by_hand:
@@ -396,6 +420,53 @@ def checks(m: Model, program: str, by_hand: bool = False) -> list[Step]:
                     (opens, "Press each button on the scanner once, from left to right, 5 seconds apart.",
                      "If a scan starts, let it finish.", quit_it, "Write the names of the buttons, in the order you pressed them, in the note.")))
     return new + [s._replace(usual=False) for s in out] if new else out   # an owner has sent all the others
+
+
+def _checks_strip(m: Model, program: str) -> list[Step]:
+    """The PrimeFilm 1800 AFL: no holder, the scanner pulls the strip in and moves it from frame to frame. On Windows only.
+    There is no scan without film: the vendor's driver waits for a sensor of the film's way without an end."""
+    vue = program == "VueScan"
+    opens = f"Press Start recording and answer Yes when Windows asks. When this page says Recording, open {program}."
+    if not vue:
+        opens += " If yours opens only from inside another program, such as Photoshop, open it there."
+    quit_it = f"Close {program}, come back here and press Finish the recording."
+    film = "Put a strip of colour negative into the slot the way you always do and let the scanner pull it in. Take a strip you can spare."
+    out = f"Bring the film out with {program}'s eject command. Do not pull it."
+    stuck = ("If nothing moves and nothing changes for five minutes (CyberView X may say Preparing film scanner), switch the scanner off, close the program, press Finish the recording "
+             "and write so in the note: that is worth knowing too. Then switch it on, bring the film out and record the step again.")
+    colour = "Choose colour negative and 16 bits per colour (48 bit), if they are offered."
+    plain = "Switch off multi-exposure, dust removal and every other correction you can." if vue else "Switch off every correction of the picture you can (GEM, ROC, auto colour)."
+    lone = "Scan one frame and save it."
+    out_steps = [
+        Step("open", "Open and close the program", "record", "What the program sends before any scan: it wakes the scanner and reads its state.",
+             ("Leave the film out.", opens, "Wait until it shows the scanner as ready. Do not preview or scan.", quit_it)),
+        Step("load", "Take a strip in and bring it out", "record", "The two moves of the film around every scan, without a scan.",
+             (opens, film, "Wait until the scanner is quiet. If the program begins a preview by itself, let it finish.", out, quit_it, stuck)),
+        Step("preview", "Preview one frame", "record", "The warm-up, the calibration and the focus, with little image data after them.",
+             (opens, film, "Make one preview of the first frame. Do not scan.", out, quit_it, stuck), True, least=300_000),
+        Step("plain", f"Scan at {m.top} dpi", "record", "The scan that matters most: the full resolution with its calibration, focus and exposure.",
+             (opens, film, f"Choose {m.top} dpi. {colour}", plain, lone, out, quit_it, stuck), True),
+        Step("low", "Scan at 900 dpi", "record", "A second resolution shows which settings change with it.",
+             (opens, film, f"Choose 900 dpi, or the nearest that is offered. {colour}", plain, "Scan the same frame and save it.", out, quit_it, stuck), True, least=1_000_000),
+        Step("frames", "Scan three frames in a row", "record", "How the film goes from one frame to the next and how the scanner finds the edge of a frame.",
+             (opens, film, "Choose 900 dpi and scan the first three frames one after another, as a batch if the program can.", out, quit_it, "Write in the note whether the frames were cut right.", stuck), True, least=1_000_000),
+    ]
+    if vue:
+        out_steps.append(Step("lock", "Scan with two exposures", "record", "The same frame with the usual and with twice the exposure shows how the scanner sets its light.",
+                              (opens, film, "Choose 900 dpi and press Preview.",
+                               "On the Input tab tick Lock exposure. If it is not there, set Options on the Input tab to Professional; if it still is not there, close VueScan and skip this step.",
+                               "Scan one frame.", "Under Lock exposure there is now RGB exposure with a number. Type a number twice as large and scan the same frame again.",
+                               out, quit_it, "Write both numbers in the note. Untick Lock exposure the next time you open VueScan.", stuck), True, least=1_000_000))
+    out_steps += [
+        Step("slides", "Scan a mounted slide", "record", "A slide goes in another way and is exposed differently.",
+             (opens, "Put a mounted slide in the way you always do and choose positive.", f"Scan it at {m.top} dpi.", "Take the slide out.", quit_it, stuck), True, usual=False),
+        Step("ladder", "Scan at other resolutions", "record", "Each resolution has its own motor speed and sensor timing.",
+             (opens, film, "Scan the same frame at 300, 450 and 600 dpi, one after another. Leave out what is not offered.", out, quit_it,
+              "Write the resolutions you scanned, in order, in the note.", stuck), True, usual=False, least=300_000),
+        Step("cancel", "Cancel a scan", "record", "How the program stops a running scan.",
+             (opens, film, f"Start a scan at {m.top} dpi. When the picture begins to come, press Cancel in the program.", "Wait until the scanner is quiet.", out, quit_it, stuck), usual=False),
+    ]
+    return out_steps
 
 
 def _checks_135i(m: Model, program: str, opens: str, quit_it: str, insert: str) -> list[Step]:
@@ -500,7 +571,8 @@ def steps(m: Model, program: str = "the scanning program", chosen: list | None =
                  "Restart Windows, open the tester again and choose your scanner: it goes on from here."))] if by_hand else []),
         Step("checks", "Choose the checks", "checks", "The ticked ones are what we need most for your scanner. Any of them can be skipped later."),
         Step("cycle", "Start the scanner afresh", "cycle", "The first commands after power-on matter most, so the scanner has to start from cold.",
-             ("Take the film holder out of the scanner.", "Switch the scanner off with its button or unplug its power.",
+             ("If film is inside, bring it out with the eject command of the scanning program, then close the program." if m.strip else "Take the film holder out of the scanner.",
+              "Switch the scanner off with its button or unplug its power.",
               "Wait until this page tells you to switch it on again.")),
         *[s for s in checks(m, program, by_hand) if (s.usual if chosen is None else s.id in chosen)],
         Step("pack", "Make the file to send", "pack", "Puts the recordings and your answers into one file."),

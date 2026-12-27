@@ -91,6 +91,15 @@ class TestPlan(unittest.TestCase):
     def test_programs(self):
         self.assertEqual(plan.program_kind("SilverFast 9"), "SilverFast")
         self.assertIsNone(plan.program_kind("Safari"))
+        self.assertEqual({plan.program_kind(n) for n in ("CyberView X-MF", "PfsLoader.exe")}, {"CyberView X"})
+
+    def test_a_small_scan_of_a_primefilm_counts(self):
+        steps = {s.id: s for s in plan.checks(plan.model(0x0119), "VueScan", True)}
+        told = {"commands": 5000, "image_bytes": 852 * 1240 * 3}   # 900 dpi, 8 bits
+        self.assertTrue(run_module.good(steps["low"], told))
+        self.assertFalse(run_module.good(steps["plain"], told))
+        self.assertIn("lock", steps)
+        self.assertNotIn("lock", {s.id for s in plan.checks(plan.model(0x0119), "CyberView X", True)})
 
     def test_devices_without_the_serial_number(self):
         tree = {"IORegistryEntryChildren": [
@@ -1456,11 +1465,66 @@ class TestWindows(TesterCase):
         self.wait(run)
         self.assertEqual((run.data["results"]["plain"]["status"], run.data["results"]["plain"]["stopped"]), ("check", False))
 
+    def test_a_primefilm_is_found_by_its_vendor_and_product(self):
+        ids = ["USB\\VID_2770&PID_0119\\5&1", "USB\\VID_07B3&PID_0119\\5&2", "USB\\VID_2770&PID_9120\\5&3", "USB\\VID_2770&PID_1B00\\5&4"]
+        found = windows.devices_of(ids, lambda i: (0x100, i))
+        self.assertEqual([d["usb_name"] for d in found], ids[:1])
+
+    def test_a_primefilm_recording_is_read(self):
+        """The transfers of its chip as others have described them: a register written with request 04, one read with 0c."""
+        log = self.home / "usb-x.log"
+        raw = windows.Windows.raw(log)
+        raw.mkdir()
+        (raw / "USBPcap1.pcap").write_bytes(
+            struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 1 << 24, 249) + descriptor(1, 5, 0x2770, 0x0119) + descriptor(2, 6, 0x07B3, 0x1B00)
+            + usb(4, 5, 0x00, 2, bytes.fromhex("4004b00000000200") + b"\x97\x00", stage=0) + usb(4, 5, 0x00, 2, back=1, stage=3)
+            + usb(5, 6, 0x00, 2, bytes.fromhex("4004b00000000200") + b"\x11\x22", stage=0) + usb(5, 6, 0x00, 2, back=1, stage=3)
+            + usb(6, 5, 0x80, 2, bytes.fromhex("c00c070000000100"), stage=0) + usb(6, 5, 0x80, 2, b"\x6f", back=1, stage=3)
+            + usb(7, 5, 0x81, 3) + usb(7, 5, 0x81, 3, bytes(500), back=1))
+        self.assertEqual(windows.Windows().finish(log, 0x0119), {})
+        text = log.read_text()
+        self.assertIn("rq=04 val=00b0 idx=0000 len=2 ret=0 data=9700", text)
+        self.assertIn("rq=0c val=0007 idx=0000 len=1 ret=0 data=6f", text)
+        self.assertNotIn("1122", text)   # another scanner on the same controller
+        self.assertEqual(measure(log)["image_bytes"], 500)
+
+    def test_a_primefilm_from_the_choice_to_the_report(self):
+        self.system = Pretend(0x0119, seconds=0.2, windows=True)
+        run = self.run_ = self.fresh()
+        run.choose_scanner(0x0119)
+        self.assertEqual([p["kind"] for p in run.look()["programs"]], ["CyberView X"])
+        run.choose_program("/Pretend/CyberView X.app")
+        run.choose_checks([c["id"] for c in run.snapshot()["checks"]], "")
+        texts = " ".join(" ".join((s.title, s.why, *s.todo)) for s in run.steps())
+        for word in ("holder", "Cmd", "infrared", "3600"):
+            self.assertNotIn(word, texts)
+        self.assertEqual(run.snapshot()["slot"], "Leave the film out.")
+        self.assertIn("- USB: 2770:0119", run.report())
+
+    def test_a_primefilm_has_nothing_to_record_on_a_mac(self):
+        self.system = Pretend(0x0119)
+        run = self.fresh()
+        run.choose_scanner(0x0119)
+        self.assertEqual(run.look()["programs"], [])
+        self.assertTrue(run.snapshot()["windowsOnly"])
+        with self.assertRaisesRegex(Problem, "not there any more"):
+            run.choose_program("/Pretend/CyberView X.app")
+
+    def test_programs_are_those_that_drive_the_scanner(self):
+        here = windows.Windows()
+        every = [{"path": k, "name": k, "kind": k, "version": ""} for k in ("QuickScan Plus", "VueScan", "CyberView X")]
+        here.programs = lambda: every
+        run = Run(here, self.home, self.home)
+        for product, kinds in ((0x0119, {"VueScan", "CyberView X"}), (0x1825, {"VueScan", "QuickScan Plus"})):
+            here.devices = lambda p=product: [{"product": p, "version": 0x100, "usb_name": ""}]
+            run.choose_scanner(product)
+            self.assertEqual({p["kind"] for p in run.look()["programs"]}, kinds)
+
     @unittest.skipUnless(sys.platform == "win32", "asks Windows itself")
     def test_on_windows(self):
         here = windows.Windows()
         self.assertEqual(here.devices(), [])
-        self.assertEqual({p["kind"] for p in here.programs()}, {"QuickScan Plus", "VueScan"})
+        self.assertEqual({p["kind"] for p in here.programs()}, {"QuickScan Plus", "VueScan", "CyberView X"})
         self.assertEqual(here.running(), [])
         self.assertTrue(windows.desktop().is_dir())
         self.assertTrue(windows._present_ids() is not None and isinstance(windows._hubs(), dict))

@@ -1,15 +1,15 @@
 # Scanner tester
 
-An application for Mac and Windows, for owners of any Plustek OpticFilm scanner who want to help OptiScan support it. It needs no
+An application for Mac and Windows, for owners of any Plustek OpticFilm scanner or a PrimeFilm 1800 AFL who want to help OptiScan support it. It needs no
 terminal: a checklist on the left, one step at a time on the right, one file on the Desktop at the end.
 
 Download for a Mac (Apple silicon or Intel) or a Windows PC: [releases](https://github.com/sasha-nordiclab/optiscan135/releases), "Scanner Tester".
 
 ## What it does
 
-1. Finds the scanner on USB and names the model (`plan.py`, 18 film scanners; others are tested under their USB id, paper scanners
+1. Finds the scanner on USB and names the model (`plan.py`, 20 USB ids; other Plustek ones are tested under their USB id, paper scanners
    are refused).
-2. Lets the person choose the scanning program they use: QuickScan Plus or VueScan. SilverFast is not offered.
+2. Lets the person choose the scanning program they use: QuickScan Plus or VueScan, with a PrimeFilm 1800 AFL CyberView X or VueScan. SilverFast is not offered.
 3. Asks what is written on the scanner (the 8300i SE and Ai look the same over USB) and which checks to make. The ones
    needed for that model are ticked: the less is known of it, the more of them.
 4. Watches the scanner being switched off for 30 seconds and on again, then records the USB traffic (`tools/usbtrace`) while
@@ -51,6 +51,12 @@ of least risk (`_trials_8200i`, `_trials_8300i` and `trials` in `plan.py`). `dri
 - The scans stay on the owner's disk. The file has the logs, the reports and small copies; of a scan at 7200 dpi also a
   piece of 1024 by 1024 pixels as it is, to see how the two rows of the sensor lie beside each other.
 
+## The PrimeFilm 1800 AFL
+
+It pulls the bare strip in, so its steps (`_checks_strip`) speak of film and not of a holder, and none scans without film: the
+vendor's driver waits for a sensor of the film's way without an end, and has been seen to hang there. Every step says what to do then.
+It is tested on Windows only: CyberView X for a Mac is a PowerPC program, and VueScan needs it. Our driver has no commands for it.
+
 ## Try it and build it
 
     .venv/bin/python -m tools.tester.server --pretend 1b00
@@ -91,6 +97,10 @@ Privacy & Security > Open Anyway.
 | 1820 | no name found | not known | a settings file close to the 8300i's, 7200 dpi, infrared | Plustek's 135i package |
 | 1406 | 120 | not known | a settings file: 10600 dpi sensor, infrared | Plustek's 135i package; the name from VueScan |
 | 1b00 | 120 Pro | not known | nothing but the id and 5300 dpi optical; Plustek and SilverFast support it on macOS | VueScan's and SilverFast's pages |
+| 2770:0119 | Pacific Image PrimeFilm 1800 AFL, MediaX SilverScan 1800AFL | SQ "Scan08" | the wire format, a register map, the order of a scan; no whole recording | [MattLD13/FilmScanner](https://github.com/MattLD13/FilmScanner), a real scanner; VueScan's page has the same id |
+| 05e3:0121 | the same name | not known | nothing; one source gives this id, no scanner with it has been seen | aalkaswan/1800i-reloaded |
+
+The ids without a vendor are Plustek's, `07b3`. The PrimeFilm 1800, 1800i and 1800u (`05e3:0120`) are other machines and not in the list.
 
 Plustek's change list (2022-11-18) also names `1440` as a new board for the 120, while the settings file `1440` describes a
 paper scanner; such a device is tested as unknown.
@@ -124,6 +134,10 @@ the start. VueScan may refuse to run as a copy too, or ask for its licence again
 
 ## Versions
 
+- **0.12.0** (2026-12-27). The PrimeFilm 1800 AFL of Pacific Image, on Windows, with CyberView X or VueScan: opening, the film in and
+  out, a preview, 1800 and 900 dpi, three frames, two exposures (VueScan); not ticked a slide, other resolutions, a cancelled
+  scan. Only programs that can drive the chosen scanner are offered. The Plustek scanners are tested as before. Run only with
+  the made-up scanner.
 - **0.11.0** (2026-12-22). After the first owner of an 8200i Ai ran every new step of 0.10.0. Ticked now for an 8200i: a slow scan
   (3600 dpi, exposure 3.7) as it is and in motor steps of half the size, to make OptiScan's longer passes quieter, and a whole
   scan at 7200 dpi. What has run is still in the list. A scan stopped before its pass whose carriage came home by itself is asked for

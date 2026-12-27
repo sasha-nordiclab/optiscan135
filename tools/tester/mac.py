@@ -41,11 +41,11 @@ def _size(folder: Path) -> int:
 
 
 def devices_of(tree) -> list[dict]:
-    """The Plustek devices in a registry listing of `ioreg -a`: id, version and name, without the serial number."""
+    """The film scanners in a registry listing of `ioreg -a`: id, version and name, without the serial number."""
     found = []
 
     def walk(node):
-        if node.get("idVendor") == plan.VENDOR_ID and "idProduct" in node:
+        if "idProduct" in node and plan.ours(node.get("idVendor"), node["idProduct"]):
             found.append({"product": node["idProduct"], "version": node.get("bcdDevice", 0),
                           "usb_name": str(node.get("USB Product Name") or node.get("kUSBProductString") or "")})
         for child in node.get("IORegistryEntryChildren", []):
@@ -307,7 +307,8 @@ class Pretend(Mac):
         self.ready = True
 
     def programs(self):
-        kind = "QuickScan Plus" if plan.model(self.product).loader else "VueScan"
+        model = plan.model(self.product)
+        kind = "QuickScan Plus" if model.loader else model.programs[0] if model.strip else "VueScan"
         return [{"path": f"/Pretend/{kind}.app", "name": kind, "kind": kind, "version": "0.0"}]
 
     def running(self):
