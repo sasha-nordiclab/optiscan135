@@ -26,6 +26,10 @@ Settings › General › About and in `optiscan --version`.
   What you type, the names of scans and folders and pictures are never in it. Nothing is sent: Report a problem… offers to put the
   journal into the zip, and Delete in the settings removes it.
 - **A scanned frame stays as it is when the one beside it is added** (135 and 135i). The pass of the new frame went over the last lines of its neighbour.
+- **Frames of several passes are sharper** (135 and 135i, and the fine scans of an 8200i). The passes of a frame are now put on each other to a
+  fraction of a line and of a pixel, over the whole width and with their tilt; before, across the film they were moved by whole
+  pixels and the tilt was not seen, and a joined frame of a 135i had 60 to 80 % of the sharpness of one pass along the film. For
+  scans made from now on. Tried on passes scanned before, not on a new scan yet. Found, measured and written by sipkewoudstra.
 - **Learn from my exports, being tried.** Off until you switch it on in Settings › General. The program then notes with what corrections
   you export each frame and offers them for other frames: Edit has a button Learned under the number of the frame, which applies
   them on top of Auto, and Auto beside it, which takes them off. Only what you did alike on one strip after another counts, so

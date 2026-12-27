@@ -3,12 +3,14 @@
 
     python -m unittest tests.picture.test_place
 """
+import contextlib
+import io
 import unittest
 from unittest import mock
 
 import numpy as np
 
-from optiscan.picture import merge, place
+from optiscan.picture import merge, place, threads
 
 W, H = 3072, 1700
 
@@ -24,10 +26,24 @@ def film(seed=1, h=H):
     return np.stack([a, a * 0.6, a * 0.3], axis=-1)
 
 
-def seen(picture, dy, tilt, dx, h=H):
-    """The pass that sees `picture` moved by dy lines (and tilt lines per 1000 pixels) and dx pixels, as uint16 of h lines."""
-    m = [np.full(h, 200.0 + dy), np.full(h, tilt), np.full(h, 20.0 + dx), np.zeros(h)]
+def seen(picture, dy, tilt, dx, h=H, wider=0.0):
+    """The pass that sees `picture` moved by dy lines (one number, or one per line; and tilt lines per 1000 pixels) and dx
+    pixels, `wider` by so many pixels per 1000, as uint16 of h lines."""
+    m = [np.broadcast_to(np.asarray(v, float), h) for v in (200.0 + dy, tilt, 20.0 + dx, wider)]
     return np.clip(np.rint(place.warp(picture, m, h)[0]), 0, 65535).astype("<u2")
+
+
+def left(got, ref, lines, pixels=(700, 2300)):
+    """What is left between the two in that part, as a share of the structure of `ref`."""
+    part = slice(*lines), slice(*pixels)
+    return (got[part].astype(float) - ref[part]).std() / ref[part].std()
+
+
+def joined(ref, other, exposures=(8, 8)):
+    """(the frame, its entry, what the log said) of the two joined."""
+    said = []
+    recs = [{"number": n, "raw": raw, "exposure": e, "backward": False, "window": None, "width": W} for n, raw, e in zip((1, 2), (ref, other), exposures)]
+    return (*merge.join_group(1, recs, log=said.append)[:2], said)
 
 
 class Placing(unittest.TestCase):
@@ -92,8 +108,52 @@ class Placing(unittest.TestCase):
             place.fine(self.ref, seen(film(seed=2), 0, 0, 0))
 
     def test_a_short_picture_is_left_to_the_blocks(self):
-        with self.assertRaises(place.NotPlaced):
+        with self.assertRaises(place.NotPlaced), mock.patch.object(place, "field", side_effect=AssertionError("tiles were looked for")):
             place.fine(self.ref[:1000], self.other[:1000])
+
+    def test_a_shift_that_wanders_along_the_frame_is_followed(self):
+        """12 lines from end to end, turned, and a pass a little wider than the other."""
+        other = seen(self.picture, 60 + 6 * np.sin(np.arange(H) / 250), 1.2, 4.6, wider=1.5)
+        placed, valid, found = place.fine(self.ref, other)
+        self.assertLess(left(placed, self.ref, (350, 1500), (560, 2500)), 0.08)
+        self.assertGreater(found["shift_lines"][1] - found["shift_lines"][0], 8)
+        self.assertEqual(found["rows_of"], len(place.starts(H)))
+        self.assertTrue(valid[350:1500, 560:2500].all())
+        self.assertFalse(valid[:, 0].any())  # past the side of the pass there is no data
+
+    def test_the_end_of_the_pass_is_placed_by_its_own_tiles(self):
+        """The shift goes on wandering to the last line: 4 lines in the last 300, as on a 135i."""
+        dy = np.interp(np.arange(H), [H - 380, H - 260], [0, 4.0])
+        self.assertLess(left(place.fine(self.ref, seen(self.picture, dy, 0, 0))[0], self.ref, (H - 260, H - 120)), 0.5)
+
+    def test_lines_that_are_missing_match_nothing(self):
+        zeros = np.zeros((place.TILE, place.TILE))
+        self.assertEqual(place.shift_of(place.spec(zeros), place.spec(zeros))[2], 0)
+
+    def test_threads_change_nothing(self):
+        many = place.fine(self.ref, self.other)
+        with mock.patch.object(threads, "WORKERS", 1):
+            one = place.fine(self.ref, self.other)
+        self.assertEqual((many[0].tobytes(), many[1].tobytes(), many[2]), (one[0].tobytes(), one[1].tobytes(), one[2]))
+
+
+class Joining(unittest.TestCase):
+    """What the join does with a pass that is placed (optiscan/picture/merge.py)."""
+
+    def test_the_report_says_how_it_was_placed(self):
+        picture = film(seed=5)
+        merged, entry, _ = joined(seen(picture, 0, 0, 0), seen(picture, 60, 1.2, 4), (4, 8))
+        got = entry["passes"][0]
+        self.assertEqual((got["placed"], got["rows"]), ("fine", got["rows_of"]))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            merge.report(entry)
+        self.assertIn("tiles in %d of %d rows match" % (got["rows"], got["rows_of"]), out.getvalue())
+
+    def test_a_pass_without_a_scale_is_dropped_and_the_frame_kept(self):
+        with mock.patch.object(merge, "fit_scale", side_effect=np.linalg.LinAlgError("SVD did not converge")):
+            merged, entry, _ = joined(*[seen(film(seed=5), 0, 0, 0)] * 2)
+        self.assertTrue(entry["reference_only"])
+        self.assertEqual(entry["dropped"], [{"pass": 2, "reason": "SVD did not converge"}])
 
 
 if __name__ == "__main__":

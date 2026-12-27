@@ -18,20 +18,20 @@ from . import shifts as bt
 from .threads import in_order
 
 TILE = 256          # pixels and lines a side
-# Lines from one row of tiles to the next. Half a tile: the shift along wanders within a tile's length (a 135i, frame 3
-# of a strip: the fine detail of the placed pass matched the reference's by 0.67 to 0.92 with a row every 256 lines,
-# 0.86 to 0.93 every 128, 0.93 to 0.96 every 64, which takes twice the time of 128 again).
-STEP = 128
+# Lines from one row of tiles to the next. A quarter of a tile: the shift along swings by a line or two within some 400
+# lines (a 135i, frame 3 of a strip: 1.07 lines rms were left with a row every 256 lines, 0.50 every 128, 0.28 every 64
+# and 0.23 every 32; placing the pass took 1.8 s at 128, 2.2 s at 64 and 3.9 s at 32).
+STEP = 64
 # Lines, pixels within which a tile is looked for around the place of the whole pass. Within a frame a 135i's passes
 # wander 12 lines and are turned by up to 1.6 lines per 1000 pixels: 40 lines hold that twice over, at 7200 too.
 REACH = (40, 12)
 WIDE = (220, 12)    # the same when the pass was not found as a whole: around no shift, as before there was `whole`
 WHOLE_SHARE = 0.3   # of the lines: how far off the pass as a whole is looked for (merge.GLOBAL_SHARE: at 7200 a 135's later passes lay 203 and 397 lines late)
 INSIDE = (0.174, 0.816)  # shares of the width between which the tiles lie: the window of a 135's holder in its pass
-SKIP = (300, 200)   # lines left out at the start and at the end
+SKIP = 300          # lines left out at the start, where the bar of a 135's holder lies. None at the end: the shift goes on wandering to the last line
 COHERENT = 0.3      # a tile's match that counts
 NEAR = (3.0, 1.5)   # lines, pixels a tile may lie from the line through its row
-MIN_TILES, MIN_ROWS = 6, 6  # rows: fewer cannot follow how the shift wanders along a frame (a frame at 3600 per inch has about 37)
+MIN_TILES, MIN_ROWS = 6, 12  # rows: fewer cannot follow how the shift wanders along a frame (a frame at 3600 per inch has about 77)
 TAPS = 3
 
 
@@ -49,7 +49,8 @@ def spec(a: np.ndarray) -> np.ndarray:
         h = np.hanning(n)
         _window[n] = np.outer(h, h)
     a = a.astype(np.float64)
-    return np.fft.fft2((a / max(a.mean(), 1e-9) - 1.0) * _window[n])
+    level = a.mean()
+    return np.fft.fft2((a / level - 1.0 if level > 0 else a) * _window[n])  # nothing but zeros (lines that are missing) matches nothing
 
 
 def shift_of(r: np.ndarray, p: np.ndarray, fmax: float = 0.2) -> tuple:
@@ -111,6 +112,11 @@ def coarse(ref: np.ndarray, other: np.ndarray, y: int, x: int, near: int = 0, re
     return y0 + int(k[0]) - y, x0 + int(k[1]) - x
 
 
+def starts(h: int) -> list:
+    """The first lines of the rows of tiles in a picture of h lines, the last row flush with its end."""
+    return [*range(SKIP, h - TILE, STEP), h - TILE]
+
+
 def field(ref: np.ndarray, other: np.ndarray) -> np.ndarray:
     """A row per tile: (line, pixel, lines along, pixels across, match, kept); other[y + dy, x + dx] ~ ref[y, x]."""
     h, w = ref.shape[:2]
@@ -128,7 +134,7 @@ def field(ref: np.ndarray, other: np.ndarray) -> np.ndarray:
         d = shift_of(spec(ref[y:y + TILE, x:x + TILE, 1]), spec(other[y + iy:y + iy + TILE, x + ix:x + ix + TILE, 1]))
         return y, x, iy + d[0], ix + d[1], d[2]
 
-    tiles = [(y, x) for y in range(SKIP[0], h - SKIP[1] - TILE + 1, STEP) for x in range(int(w * INSIDE[0]), int(w * INSIDE[1]) - TILE + 1, TILE)]
+    tiles = [(y, x) for y in starts(h) for x in range(int(w * INSIDE[0]), int(w * INSIDE[1]) - TILE + 1, TILE)]
     res = [found for found in in_order(tile, tiles) if found is not None]  # every tile stands on its own: on threads
     if not res:
         raise NotPlaced("no tile of the pass lies within reach")
@@ -185,8 +191,9 @@ _at = np.arange(-(TAPS + 1) * _FINE, (TAPS + 1) * _FINE + 1) / _FINE
 _KERNEL = np.where(np.abs(_at) < TAPS, np.sinc(_at) * np.sinc(_at / TAPS), 0).astype(np.float32)  # nothing beyond its taps
 
 
-def warp(other: np.ndarray, m: list, n: int, chunk: int = 256) -> tuple:
-    """(`other` on the reference's lines and pixels by the model m as float32 (n, width, 3), valid (n, width))."""
+def warp(other: np.ndarray, m: list, n: int, chunk: int = 64) -> tuple:
+    """(`other` on the reference's lines and pixels by the model m as float32 (n, width, 3), valid (n, width)). `chunk` lines
+    at a time: the threads are those the pictures of the page wait for, and at 10368 pixels 256 lines hold one for 0.4 s."""
     a, b, c, e = m
     h, w = other.shape[:2]
     u = ((np.arange(w) - w / 2) / 1000).astype(np.float32)
@@ -234,14 +241,14 @@ def warp(other: np.ndarray, m: list, n: int, chunk: int = 256) -> tuple:
 
 
 def fine(ref: np.ndarray, other: np.ndarray) -> tuple:
-    """(`other` on `ref`'s place, valid, what was found: tiles matching, of how many, rows used, the range of the shift
-    along and across). NotPlaced when too little of the two matches."""
-    if (ref.shape[0] - SKIP[0] - SKIP[1] - TILE) // STEP + 1 < MIN_ROWS:  # said before any tile is looked for: the plain way is the next thing tried
+    """(`other` on `ref`'s place, valid, what was found: tiles matching, of how many, rows used, of how many, the range of
+    the shift along and across). NotPlaced when too little of the two matches."""
+    if len(starts(ref.shape[0])) < MIN_ROWS:  # said before any tile is looked for: the plain way is the next thing tried
         raise NotPlaced("the picture is too short for %d rows of tiles" % MIN_ROWS)
     res = field(ref, other)
     m, rows = model(res, ref.shape[0], ref.shape[1])
     placed, valid = warp(other, m, ref.shape[0])
     ok = res[res[:, 5] > 0]
-    return placed, valid, {"tiles_matching": int(len(ok)), "tiles": int(len(res)), "rows": rows,
+    return placed, valid, {"tiles_matching": int(len(ok)), "tiles": int(len(res)), "rows": rows, "rows_of": len(starts(ref.shape[0])),
                            "shift_lines": [float(ok[:, 2].min()), float(ok[:, 2].max())],
                            "shift_pixels": [float(ok[:, 3].min()), float(ok[:, 3].max())]}
