@@ -670,7 +670,6 @@ class OnTheMadeUpScanner(unittest.TestCase):
         io = FakeScanner()
         drv = self.connect(io)
         self.assertEqual(drv.buttons, {0x08: "quickscan", 0x40: "intelliscan"})
-        self.assertEqual({e.BUTTON_ROUND[name] for name in drv.buttons.values()}, {"preview", "scan"})
         io.signals = [(0.0, 0x04), (0.0, 0x08), (0.0, 0x40)]
         self.assertEqual([drv.button(50) for _ in range(4)], [None, 0x08, 0x40, None])
         self.assertEqual(FakeDriver(m.OF8300I).buttons, drv.buttons)

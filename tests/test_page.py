@@ -1104,8 +1104,25 @@ class OtherModelsTests(unittest.TestCase):
         for word in ("8200i", "4.6", "11 seconds", "14 seconds"):
             self.assertNotIn(word, words)
 
-    def test_the_scanners_own_buttons_press_preview_and_scan(self):
-        self.assertIn("s.by_hand ? s.button.action", self.js)
+    def test_the_scanners_own_buttons_press_what_the_settings_say(self):
+        """The settings ask by the action: which button of the scanner makes a Preview, which a Scan; the three film buttons of a
+        135 and 135i, the two of an 8200i and 8300i, of which only the scanner that answered is shown. Eject is no action to
+        give a button and no button to set. Out of the box they press what they did before they could be set."""
+        families = {"strip": ["none", "positive", "negative", "custom"], "hand": ["none", "intelliscan", "quickscan"]}
+        for family, values in families.items():
+            group = need(self, f"sc-buttons-{family}")
+            self.assertTrue(group.inside(need(self, "set-general")), family)
+            self.assertEqual("hidden" in group.attrs, family == "hand")  # until a scanner fed by hand answers (applyHand)
+            for action in ("preview", "scan"):
+                select = need(self, f"sc-button-{family}-{action}")
+                self.assertTrue(select.inside(group), select.attrs["id"])
+                self.assertEqual([o.attrs["value"] for o in under(select, "option")], values, select.attrs["id"])
+        self.assertEqual([n.attrs["id"] for n in under(need(self, "set-general"), "select") if "eject" in n.attrs.get("id", "")], [])
+        for word in ('$("sc-buttons-strip").hidden = hand;', '$("sc-buttons-hand").hidden = !hand;', 'const BUTTON_ACTIONS = ["preview", "scan"];',
+                     'const BUTTON_FAMILIES = { strip: ["positive", "negative", "custom"], hand: ["intelliscan", "quickscan"] };'):
+            self.assertIn(word, self.js)
+        self.assertIn('const BUTTON_DEFAULTS = { positive: "preview", negative: "scan", custom: "none", intelliscan: "scan", quickscan: "preview" };', self.js)
+        self.assertIn('s.button.name === "eject" ? "eject" : buttonActions()[s.button.name]', self.js)
         self.assertIn('{ preview: "sc-hand-preview", scan: "sc-hand-scan" }', self.js)
 
     def test_the_frame_under_the_light_is_shown_while_it_is_scanned(self):
@@ -1129,6 +1146,7 @@ class OtherModelsTests(unittest.TestCase):
         self.assertIn('comesOut() ? "sc-eject"', self.body("nextStep"))
 
     def test_stop_says_that_it_waits(self):
+        self.assertNotIn("button.action", self.js)
         self.assertIn("const stopWaits = () => !!snap?.stopping && !of135();", self.js)
         for name in ("paintButtons", "applyHand"):
             self.assertIn("Stopping…", self.body(name))

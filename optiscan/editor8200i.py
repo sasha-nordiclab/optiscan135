@@ -470,8 +470,8 @@ class ByHand:
 
     @property
     def buttons(self) -> dict:
-        """{byte: name} of the buttons on the scanner, as app/scanner.py BUTTONS has a 135's; BUTTON_ROUND says what they
-        are good for. An 8300i sends the same two bytes; that they stand for the same two buttons is taken from the 8200i,
+        """{byte: name} of the buttons on the scanner, as app/scanner.py BUTTONS has a 135's; what a press does is set on
+        the page (QuickScan a quick look, IntelliScan the frame, until the person says otherwise). An 8300i sends the same two bytes; that they stand for the same two buttons is taken from the 8200i,
         its owner has not said which was pressed first."""
         return {byte: name.lower() for byte, name in m.BUTTONS.items()}
 
@@ -515,10 +515,6 @@ class ByHand:
     def live_shape(self, dpi: int) -> tuple[int, int]:
         """(rows, width) of the picture `frame(live=...)` gives of the pass for a frame at `dpi`."""
         return Live.shape(self.windows[self.pass_dpi(dpi)])
-
-
-# What a press is good for in the round of a scanner fed by hand (the page's two buttons): a quick look, or the frame
-BUTTON_ROUND = {"quickscan": "preview", "intelliscan": "scan"}
 
 
 class Driver8200i(ByHand, Driver):

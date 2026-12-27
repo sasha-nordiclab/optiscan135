@@ -451,14 +451,15 @@ class FramesByHand(Models):
 
     @on_both
     def test_the_buttons_on_the_scanner(self, station, key):
-        self.assertEqual(station.snapshot()["button"], {"serial": 0, "byte": None, "name": None, "action": None})
+        self.assertEqual(station.snapshot()["button"], {"serial": 0, "byte": None, "name": None})
         presses = [0x40, 0x08]
         station._driver.button = lambda timeout_ms=200: presses.pop(0) if presses else None
-        for name, action, message in (("intelliscan", "scan", "Button: IntelliScan."), ("quickscan", "preview", "Button: QuickScan.")):
+        for name, message in (("intelliscan", "Button: IntelliScan."), ("quickscan", "Button: QuickScan.")):
             station._heard = True
             station._listen()
             s = station.snapshot()
-            self.assertEqual((s["button"]["name"], s["button"]["action"], s["message"]), (name, action, message))
+            self.assertEqual((s["button"]["name"], s["message"]), (name, message))
+            self.assertNotIn("action", s["button"])  # what a press does is the page's: Settings, Scanner buttons
 
 
 class TheModelOfAStation(unittest.TestCase):

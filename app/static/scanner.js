@@ -237,6 +237,8 @@ for (const id of ["sc-hand-dpi", "sc-hand-colours"]) $(id).addEventListener("cha
 function applyHand(s) {
   const hand = !!s.by_hand;
   $("app").classList.toggle("by-hand", hand);  // style.css hides the 135's controls and shows #sc-hand
+  $("sc-buttons-strip").hidden = hand;  // the settings window: the buttons of the scanner that answered
+  $("sc-buttons-hand").hidden = !hand;
   if (!hand) return;
   applyOffers(s.offers);
   const busy = s.busy, ready = !!s.connected && s.holder === true;
@@ -458,14 +460,42 @@ for (const [key, id] of Object.entries(FIELDS)) {
 
 $("sc-hand-colours").checked = !!kept.handColours;  // its resolution: applyOffers
 
-// What the three free buttons on the scanner do (its Eject button always ejects); set in the settings window.
-const BUTTON_DEFAULTS = { positive: "preview", negative: "scan", custom: "none" };
-const buttonActions = () => ({ ...BUTTON_DEFAULTS, ...pref("buttons", {}) });
-for (const name of Object.keys(BUTTON_DEFAULTS)) {
-  const select = $(`sc-button-${name}`);
-  select.value = buttonActions()[name];
-  select.onchange = () => setPref("buttons", { ...buttonActions(), [name]: select.value });
+// The free buttons on the scanner, by the name the server gives a press: the three film buttons of a 135 and 135i (their
+// Eject button always ejects), the two of an 8200i and 8300i. The settings window asks by the action: which button
+// makes a Preview, which a Scan. Kept as {button: action}; a button does one thing and an action has one button, so
+// what an older page kept otherwise (two buttons for one action, a button that ejects) reads as "none".
+const BUTTON_FAMILIES = { strip: ["positive", "negative", "custom"], hand: ["intelliscan", "quickscan"] };
+const BUTTON_ACTIONS = ["preview", "scan"];
+const BUTTON_DEFAULTS = { positive: "preview", negative: "scan", custom: "none", intelliscan: "scan", quickscan: "preview" };
+function buttonActions() {
+  const kept = { ...BUTTON_DEFAULTS, ...pref("buttons", {}) }, out = {};
+  for (const names of Object.values(BUTTON_FAMILIES)) {
+    const taken = new Set();
+    for (const name of names) {
+      out[name] = BUTTON_ACTIONS.includes(kept[name]) && !taken.has(kept[name]) ? kept[name] : "none";
+      taken.add(out[name]);
+    }
+  }
+  return out;
 }
+function showButtons() {
+  const now = buttonActions();
+  for (const [family, names] of Object.entries(BUTTON_FAMILIES)) for (const action of BUTTON_ACTIONS) $(`sc-button-${family}-${action}`).value = names.find((n) => now[n] === action) || "none";
+}
+for (const [family, names] of Object.entries(BUTTON_FAMILIES)) for (const action of BUTTON_ACTIONS) {
+  const select = $(`sc-button-${family}-${action}`);
+  select.onchange = () => {
+    const now = buttonActions(), before = names.find((n) => now[n] === action), chosen = select.value;
+    if (before) now[before] = "none";
+    if (chosen !== "none") {
+      if (before && now[chosen] !== "none") now[before] = now[chosen];  // the button of the other row: the two swap
+      now[chosen] = action;
+    }
+    setPref("buttons", now);
+    showButtons();
+  };
+}
+showButtons();
 // The film side turns the opened scan over at once (the server keeps it in the scan's scan.json); during a
 // pass it only turns the live strip.
 $("sc-side").onchange = async () => {
@@ -589,7 +619,7 @@ function apply(s) {
   // a button on the scanner: the same as the page's own button, with the options the page shows
   const pressed = s.button?.serial ?? 0;
   if (seenButton !== undefined && pressed !== seenButton && !busy) {
-    const action = s.by_hand ? s.button.action : s.button.name === "eject" ? "eject" : buttonActions()[s.button.name];  // by hand the scanner's buttons have the names of the page's two
+    const action = s.button.name === "eject" ? "eject" : buttonActions()[s.button.name];  // Eject is not the person's to set
     const b = $((s.by_hand ? { preview: "sc-hand-preview", scan: "sc-hand-scan" } : { eject: "sc-eject", preview: "sc-preview", scan: "sc-frames-go" })[action] || "");
     if (b && !b.disabled) setTimeout(() => b.click());
   }

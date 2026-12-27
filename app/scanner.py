@@ -175,8 +175,7 @@ def home_text(path: Path) -> str:
 
 
 # The buttons on the scanner are driver.BUTTONS, or a by-hand driver's own `buttons`. What a press does is the page's
-# business: Eject ejects, the film buttons do what the person set for them there; what the buttons of a scanner fed by
-# hand are good for is told with the press ("action", editor8200i.BUTTON_ROUND).
+# business: Eject ejects, the others do what the person set for them there (Settings, Scanner buttons).
 LISTEN_SECONDS = 0.2  # between two looks at the buttons while nothing else runs
 
 
@@ -231,7 +230,7 @@ class Station(LivePicture):
         self._inside = False  # a pass stopped with the holder inside: Connect starts nothing until Eject has brought it out
         self._status, self._message, self._error = None, "", None
         self._holder = None  # True: loaded, False: out, None: not known
-        self._button = {"serial": 0, "byte": None, "name": None, "action": None}  # the last press of a button on the scanner
+        self._button = {"serial": 0, "byte": None, "name": None}  # the last press of a button on the scanner
         self._heard = False  # the bytes from before the listening began have been dropped
         self._log = deque(maxlen=LOG_LINES)
         self._last_scan = None
@@ -783,8 +782,7 @@ class Station(LivePicture):
         by_hand = getattr(driver, "by_hand", False)
         name = (driver.buttons if by_hand else BUTTONS).get(byte)
         with self._lock:
-            self._button = {"serial": self._button["serial"] + 1, "byte": byte, "name": name,
-                            "action": editor8200i.BUTTON_ROUND.get(name) if by_hand else None}
+            self._button = {"serial": self._button["serial"] + 1, "byte": byte, "name": name}
         label = (of8200i.BUTTONS.get(byte, name) if by_hand else name.capitalize()) if name else None
         self._say(f"Button: {label}." if name else f"Byte {byte:02x} from the scanner.")
 

@@ -164,7 +164,9 @@ yet. The steps: [plan.md](plan.md), 5.3.
   shown. A frame without its infrared picture is marked "no infrared" on its card in Edit and in the hint of Scan quality.
 - **On the page** the resolutions, the longest exposures and the times come from the scanner connected (`offers`); a resolution on
   no recording says "not tried on this scanner yet" in its tip. The scanner's own buttons press Preview (QuickScan) and Scan frame
-  (IntelliScan); an 8300i sends the same two bytes, and that they mean the same buttons is taken from the 8200i. Scan quality says
+  (IntelliScan) until the person sets them otherwise (Settings, Scanner buttons: a row for Preview and one for the scan, each with the
+  button that makes it or None; the rows of a 135 and 135i offer their three film buttons, and only the scanner that answered is
+  shown. Kept with the page's settings as {button: action}; the server only names the press. Eject is not set there); an 8300i sends the same two bytes, and that they mean the same buttons is taken from the 8200i. Scan quality says
   "Converter fill as scanned".
 - **The window of an 8300i** is the whole width of the sensor, so its holder is seen around the film. Each frame's window in Cut is
   put on what the holder leaves open, found by the light at its four edges (`editor8200i._opening`); film as dark as the holder

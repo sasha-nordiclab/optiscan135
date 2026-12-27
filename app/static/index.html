@@ -191,10 +191,15 @@
     <div id="set-folder-cloud" class="note" hidden></div>
     <div id="set-folder-before" class="note" hidden></div>
     <div class="row"><button id="set-folder-choose" title="Choose another folder for the scans">Choose…</button><button id="set-folder-default" title="Go back to the folder the program starts with, OptiScan in your home folder">Default</button><button id="set-folder-show" title="Show the folder in the Finder">Show</button></div>
-    <h3 title="They are read while a holder is loaded and nothing runs; the Eject button always ejects.">Scanner buttons</h3>
-    <label class="field" title="What the Positive button of the scanner does">Positive <select id="sc-button-positive"><option value="none">Nothing</option><option value="preview">Preview</option><option value="scan">Scan</option><option value="eject">Eject</option></select></label>
-    <label class="field" title="What the Negative button of the scanner does">Negative <select id="sc-button-negative"><option value="none">Nothing</option><option value="preview">Preview</option><option value="scan">Scan</option><option value="eject">Eject</option></select></label>
-    <label class="field" title="What the Custom button of the scanner does">Custom <select id="sc-button-custom"><option value="none">Nothing</option><option value="preview">Preview</option><option value="scan">Scan</option><option value="eject">Eject</option></select></label>
+    <h3 title="Which button on the scanner makes a Preview and which a Scan, as the buttons of the page do, with what is set there. A button does one thing: taking the button of the other row swaps the two. They are read while the scanner is ready (an OpticFilm 135 or 135i: its holder loaded) and nothing runs. The Eject button always ejects and is not set here">Scanner buttons</h3>
+    <div id="sc-buttons-strip">
+      <label class="field" title="OpticFilm 135 and 135i: the button of the scanner that makes a Preview. None: no button does">Preview <select id="sc-button-strip-preview"><option value="none">None</option><option value="positive">Positive</option><option value="negative">Negative</option><option value="custom">Custom</option></select></label>
+      <label class="field" title="OpticFilm 135 and 135i: the button of the scanner that scans the frames ticked, as Scan these frames does. None: no button does">Scan <select id="sc-button-strip-scan"><option value="none">None</option><option value="positive">Positive</option><option value="negative">Negative</option><option value="custom">Custom</option></select></label>
+    </div>
+    <div id="sc-buttons-hand" hidden>
+      <label class="field" title="OpticFilm 8200i and 8300i: the button of the scanner that makes a Preview of the frame in the window. None: no button does">Preview <select id="sc-button-hand-preview"><option value="none">None</option><option value="intelliscan">IntelliScan</option><option value="quickscan">QuickScan</option></select></label>
+      <label class="field" title="OpticFilm 8200i and 8300i: the button of the scanner that scans the frame in the window. None: no button does">Scan frame <select id="sc-button-hand-scan"><option value="none">None</option><option value="intelliscan">IntelliScan</option><option value="quickscan">QuickScan</option></select></label>
+    </div>
     <h3 title="The version of the program, newer versions and where to say that something went wrong">About</h3>
     <div id="set-version" class="note" title="The version of this program and, once looked for, the newest one on GitHub"></div>
     <label class="field" title="At every start the program asks GitHub once which version is the newest and says so in the top bar when it is newer than this one. Nothing about you or your scans is sent. Off: it never asks by itself">Look for a new version at start <input type="checkbox" id="set-updates"></label>
