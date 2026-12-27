@@ -84,8 +84,9 @@ flowchart TD
 | `merge.py` | Joins several passes of the same film, at different exposures, into one. Used by the editor; also runs on its own. |
 | `negative.py` | Colour negative to positive: film base, density, balance. Used by the editor and `tools/passes/positive.py`. |
 | `noise.py` | Signal to noise of a frame, from the samples of its pass. Used by the editor. |
+| `place.py` | Puts one pass on another to a fraction of a line and of a pixel, with its tilt. Used by `merge.py`. |
 | `sharpness.py` | How sharp a scanned frame is, judged from its own detail. Used by the editor. |
-| `shifts.py` | Finds how far one pass lies from another, in lines and pixels. Used by `merge.py` and `tools/trials/backtest.py`. |
+| `shifts.py` | Finds how far one pass lies from another, in lines and pixels. Used by `merge.py`, `place.py` and `tools/trials/backtest.py`. |
 | `stripes.py` | Finds and removes streaks along the holder made by single sensor pixels. Used by the editor and `negative.py`. |
 | `threads.py` | One shared pool of threads for numpy work done in parts. |
 | `wide.py` | Makes `pass.raw` from `sensor.raw` (both sensor rows): flat field and row alignment. Used by the driver and the editor. |

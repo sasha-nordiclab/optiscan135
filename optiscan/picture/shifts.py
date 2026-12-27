@@ -1,6 +1,6 @@
 """How far one pass lies from another over the same film: the shift in lines and pixels that best matches the two.
 
-Used where passes are joined (merge.py) and where the trial of a backward pass is read (tools/trials/backtest.py). Compared is a
+Used where passes are joined (merge.py, place.py) and where the trial of a backward pass is read (tools/trials/backtest.py). Compared is a
 strip in the middle of the lines, by the across-pixel difference of its samples (the grain and edges of the film, not its slow
 changes); the shift is found by Fourier cross-correlation and then worked out exactly.
 
@@ -18,6 +18,7 @@ LINE_PIXELS = 5184
 STRIP = slice(2300, 2700)  # across the holder, inside the window
 SKIP_LINES = 100
 REACH = (200, 4)           # lines, pixels
+GOOD = 0.25                # correlation that counts as a match
 
 
 def load(path: Path, width: int = LINE_PIXELS) -> np.ndarray:

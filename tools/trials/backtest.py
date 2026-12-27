@@ -53,9 +53,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from optiscan.picture.shifts import BLOCK, CHANNELS, REACH, SKIP_LINES, STRIP, best_shift, block_shift, feature, load  # noqa: E402
+from optiscan.picture.shifts import BLOCK, CHANNELS, GOOD, REACH, SKIP_LINES, STRIP, best_shift, block_shift, feature, load  # noqa: E402
 
-GOOD = 0.25                # correlation that counts as a match
 CLEAR = 0.2                # by which the better of flipped/unflipped must lead
 
 
