@@ -449,11 +449,11 @@ class Opened(unittest.TestCase):
         self.assertEqual((old.exists(), new.exists()), (False, True))
 
     def test_the_turn_by_the_button_and_a_scan_handed_on_wait_for_the_turn_at_work(self):
-        self.assertIn("self.settled()", (ROOT / "app" / "openscan.py").read_text().split("def turn_upright(")[1].split("if undo:")[0])
-        handed = (ROOT / "app" / "server.py").read_text().split("def handed_scan(")[1].split("def raw_crop(")[0]
+        self.assertIn("self.settled()", (ROOT / "app" / "openscan.py").read_text(encoding="utf-8").split("def turn_upright(")[1].split("if undo:")[0])
+        handed = (ROOT / "app" / "server.py").read_text(encoding="utf-8").split("def handed_scan(")[1].split("def raw_crop(")[0]
         self.assertIn("shown.settled()", handed)
         self.assertIn("scan.settled()", handed)
-        page = (ROOT / "app" / "static" / "main.js").read_text()
+        page = (ROOT / "app" / "static" / "main.js").read_text(encoding="utf-8")
         self.assertIn("scan.turning || (early && scan.turned?.length)", page)  # a turn that ended before the page saw "ready"
 
     def test_an_export_waits_for_the_turn_at_work(self):
@@ -466,21 +466,21 @@ class Opened(unittest.TestCase):
         scan.settled(5)
         self.assertFalse(scan.turning)
         self.assertLess(time.time() - began, 3)
-        self.assertIn("scan.settled()", (ROOT / "app" / "server.py").read_text().split("def export(self, scan")[1][:200])
+        self.assertIn("scan.settled()", (ROOT / "app" / "server.py").read_text(encoding="utf-8").split("def export(self, scan")[1][:200])
 
 
 class Page(unittest.TestCase):
     """What the page's part of it rests on, read from the sources."""
 
     def test_the_page_asks_often_while_a_scan_opens_and_shows_small_levels_first(self):
-        main = (ROOT / "app" / "static" / "main.js").read_text()
+        main = (ROOT / "app" / "static" / "main.js").read_text(encoding="utf-8")
         self.assertIn("setTimeout(r, 150)", main)
         self.assertNotIn("setTimeout(r, 700)", main)
         self.assertIn("Promise.all([2, 3].map(level))", main)
         self.assertIn("Promise.all([0, 1].map(level))", main)
         self.assertIn("&was=", main)
         self.assertLess(main.index("await entry.whole;"), main.index("for (const m of [n + 1, n - 1])"))  # the neighbours after the whole frame
-        scanner_js = (ROOT / "app" / "static" / "scanner.js").read_text()
+        scanner_js = (ROOT / "app" / "static" / "scanner.js").read_text(encoding="utf-8")
         self.assertNotIn("setTimeout(r, 400)", scanner_js)
 
 

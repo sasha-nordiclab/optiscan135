@@ -50,6 +50,8 @@ class Rounds(unittest.TestCase):
 
             d = driver.Driver(report=told, open_io=lambda: io, app_running=lambda: False, sleep=io.sleep, clock=io.clock)
             d.eject_button = True
+            # the log of a strip left open stays open with it, and Windows would not remove its folder
+            self.addCleanup(lambda: getattr(d, "_log", None) and d._log.close())
             return d
 
         self.events = []

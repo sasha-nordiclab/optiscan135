@@ -10,7 +10,7 @@ import unittest
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from unittest import mock
 
 import numpy as np
@@ -280,8 +280,22 @@ class Served(Base):
         self.assertIn("path", folder)
 
     def test_home_is_shortened(self):
-        self.assertEqual(projects.folder_text(Path.home() / "Pictures" / "OptiScan"), "~/Pictures/OptiScan")
-        self.assertEqual(projects.folder_text(Path("/somewhere/else")), "/somewhere/else")
+        self.assertEqual(projects.folder_text(Path.home() / "Pictures" / "OptiScan"), str(Path("~", "Pictures", "OptiScan")))
+        self.assertEqual(projects.folder_text(Path("/somewhere/else")), str(Path("/somewhere/else")))
+
+    def test_home_is_shortened_as_windows_and_a_mac_compare_paths(self):
+        windows, mac = PureWindowsPath("C:/Users/x"), PurePosixPath("/Users/x")
+        for path, home, want in ((r"C:\Users\x\Pictures\OptiScan", windows, r"~\Pictures\OptiScan"),
+                                 ("c:/users/X/Scans", windows, r"~\Scans"),  # Windows: either separator, either case
+                                 (r"C:\Users\x", windows, "~"),
+                                 (r"C:\Users\x-other\Scans", windows, r"C:\Users\x-other\Scans"),
+                                 (r"D:\Users\x\Scans", windows, r"D:\Users\x\Scans"),
+                                 ("/Users/x/Scans", mac, "~/Scans"),
+                                 ("/Users/x", mac, "~"),
+                                 ("/Users/x-other", mac, "/Users/x-other"),
+                                 ("/srv/scans", PurePosixPath("/"), "/srv/scans")):
+            with self.subTest(path):
+                self.assertEqual(projects.folder_text(type(home)(path), home), want)
 
     def test_reveal_shows_the_scans_folder_in_the_file_manager(self):
         with mock.patch.object(server.desktop, "show_folder") as show:

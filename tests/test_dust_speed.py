@@ -330,7 +330,7 @@ class Page(unittest.TestCase):
     """The text of the page's script."""
 
     def setUp(self):
-        self.page = (STATIC / "dust.html").read_text()
+        self.page = (STATIC / "dust.html").read_text(encoding="utf-8")
         self.open = re.search(r"async function open\(n\) \{(.*?)\n\n", self.page, re.S).group(1)
 
     def test_a_quick_picture_is_shown_while_the_frame_is_developed(self):

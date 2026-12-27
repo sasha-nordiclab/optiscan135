@@ -1,5 +1,6 @@
 """tests/run.py, on test files made up for it: it must not say OK when something was not run or did not pass."""
 
+import importlib.util
 import os
 import shutil
 import subprocess
@@ -10,6 +11,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 GOOD = "import unittest\nclass Good(unittest.TestCase):\n    def test_a(self): pass\n    def test_b(self): self.skipTest('no')\n"
+
+
+def runner():
+    """tests/run.py as a module of its own: tools/tester has a run.py too."""
+    spec = importlib.util.spec_from_file_location("tests_run", HERE / "run.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 class TheRunner(unittest.TestCase):
@@ -23,6 +32,14 @@ class TheRunner(unittest.TestCase):
             r = subprocess.run([sys.executable, str(tests / "run.py"), "-j", "2", *names], capture_output=True, text=True, timeout=120,
                                env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
             return r.returncode, r.stdout + (r.stderr if names else "")
+
+    def test_little_memory_means_two_processes(self):
+        run = runner()
+        self.assertGreater(run.memory(), 1 << 30)  # this computer says how much it has
+        for gib, cores, jobs in ((8, 8, 2), (7, 3, 2), (16, 8, 6), (16, 4, 4), (48, 12, 6), (8, 1, 2), (0, 8, 6), (32, None, 2)):
+            with self.subTest(gib=gib, cores=cores):
+                self.assertEqual(run.jobs_by_default(gib << 30, cores), jobs)
+        self.assertEqual(run.jobs_by_default(7 << 30, 3, ci=True), 3)  # GitHub's Mac: as before
 
     def test_all_well(self):
         code, said = self.run_on(good=GOOD, more=GOOD.replace("Good", "More"))

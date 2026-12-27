@@ -1023,7 +1023,8 @@ class AFilmThroughTheStation(unittest.TestCase):
         from unittest import mock
         for output, want in (("launchd\nVueScan\n", "VueScan"), ("/Applications/SilverFast 9/SilverFast 9.app/x\n", "SilverFast"),
                              ("QuickScan Plus\n", "QuickScan Plus"), ("launchd\nPython\n", "")):
-            with self.subTest(output), mock.patch.object(driver.subprocess, "run", return_value=mock.Mock(stdout=output)):
+            with self.subTest(output), mock.patch.object(driver.sys, "platform", "darwin"), \
+                    mock.patch.object(driver.subprocess, "run", return_value=mock.Mock(stdout=output)):
                 self.assertEqual(driver.scan_app_running(), want)
 
     def test_a_scanner_that_takes_a_strip_is_asked_for_no_frame(self):

@@ -81,7 +81,7 @@ class Frames8200i(unittest.TestCase):
         b = self.frame()
         self.assertEqual(a, b)
         self.assertEqual((first, self.station.snapshot()["last_frames"]), (1, 2))
-        js = (ROOT / "app" / "static" / "scanner.js").read_text()
+        js = (ROOT / "app" / "static" / "scanner.js").read_text(encoding="utf-8")
         self.assertIn("s.last_frames !== seenFrames", js)
 
     def test_the_table_pictures_follow_the_length_of_the_pass(self):

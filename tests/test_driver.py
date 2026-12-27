@@ -461,7 +461,8 @@ class Connecting(unittest.TestCase):
 
         for output, want in (("launchd\nQuickScan Plus\n", True), ("/Applications/QUICKSCAN Plus.app/x\n", True),
                              ("quickscanhelper\n", True), ("launchd\nPython\n", False)):
-            with self.subTest(output), mock.patch.object(driver.subprocess, "run", return_value=ps(output)):
+            with self.subTest(output), mock.patch.object(driver.sys, "platform", "darwin"), \
+                    mock.patch.object(driver.subprocess, "run", return_value=ps(output)):
                 self.assertIs(driver.vendor_app_running(), want)
         with mock.patch.object(driver.subprocess, "run", side_effect=OSError):
             self.assertTrue(driver.vendor_app_running())  # fails closed: no process list, no leave to go on

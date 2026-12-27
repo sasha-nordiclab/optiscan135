@@ -223,6 +223,7 @@ class Stored(unittest.TestCase):
             colour = np.memmap(Path(t) / "pass.raw", dtype="<u2", mode="r").reshape(-1, 1024, 3)
             after = infrared.across_shifts(infrared.stored(t, 1024, 1200), colour)
             self.assertLess(max(abs(after[0][1]), abs(after[1][1])), 0.1)
+            del colour  # mapped: Windows would not remove the folder
             self.assertIsNone(infrared.lay_across(Path(t) / "none", 1024))
 
     def test_the_mask_of_a_window_has_the_specks_of_the_window(self):
@@ -648,11 +649,12 @@ class ByTheDust(unittest.TestCase):
                 ir, colour = self.film(late=104, dust=0 if n == 3 else 60, seed=n)
                 ir.tofile(out / (joins.INFRARED_PART % n))
                 colour.tofile(out / f"part-{n}.raw")
-            with mock.patch.object(infrared, "along_shift", return_value=0):  # what the bars said of frame 3, and it is right
+            # (a plain function, not a mock: a mock keeps what it was called with, here the files mapped, and Windows removes none of those)
+            with mock.patch.object(infrared, "along_shift", lambda *a, **k: 0):  # what the bars said of frame 3, and it is right
                 self.assertEqual(joins.infrared_place(out, 3, 512, ways=ways)[3], 0)
             for n in (1, 2):
                 self.film(late=104, seed=n)[0].tofile(out / (joins.INFRARED_PART % n))
-            with mock.patch.object(infrared, "along_shift", return_value=0):
+            with mock.patch.object(infrared, "along_shift", lambda *a, **k: 0):
                 self.assertAlmostEqual(joins.infrared_place(out, 3, 512)[3], 104, delta=2)
 
     def slipped(self, shows, clean=(), off=118):

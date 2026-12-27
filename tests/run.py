@@ -6,6 +6,7 @@ takes the next few tests of a class when it is done with the last ones; a class 
 fails when a test fails, when a file does not load, when a process dies, and when fewer tests ran than there are."""
 
 import argparse
+import ctypes
 import faulthandler
 import io
 import os
@@ -21,7 +22,28 @@ HERE = Path(__file__).resolve().parent
 AT_ONCE = 6     # tests of a class one process takes before it looks for the next
 STUCK = 300.0   # seconds after which a part says where it hangs and ends the run
 FIRST = ("FrameByFrame", "RoundsOfTheTester", "AFilmThroughTheStation")  # the longest classes: begun last they would be waited for
+LITTLE = 12 << 30  # bytes: with less (a computer of 8 GB) two processes; six ran into the watchdog there (issue 29)
 _tests = {}     # of this process: id -> test
+
+
+def memory() -> int:
+    """The memory of this computer in bytes, 0 when the system does not say (app/memory.py's way, this file standing alone)."""
+    try:
+        if sys.platform == "win32":
+            class Status(ctypes.Structure):
+                _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32)] + [(k, ctypes.c_uint64) for k in "abcdefg"]
+            s = Status(length=ctypes.sizeof(Status))
+            return int(s.a) if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s)) else 0
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (OSError, ValueError, AttributeError):
+        return 0
+
+
+def jobs_by_default(total: int, cores: int | None, ci: bool = False) -> int:
+    """Processes when -j says nothing: one a core from 2 to 6, two with little memory (`total`, 0: not known). Not so
+    on a build server (`ci`): GitHub's Mac has 7 GB and nothing else to hold, its three processes pass, and with two the
+    run would not fit the time its job is given."""
+    return max(2, min(2 if 0 < total < LITTLE and not ci else 6, cores or 2))
 
 
 def each(suite):
@@ -71,7 +93,8 @@ def parts(tests: dict) -> list:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("files", nargs="*", help="test files by name (default: all)")
-    ap.add_argument("-j", "--jobs", type=int, default=max(2, min(6, os.cpu_count() or 2)), help="processes (default %(default)s)")
+    jobs = jobs_by_default(memory(), os.cpu_count(), bool(os.environ.get("CI")))
+    ap.add_argument("-j", "--jobs", type=int, default=jobs, help="processes (default %(default)s)")
     args = ap.parse_args(argv)
     for name in args.files:
         if not any(HERE.glob(name)):  # a slip in a name would pass as "OK" beside files that are there

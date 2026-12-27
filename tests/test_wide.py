@@ -185,7 +185,8 @@ class Develop(unittest.TestCase):
         d, out = self.scene(lines=40)
         with d, mock.patch.object(wide, "CHUNK", 4):
             real = wide.corrected
-            with mock.patch.object(wide, "corrected", side_effect=lambda s, y0, *a: (_ for _ in ()).throw(MemoryError()) if y0 == 20 else real(s, y0, *a)):
+            # a plain function, not a mock: a mock keeps what it was called with, the file mapped, and Windows would not remove it
+            with mock.patch.object(wide, "corrected", lambda s, y0, *a: (_ for _ in ()).throw(MemoryError()) if y0 == 20 else real(s, y0, *a)):
                 with self.assertRaises(MemoryError):
                     wide.develop(out, lambda s: None)
             self.assertEqual(list(out.glob("pass*")), [])

@@ -356,12 +356,12 @@ class Served(unittest.TestCase):
         self.assertIn("not there", d["error"])
         self.assertEqual(self.j("/api/export", {"format": "jpeg", "frames": [1], "folder": "relative"})[0], 400)
         code, d = self.j("/api/export", {"format": "jpeg", "frames": [1]})  # without a folder: beside the scan
-        self.assertEqual((code, d["files"]), (200, ["export/jpeg/frame-1.jpg"]))
+        self.assertEqual((code, d["files"]), (200, [str(Path("export/jpeg/frame-1.jpg"))]))
         code, d = self.j("/api/export", {"format": "instagram", "frames": [1], "folder": str(chosen)})
         self.assertEqual((code, d["files"]), (200, [str(chosen / "my scan-frame-1-v2.jpg")]))  # into the folder itself, beside the one there
         first = (self.folder / "export" / "jpeg" / "frame-1.jpg").read_bytes()
         names = [self.j("/api/export", {"format": "jpeg", "frames": [1]})[1]["files"] for _ in range(2)]
-        self.assertEqual(names, [["export/jpeg/frame-1-v2.jpg"], ["export/jpeg/frame-1-v3.jpg"]])  # no export writes over another
+        self.assertEqual(names, [[str(Path("export/jpeg/frame-1-v2.jpg"))], [str(Path("export/jpeg/frame-1-v3.jpg"))]])  # no export writes over another
         self.assertEqual((self.folder / "export" / "jpeg" / "frame-1.jpg").read_bytes(), first)
 
     def test_the_export_says_how_far_it_is_and_what_became_of_the_dust(self):
@@ -388,7 +388,7 @@ class Served(unittest.TestCase):
             marks.fill = None  # and no model: the frame is written all the same, the answer says what is missing
             with mock.patch.object(dust, "MODEL", self.dir / "no" / "lama_fp32.onnx"), mock.patch.object(dust, "_lama", None):
                 code, d = self.j("/api/export", {"format": "jpeg", "frames": [1]})
-        self.assertEqual((code, d["files"], d["dust"]["repaired"]), (200, ["export/jpeg/frame-1.jpg"], []))
+        self.assertEqual((code, d["files"], d["dust"]["repaired"]), (200, [str(Path("export/jpeg/frame-1.jpg"))], []))
         self.assertEqual(d["dust"]["unrepaired"][0]["frame"], 1)
         self.assertIn("no model", d["dust"]["unrepaired"][0]["why"])
         self.assertEqual(self.j("/api/export"), (200, {"running": False}))

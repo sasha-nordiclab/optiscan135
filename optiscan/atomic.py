@@ -50,7 +50,7 @@ def writing(path: Path, mode: str = "wb"):
     path = Path(path)
     tmp = _beside(path)
     try:
-        with open(tmp, mode) as fh:
+        with open(tmp, mode, encoding=None if "b" in mode else "utf-8") as fh:
             yield fh
         replace(tmp, path)
     finally:

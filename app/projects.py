@@ -13,6 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from optiscan import frames, session  # noqa: E402
 from optiscan.picture import defects  # noqa: E402
+from desktop import folder_text  # noqa: E402  (app/desktop.py; openscan.py and server.py take it from here)
 import jsonfile  # noqa: E402  (app/jsonfile.py)
 import scanner  # noqa: E402  (app/scanner.py)
 
@@ -115,12 +116,6 @@ def delete_project(folder: Path | None, confirm, scans: Path, busy, working: boo
         return 409, {"error": "Exported files lie inside this scan's folder: move them out first, or keep the project."}
     shutil.rmtree(folder)
     return 200, {"deleted": folder.name}
-
-
-def folder_text(path: Path) -> str:
-    """The folder with the home folder written as ~."""
-    text, home = str(path), str(Path.home())
-    return "~" + text[len(home):] if text == home or text.startswith(home + "/") else text
 
 
 def scan_list(scans: Path) -> tuple:

@@ -37,6 +37,8 @@ class ChooseFolderTests(unittest.TestCase):
             run.return_value = mock.Mock(returncode=0, stdout="C:\\\\Scans\\r\\n")
             self.assertIsNotNone(desktop.choose_folder("Pick"))
             self.assertEqual(run.call_args[0][0][0], "powershell")
+            self.assertIn("OutputEncoding = [System.Text.Encoding]::UTF8", run.call_args[0][0][-1])  # both ends in one encoding
+            self.assertEqual(run.call_args[1]["encoding"], "utf-8-sig")
 
     def test_linux_uses_zenity_or_says_there_is_no_dialog(self):
         with mock.patch.multiple(desktop, MAC=False, WINDOWS=False), mock.patch.object(desktop.subprocess, "run") as run:
@@ -112,7 +114,7 @@ class ShowFolderTests(unittest.TestCase):
     def test_a_mac_reveals_the_folder_and_does_not_open_it(self):
         with mock.patch.multiple(desktop, MAC=True, WINDOWS=False), mock.patch.object(desktop.subprocess, "run") as run:
             desktop.show_folder(Path("/Users/x/Scans"))
-        self.assertEqual(run.call_args[0][0], ["open", "-R", "/Users/x/Scans"])
+        self.assertEqual(run.call_args[0][0], ["open", "-R", str(Path("/Users/x/Scans"))])
 
     def test_windows_selects_the_folder_and_starts_no_file(self):
         with mock.patch.multiple(desktop, MAC=False, WINDOWS=True), mock.patch.object(desktop.subprocess, "run") as run, \

@@ -714,11 +714,13 @@ class AnInfraredPassOfItsOwn(unittest.TestCase):
             with self.assertRaises(driver.Refused) as refused:
                 d.strip_frames(Path(folder) / "a", [{**base, "dpi": 1200}])
             self.assertIn("without the infrared light", str(refused.exception))
+            d.close()  # the log of the open strip: Windows would not remove its folder
         with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, TRIAL):
             io, d = self.strip(folder)
             d.strip_preview(Path(folder) / "preview")
             with self.assertRaises(driver.Refused):
                 d.strip_frames(Path(folder) / "a", [{**base, "dpi": 300}])   # not a resolution of an infrared pass
+            d.close()
         from test_framescan import Model
         with self.assertRaises(ValueError) as no_light:   # the 135
             framescan.FramePasses(Model(), None, [{"first_line": 3338, "lines": 500, "exposure": 1, "infrared": True, "dpi": 1200}])
@@ -861,6 +863,8 @@ class InfraredInTheEditorsScan(unittest.TestCase):
             self.assertEqual((int(stored[18999].max()), int(stored[19000 + lines].max())), (0, 0))
             self.assertTrue((stored[19000:19000 + lines] == 7).all())
             self.assertFalse(joins.join_infrared(out, None, [19000], {}))  # no part left: nothing is written
+            del stored  # mapped, and the log of the strip left open: Windows would not remove the folder
+            d.close()
 
     def test_lines_of_a_pass_put_on_the_picture(self):
         from optiscan.picture import infrared

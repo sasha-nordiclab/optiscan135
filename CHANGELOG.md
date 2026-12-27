@@ -23,6 +23,10 @@ Settings › General › About and in `optiscan --version`.
 - **A slow disk holds up the scanner less** (135 and 135i). The lines, and the log of a 135i, were written to the disk between two reads, and a
   write now and then takes a third of a second or more, which kept the scanner waiting. In a quick infrared pass that can leave the holder a
   frame off. They are now written beside the reading. Tried on models of the scanners only. Reported by sipkewoudstra.
+- **Windows**: folders inside the home folder are shown from "~" again, and when run from source a folder with an umlaut in its name
+  can be chosen. Not run on Windows yet. Reported by sipkewoudstra.
+- For developers: the tests run two at a time on a computer with less than 12 GB of memory, and several no longer hold files open or assume
+  a Mac's paths and encoding (first repairs for Windows, not tried there).
 
 ## 0.3.5 (2026-12-26)
 

@@ -30,17 +30,20 @@ COMMIT_FILE = "commit.txt"  # in an application: the commit it was built from, "
 
 def _head(git: Path) -> str:
     """The commit the checkout with the folder (or, in a worktree, the file) `git` stands on, "" when it is not there."""
+    def said(path: Path) -> str:
+        return path.read_text(encoding="utf-8")  # as git writes paths and branch names, whatever the system's encoding
+
     if git.is_file():
-        git = git.parent / git.read_text().partition(":")[2].strip()
-    head = (git / "HEAD").read_text().strip()
+        git = git.parent / said(git).partition(":")[2].strip()
+    head = said(git / "HEAD").strip()
     if not head.startswith("ref: "):
         return head
     ref, shared = head[5:], git / "commondir"
-    common = git / shared.read_text().strip() if shared.is_file() else git
+    common = git / said(shared).strip() if shared.is_file() else git
     for folder in (git, common):
         if (folder / ref).is_file():
-            return (folder / ref).read_text().strip()
-    packed = (common / "packed-refs").read_text().splitlines()
+            return said(folder / ref).strip()
+    packed = said(common / "packed-refs").splitlines()
     return next((line.split()[0] for line in packed if line.endswith(" " + ref)), "")
 
 

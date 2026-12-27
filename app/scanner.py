@@ -169,12 +169,6 @@ def sentence(text: str) -> str:
     return f"{text[:1].upper()}{text[1:]}."
 
 
-def home_text(path: Path) -> str:
-    """The folder with the home folder written as ~."""
-    text, home = str(path), str(Path.home())
-    return "~" + text[len(home):] if text == home or text.startswith(home + "/") else text
-
-
 def notify_end(scans: Path, seconds: float, text: str) -> None:
     """The system's notification that work of `seconds` has ended, when the person switched it on (Settings › General,
     "notify" in editor.json) and it took long enough to go away from."""
@@ -321,7 +315,7 @@ class Station(LivePicture):
                     "hand_picture": self._picture.about() if self._picture else None,  # its rows: hand_rows
                     "notes": list(self._notes), "stopping": self._stopping and self._busy is not None,
                     "inside": self._inside,  # the holder is left somewhere inside, and Eject is what comes next
-                    "folder": str(self._folder) if self._folder else None, "folder_text": home_text(self._folder) if self._folder else None}
+                    "folder": str(self._folder) if self._folder else None, "folder_text": desktop.folder_text(self._folder) if self._folder else None}
 
     # ---- the buttons: each returns False if a job is running ----
     def connect(self) -> bool:

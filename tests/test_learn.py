@@ -2,6 +2,7 @@
 corrections reckoned from them, and that no picture changes before the person applies them. Every example here is made
 up; the pass is the small one of tests/test_open_speed.py."""
 
+import gc
 import io
 import json
 import sys
@@ -233,6 +234,7 @@ class Bed(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        self.addCleanup(gc.collect)  # Windows removes no file that is mapped: what mocks and errors keep in a cycle goes first
         self.scans = Path(tmp.name) / "scans"
         self.scans.mkdir()
         p = mock.patch.object(scanner, "SCANS", self.scans)

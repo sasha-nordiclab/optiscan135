@@ -127,7 +127,7 @@ for (const f of process.argv.slice(1)) {
 }
 console.log(JSON.stringify(bad));"""
         files = sorted(str(f) for f in STATIC.glob("*.js"))
-        out = subprocess.run(["node", "-e", check, *files], capture_output=True, text=True, timeout=60)
+        out = subprocess.run(["node", "-e", check, *files], capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(json.loads(out.stdout or "null"), [], out.stderr)
 
 
@@ -139,7 +139,7 @@ class PathTests(unittest.TestCase):
         paths = {"/Users/a/Scans/20261222-044407": "20261222-044407", "~/Scans/": "Scans", "20261222-044407": "20261222-044407",
                  "C:\\Users\\a\\Scans\\20261222-044407": "20261222-044407", "C:\\Scans\\": "Scans", "/": "/"}
         run = SCRIPTS["paths.js"].replace("export const", "const") + "console.log(JSON.stringify(JSON.parse(process.argv[1]).map(lastPart)));"
-        out = subprocess.run(["node", "-e", run, json.dumps(list(paths))], capture_output=True, text=True, timeout=60)
+        out = subprocess.run(["node", "-e", run, json.dumps(list(paths))], capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(json.loads(out.stdout or "null"), list(paths.values()), out.stderr)
 
     def test_no_script_takes_a_path_apart_by_itself(self):
@@ -217,7 +217,7 @@ class ScannerPanelTests(unittest.TestCase):
         select = need(self, "set-passorder")
         self.assertTrue(select.inside(need(self, "set-general")))
         self.assertEqual([o.attrs.get("value") for o in under(select, "option")], ["both", "forward"])
-        settings = (ROOT / "app/static/settings.js").read_text()
+        settings = (ROOT / "app/static/settings.js").read_text(encoding="utf-8")
         self.assertIn('setPref("passorder", $("set-passorder").value)', settings)
         self.assertIn('pref("passorder", "both") === "forward"', settings)
 
@@ -226,7 +226,7 @@ class ScannerPanelTests(unittest.TestCase):
         select = need(self, "set-motorstep")
         self.assertTrue(select.inside(need(self, "set-general")))
         self.assertEqual([o.attrs.get("value") for o in under(select, "option")], ["vendor", "fine"])
-        settings = (ROOT / "app/static/settings.js").read_text()
+        settings = (ROOT / "app/static/settings.js").read_text(encoding="utf-8")
         self.assertIn('setPref("motorstep", $("set-motorstep").value)', settings)
         self.assertIn('pref("motorstep", "vendor") === "fine"', settings)
 
@@ -297,7 +297,7 @@ class ScannerPanelTests(unittest.TestCase):
         """After Eject nothing is asked (New strip is its own button); frames chosen again are warned about beside Scan."""
         for gone in ("sc-next", "sc-next-new", "sc-next-same"):
             self.assertIsNone(by_id(gone), gone)
-        self.assertNotIn("same-film", (STATIC / "scanner.js").read_text())
+        self.assertNotIn("same-film", (STATIC / "scanner.js").read_text(encoding="utf-8"))
         in_order(self, [need(self, "sc-frames-note"), need(self, "sc-replace"), need(self, "sc-frames-go")], "note, warning, Scan")
         self.assertTrue(need(self, "sc-replace").inside(need(self, "sc-frames")))
 
@@ -352,7 +352,7 @@ class WordsTests(unittest.TestCase):
     def test_scans_made_before_can_be_opened(self):
         """The Scans side tab has the list of scans; the corrections of the scan on screen are kept before another is opened."""
         self.assertNotIn("hidden", need(self, "scans").attrs)
-        js = (STATIC / "scanner.js").read_text()
+        js = (STATIC / "scanner.js").read_text(encoding="utf-8")
         self.assertIn("openOnServer({ name: v, earlier: true })", js)
         for i in ("scan-list", "open-scan", "open-folder"):
             self.assertTrue(need(self, i).inside(need(self, "scans")))
@@ -361,7 +361,7 @@ class WordsTests(unittest.TestCase):
         """The Settings window keeps its size whichever page is shown, so that its header does not move, and never outgrows the
         window: a height fixed in pixels would stand over the edge of a short one, so it is capped by the viewport, and the page
         inside (not the window) scrolls."""
-        css = (STATIC / "style.css").read_text()
+        css = (STATIC / "style.css").read_text(encoding="utf-8")
         rule = css[css.index("#settings {"):].split("}")[0]
         self.assertRegex(rule, r"\n?\s*height: min\(\d+px, calc\(100vh - \d+px\)\)", "a height, capped by the viewport")
         self.assertNotIn("max-height", rule)
@@ -385,7 +385,7 @@ class WordsTests(unittest.TestCase):
         """General shows the scans folder with Choose, Default and Show, as the Mac app's menu item did before it was removed."""
         for i in ("set-folder", "set-folder-before", "set-folder-choose", "set-folder-default", "set-folder-show"):
             self.assertTrue(need(self, i).inside(need(self, "set-general")), i)
-        js = (STATIC / "settings.js").read_text()
+        js = (STATIC / "settings.js").read_text(encoding="utf-8")
         self.assertIn("chooseScans({})", js)
         self.assertIn("chooseScans({ default: true })", js)
         self.assertIn("/api/scans/folder", js)
@@ -404,7 +404,7 @@ class WordsTests(unittest.TestCase):
 
     def test_update_check_follows_the_setting_and_links_go_through_the_server(self):
         """settings.js asks /api/update only unless the setting is off; links open through /api/link, not from the page."""
-        js = (STATIC / "settings.js").read_text()
+        js = (STATIC / "settings.js").read_text(encoding="utf-8")
         self.assertIn('if (pref("updates", true) !== false) checkUpdate(false);', js)
         self.assertEqual(js.count("/api/update"), 1)
         self.assertIn("/api/link", js)
@@ -415,16 +415,16 @@ class WordsTests(unittest.TestCase):
 
     def test_cut_loupe_keeps_clear_of_the_bar(self):
         """The loupe's place is the shared loupeSpot, which keeps it below the bar of buttons; the Cut table does not place it itself."""
-        bar = (STATIC / "viewbar.js").read_text()
+        bar = (STATIC / "viewbar.js").read_text(encoding="utf-8")
         self.assertIn("export const BAR", bar)
         self.assertIn("within(ly, BAR,", bar)
-        cut = (STATIC / "cutview.js").read_text()
+        cut = (STATIC / "cutview.js").read_text(encoding="utf-8")
         self.assertIn("loupeSpot(x, y, r)", cut)
         self.assertNotIn("x + 22", cut)
 
     def test_cut_frame_clears_the_bar_at_every_size(self):
         """The Cut table's frame is placed below the bar (TOP) in every size, not only when shown whole, so that its first lines can be scrolled clear of the buttons."""
-        js = (STATIC / "cutview.js").read_text()
+        js = (STATIC / "cutview.js").read_text(encoding="utf-8")
         self.assertIn("(r.height - TOP) / h", js)
         self.assertIn("const middle = ", js)
 
@@ -432,17 +432,17 @@ class WordsTests(unittest.TestCase):
         """The Cut table's picture carries no hint, as the Scan view's: it would lie over the frame beside the loupe."""
         self.assertEqual(need(self, "cut-view").attrs.get("data-tip"), "")
         self.assertNotIn("title", need(self, "cut-view").attrs)
-        self.assertIn('stage.dataset.tip = ""', (STATIC / "cutview.js").read_text())
+        self.assertIn('stage.dataset.tip = ""', (STATIC / "cutview.js").read_text(encoding="utf-8"))
 
     def test_empty_scan_view_does_not_offer_opening_scans(self):
         """Opening scans is put away: the empty Scan view must not say so."""
-        self.assertNotIn("or open a scan", (STATIC / "scanview.js").read_text())
+        self.assertNotIn("or open a scan", (STATIC / "scanview.js").read_text(encoding="utf-8"))
 
     def test_cut_view_shares_the_scan_views_bar(self):
         """The Cut table's large view has the Scan view's buttons from viewbar.js."""
-        js = (STATIC / "cutview.js").read_text()
+        js = (STATIC / "cutview.js").read_text(encoding="utf-8")
         self.assertIn('from "./viewbar.js"', js)
-        self.assertIn('from "./viewbar.js"', (STATIC / "scanview.js").read_text())
+        self.assertIn('from "./viewbar.js"', (STATIC / "scanview.js").read_text(encoding="utf-8"))
         self.assertIn('"cut-zoom"', js)
         self.assertIn("cut-loupe-on", js)
 
@@ -705,7 +705,7 @@ $("closing-keep").onclick(); work = {}; await new Promise((r) => setTimeout(r, 1
 clearInterval(watch);
 console.log(JSON.stringify({ said, waited, shut, plain, last, kept }));
 """
-        done = subprocess.run(["node", "--input-type=module", "-"], input=code, capture_output=True, text=True, timeout=60)
+        done = subprocess.run(["node", "--input-type=module", "-"], input=code, capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(done.stderr, "")
         got = json.loads(done.stdout)
         self.assertEqual(got["said"], [["Frames are being exported. Closing now leaves the frames not written yet out.", False, False],
@@ -725,7 +725,7 @@ const said = (s) => { tellClosing(s); return nodes["closing-ask-text"].textConte
 console.log(JSON.stringify([true, false].map((by_hand) => ["scan", "prepare", "frames"].map((busy) => said({ by_hand, busy })))
   .concat([[said({ busy: "scan", work: { export: true } }), said({ busy: "scan", work: { dust: true } })]])));
 """
-        done = subprocess.run(["node", "--input-type=module", "-"], input=code, capture_output=True, text=True, timeout=60)
+        done = subprocess.run(["node", "--input-type=module", "-"], input=code, capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(done.stderr, "")
         hand, driven, (export, dust) = json.loads(done.stdout)
         self.assertTrue(export.endswith("The export is finished too."), export)
@@ -755,7 +755,7 @@ for (const [W, H] of [[680, 520], [1040, 790], [1900, 1300]]) for (const [dw, dh
   }
 console.log(JSON.stringify(out));
 """
-        done = subprocess.run(["node", "--input-type=module", "-"], input=code, capture_output=True, text=True, timeout=60)
+        done = subprocess.run(["node", "--input-type=module", "-"], input=code, capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(done.stderr, "")
         self.assertEqual(json.loads(done.stdout), [])
 
@@ -848,7 +848,7 @@ const rest = async () => { do await new Promise((r) => setTimeout(r, 20)); while
 """ + part + steps + """
 console.log(JSON.stringify({ log, note: $("cut-note").textContent }));
 """
-        out = subprocess.run(["node", "--input-type=module", "-e", run], capture_output=True, text=True, timeout=30)
+        out = subprocess.run(["node", "--input-type=module", "-e", run], capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(out.returncode, 0, out.stderr)
         return json.loads(out.stdout)
 
@@ -901,12 +901,12 @@ const press = (k) => key({ key: k, preventDefault() {} });
 press("Delete"); press("Backspace"); const during = gone.length; open = false; press("Delete");
 console.log(JSON.stringify([during, gone]));
 """
-        out = subprocess.run(["node", "--input-type=module", "-e", run], capture_output=True, text=True, timeout=30)
+        out = subprocess.run(["node", "--input-type=module", "-e", run], capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(json.loads(out.stdout), [0, [2]])
 
     def test_a_change_names_the_scan_it_was_made_on(self):
-        dust = (STATIC / "dust.html").read_text()
+        dust = (STATIC / "dust.html").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r"fetch\(API[^)]*method: '(?:PUT|POST)'", dust), ["fetch(API + 'stop', { method: 'POST'"])
         self.assertIn("`${url}?scan=${encodeURIComponent(scanName)}`", SCRIPTS["cut.js"])
 
@@ -922,7 +922,7 @@ dropPreview({ holder: false, busy: null }, { holder: true });
 const ejected = told.splice(0); resetLive();
 console.log(JSON.stringify([ejected, told]));
 """
-        out = subprocess.run(["node", "--input-type=module", "-e", code], capture_output=True, text=True, timeout=30)
+        out = subprocess.run(["node", "--input-type=module", "-e", code], capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(json.loads(out.stdout), [["optiscan:live-reset"], ["optiscan:live-reset", "optiscan:pass-start"]])
         self.assertIn('addEventListener("optiscan:live-reset"', SCRIPTS["scanview.js"])
@@ -935,13 +935,13 @@ console.log(JSON.stringify([ejected, told]));
         tabs = SCRIPTS["tabs.js"]
         self.assertIn("dustShown?.(", tabs)
         self.assertNotIn('removeAttribute("src")', tabs)
-        page = (STATIC / "dust.html").read_text()
+        page = (STATIC / "dust.html").read_text(encoding="utf-8")
         self.assertIn("window.dustShown = async n =>", page)
         self.assertIn("if (!b.width) return;", page)  # nothing is measured while the window is hidden
         self.assertIn("if (b.children[1].textContent != says)", page)  # frames cut anew: the cards say their new numbers
 
     def test_the_pass_strip_is_put_away_in_edit_only(self):
-        css = (STATIC / "style.css").read_text()
+        css = (STATIC / "style.css").read_text(encoding="utf-8")
         self.assertIn("#app.tab-edit:has(#strip.off)", css)
         self.assertNotIn("#app:has(#strip.off)", css)
 
@@ -955,12 +955,12 @@ console.log(JSON.stringify([ejected, told]));
 
     def test_the_look_is_chosen_in_the_settings(self):
         """Colours are variables of look.css; the settings window and the Mac menu choose between Mac and High Contrast."""
-        css = (STATIC / "look.css").read_text()
+        css = (STATIC / "look.css").read_text(encoding="utf-8")
         for word in ('html[data-look="contrast"]', "--accent:", "--surround:"):
             self.assertIn(word, css)
-        self.assertNotIn("#ed6b21", (STATIC / "style.css").read_text())  # no orange left
-        self.assertIn('data-look="mac"', (STATIC / "index.html").read_text())
-        self.assertIn('data-look="mac"', (STATIC / "dust.html").read_text())
+        self.assertNotIn("#ed6b21", (STATIC / "style.css").read_text(encoding="utf-8"))  # no orange left
+        self.assertIn('data-look="mac"', (STATIC / "index.html").read_text(encoding="utf-8"))
+        self.assertIn('data-look="mac"', (STATIC / "dust.html").read_text(encoding="utf-8"))
         self.assertEqual([o.attrs.get("value") for o in need(self, "set-look").children if o.tag == "option"], ["mac", "contrast"])
         self.assertIn('setPref("look"', SCRIPTS["settings.js"])
 
@@ -1245,7 +1245,7 @@ const then = sent.length - first;
 fail = true; error("again");
 console.log(JSON.stringify({ first, then, one: sent[0], size: JSON.stringify(sent[0][2]).length, last: sent.slice(first).map((s) => s[2].message) }));
 """
-        out = subprocess.run(["node", "--input-type=module", "-e", run], capture_output=True, text=True, timeout=30)
+        out = subprocess.run(["node", "--input-type=module", "-e", run], capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(out.returncode, 0, out.stderr)
         got = json.loads(out.stdout)
         self.assertEqual((got["first"], got["then"]), (6, 3))

@@ -3,6 +3,7 @@ the windows that stayed, begins with the frame that was moved, gives up an openi
 cache of cuts no longer in use; full-size crops with no lock held, kept, and given up when a newer one is asked for;
 app/static/cut.js, cutview.js, detail.js): the pictures and numbers are those of a scan made from nothing."""
 
+import gc
 import http.client
 import json
 import os
@@ -57,6 +58,7 @@ class Table(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(gc.collect)  # Windows removes no file that is mapped: what mocks and errors keep in a cycle goes first
         self.scans = Path(self.tmp.name) / "scans"
         self.folder = self.film("film", WINDOWS)
         p = mock.patch.object(scanner, "SCANS", self.scans)
@@ -507,7 +509,7 @@ class Crops(Table):
 
 class Page(unittest.TestCase):
     def test_the_cut_view_drops_what_nobody_waits_for_and_does_not_wait_itself(self):
-        js = (STATIC / "cutview.js").read_text()
+        js = (STATIC / "cutview.js").read_text(encoding="utf-8")
         self.assertIn("AbortController", js)
         self.assertIn("&for=cut", js)
         self.assertIn("&for=loupe", js)
@@ -523,7 +525,7 @@ class Page(unittest.TestCase):
         self.assertNotIn('soft.style.visibility = "hidden"; busy(); later(100', js)
 
     def test_the_cut_table_sends_a_change_at_once_and_shows_each_frame_as_it_comes(self):
-        js = (STATIC / "cut.js").read_text()
+        js = (STATIC / "cut.js").read_text(encoding="utf-8")
         self.assertIn("const POLL = 150;", js)
         self.assertIn("res.status !== 503", js)  # sent again while the server cannot take it, not held back until the last cut is made
         self.assertNotIn("await untilReady();\n      if (pending) continue;", js)
@@ -534,7 +536,7 @@ class Page(unittest.TestCase):
         self.assertIn("if (whole.failed)", js)
 
     def test_the_detail_view_of_edit_asks_only_for_the_newest_picture(self):
-        js = (STATIC / "detail.js").read_text()
+        js = (STATIC / "detail.js").read_text(encoding="utf-8")
         self.assertIn("AbortController", js)
         self.assertIn("asking?.abort()", js)
         self.assertIn("&for=edit", js)

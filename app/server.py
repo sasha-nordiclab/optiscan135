@@ -728,7 +728,7 @@ class Handler(BaseHTTPRequestHandler):
         if SETTINGS_FILE is not None:
             try:
                 SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
-                doc = json.loads(SETTINGS_FILE.read_text()) if SETTINGS_FILE.is_file() else {}
+                doc = json.loads(SETTINGS_FILE.read_text(encoding="utf-8")) if SETTINGS_FILE.is_file() else {}
                 doc = doc if isinstance(doc, dict) else {}
                 doc["scans"] = str(folder)
                 atomic.write(SETTINGS_FILE, json.dumps(doc, indent=1))

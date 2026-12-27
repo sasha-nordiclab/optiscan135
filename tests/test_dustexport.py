@@ -3,6 +3,7 @@ it always was, a marked frame is repaired once and the patch laid into every for
 through an edit, a turn, the other side of the film and a new cut. On a made-up 300 dpi pass, with a fill that is not
 the model."""
 
+import gc
 import inspect
 import io
 import json
@@ -80,6 +81,7 @@ class Bed(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(gc.collect)  # Windows removes no file that is mapped: what mocks and errors keep in a cycle goes first
         self.scans = Path(self.tmp.name) / "scans"
         self.folder = self.scans / "film"
         self.folder.mkdir(parents=True)
@@ -703,7 +705,7 @@ class Page(unittest.TestCase):
     STATIC = ROOT / "app" / "static"
 
     def read(self, name):
-        return (self.STATIC / name).read_text()
+        return (self.STATIC / name).read_text(encoding="utf-8")
 
     def test_the_export_asks_how_far_it_is_and_says_what_was_not_repaired(self):
         js = self.read("export.js")

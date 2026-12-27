@@ -214,7 +214,7 @@ class Page(unittest.TestCase):
     """The text of the page's scripts."""
 
     def test_the_dust_page_looks_at_the_answer_of_a_save(self):
-        page = (STATIC / "dust.html").read_text()
+        page = (STATIC / "dust.html").read_text(encoding="utf-8")
         save = page[page.index("function save(more)"):page.index("function undo()")]
         self.assertIn(".catch(() => null)", save)  # no answer at all
         self.assertIn("ok = !!r && r.ok", save)
@@ -229,7 +229,7 @@ class Page(unittest.TestCase):
     def test_the_dust_page_sends_one_save_at_a_time_and_repair_waits_for_it(self):
         """Two savings on their way together could reach the editor in the other order and leave it with the older marks
         (review of 2026-12-24): one PUT at a time, of a frame only its last change, and Repair asks after the last one."""
-        page = (STATIC / "dust.html").read_text()
+        page = (STATIC / "dust.html").read_text(encoding="utf-8")
         save = page[page.index("function save(more)"):page.index("function undo()")]
         self.assertIn("waiting.set(frame,", save)
         self.assertIn("return sending ??= send();", save)
@@ -238,14 +238,14 @@ class Page(unittest.TestCase):
         self.assertLess(repair.index("await sending;"), repair.index("fetch(ours('repair/' + n)"))
 
     def test_dust_opens_on_the_frame_of_the_scan_not_on_its_number_on_the_film(self):
-        tabs = (STATIC / "tabs.js").read_text()
+        tabs = (STATIC / "tabs.js").read_text(encoding="utf-8")
         line = next(v for v in tabs.splitlines() if "dust.src = " in v)
         self.assertIn("on.dataset.n", line)
         self.assertNotIn("textContent", line)
         self.assertIn('document.querySelector("#filmstrip .card.on")', tabs)
-        main = (STATIC / "main.js").read_text()
+        main = (STATIC / "main.js").read_text(encoding="utf-8")
         self.assertIn("card.dataset.n = f.number", main)  # what the card carries
-        page = (STATIC / "dust.html").read_text()
+        page = (STATIC / "dust.html").read_text(encoding="utf-8")
         self.assertIn("open(Math.min(Math.max(want, 1), info.frames))", page)  # read as the number of the frame in the scan
 
 

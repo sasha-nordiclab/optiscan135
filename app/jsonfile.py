@@ -19,7 +19,7 @@ def read(path: Path) -> dict:
     """What the file says; {} when it is not there, cannot be read or holds something else than names and values.
     Someone else may have made it, so what is in it is still to be looked at."""
     try:
-        doc = json.loads(Path(path).read_text())
+        doc = json.loads(Path(path).read_text(encoding="utf-8"))  # not the system's (cp1252 on Windows)
     except (OSError, ValueError):
         return {}
     return doc if isinstance(doc, dict) else {}

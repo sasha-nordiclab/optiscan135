@@ -35,9 +35,11 @@ def choose_folder(prompt: str) -> Path | None:
                               capture_output=True, text=True)
         picked = done.stdout.strip() if done.returncode == 0 else None
     elif WINDOWS:
-        script = ("Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; "
+        script = ("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "  # else a name with an umlaut comes in another code page than Python reads
+                  "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; "
                   f"$d.Description = '{prompt}'; if ($d.ShowDialog() -eq 'OK') {{ $d.SelectedPath }}")
-        done = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", script], capture_output=True, text=True)
+        done = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", script], capture_output=True, text=True,
+                              encoding="utf-8-sig", errors="replace")
         picked = done.stdout.strip() if done.returncode == 0 else None
     elif shutil.which("zenity"):
         done = subprocess.run(["zenity", "--file-selection", "--directory", f"--title={prompt}"], capture_output=True, text=True)
@@ -225,6 +227,15 @@ def notify(text: str) -> None:
         except (OSError, subprocess.SubprocessError):
             pass
     threading.Thread(target=show, daemon=True, name="notify").start()
+
+
+def folder_text(path: Path, home: Path | None = None) -> str:
+    """The folder as the person is shown it, with the home folder written as ~. The two are compared as paths, so that
+    the separators of Windows and its indifference to the case of names are those of the system."""
+    home = Path.home() if home is None else home
+    if home.parent == home or not path.is_relative_to(home):  # no home folder of its own (a service on Linux): as it is
+        return str(path)
+    return str(type(path)("~", path.relative_to(home)))
 
 
 def show_folder(path: Path) -> None:

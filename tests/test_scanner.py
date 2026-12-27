@@ -1492,6 +1492,7 @@ class JoinedWidth(unittest.TestCase):
             self.assertEqual((out / "pass.raw").stat().st_size, whole * frames.WIDTH * 6)
             got = np.memmap(out / "pass.raw", dtype="<u2", mode="r").reshape(whole, frames.WIDTH, 3)
             self.assertTrue((got[whole - 4:] == 7).all() and not got[whole - 5].any())
+            del got  # mapped: Windows would not remove the folder
 
 
 class Placement(unittest.TestCase):

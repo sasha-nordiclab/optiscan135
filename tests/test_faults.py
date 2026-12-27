@@ -327,6 +327,7 @@ class InTheDriver(unittest.TestCase):
         with mock.patch.object(wide, "CHUNK", 8), mock.patch.object(wide, "corrected", no_room), self.assertRaises(driver.NotDeveloped) as raised:
             driver.Driver.over(model, sleep=model.sleep, clock=model.clock).scan_frames(later, FRAME_PASSES, sensor_speed=1)
         self.assertIsInstance(raised.exception.__cause__, MemoryError)
+        del raised  # its traceback holds the sensor file mapped, which Windows would then not remove; the application keeps no such error
         self.assertFalse((later / "frame-1.raw").exists())  # no half of a frame that would pass for a whole one
         self.assertEqual(json.loads((later / "passes.json").read_text())["whole"], [1, 2])
         self.assertEqual(driver.develop_whole(later), [1, 2])

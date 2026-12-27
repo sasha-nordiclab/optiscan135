@@ -179,7 +179,7 @@ class Page(unittest.TestCase):
     """The text of the page's script."""
 
     def test_all_frames_waits_for_the_last_saving_and_locks_the_other_buttons(self):
-        page = (ROOT / "app" / "static" / "dust.html").read_text()
+        page = (ROOT / "app" / "static" / "dust.html").read_text(encoding="utf-8")
         body = re.search(r"async function repairAll\(\) \{(.*?)\n(?://|async)", page, re.S).group(1)
         self.assertLess(body.index("lock(true)"), body.index("await sending"))
         self.assertLess(body.index("await sending"), body.index("fetch(ours('repair'), { method: 'POST' })"))
