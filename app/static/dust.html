@@ -428,7 +428,13 @@ const PLACES = { BracketLeft: '[', BracketRight: ']', Minus: '-', Equal: '=' };
 function keyOf(e) { const k = (e.key || '').toLowerCase();
   if (k.length > 1 || /^[a-z0-9 \[\]_=+-]$/.test(k)) return k;
   return PLACES[e.code] || (/^Key[A-Z]$/.test(e.code || '') ? e.code[3].toLowerCase() : k); }
-onkeydown = e => { const k = keyOf(e), steps = mode != 'whole';
+// the editor's keys that work in every window (keys.js, settings.js) are asked first, and tell this one what to do
+window.dustStep = by => { const n = frame + by; if (info && !info.error && n >= 1 && n <= info.frames) open(n); };
+window.dustView = what => { const d = { left: [1, 0], right: [-1, 0], up: [0, 1], down: [0, -1] }[what], z = { in: zoom * 1.25, out: zoom / 1.25, full: devicePixelRatio }[what];
+  if (what == 'whole') fit(); else if (z) zoomAt(c.width / 2, c.height / 2, z); else if (d) { ox += d[0] * c.width * .2; oy += d[1] * c.height * .2; } draw(); };
+window.dustPress = id => $(id).click();
+onkeydown = e => { if (window.parent !== window && window.parent.optiscanKey?.(e)) { e.preventDefault(); return; }
+  const k = keyOf(e), steps = mode != 'whole';
   if (e.metaKey || e.ctrlKey) { if (k == 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); } return; }
   alt = e.altKey;
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();

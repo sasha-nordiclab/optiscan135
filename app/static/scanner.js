@@ -7,6 +7,7 @@
 // (snapshot "limits"), a scanner whose holder is pushed by hand (an 8200i, an 8300i) what a frame can have ("offers").
 import { lastPart } from "./paths.js";
 import { pref, setPref } from "./prefs.js";
+import { action } from "./settings.js";
 
 const $ = (id) => document.getElementById(id);
 const get = async (url) => {
@@ -621,9 +622,7 @@ function apply(s) {
   const pressed = s.button?.serial ?? 0;
   if (seenButton !== undefined && pressed !== seenButton && !busy) {
     const action = s.button.name === "eject" ? "eject" : buttonActions()[s.button.name];  // Eject is not the person's to set
-    const b = $((s.by_hand ? { preview: "sc-hand-preview", scan: "sc-hand-scan" } : { eject: "sc-eject", preview: "sc-preview", scan: "sc-frames-go" })[action] || "");
-    // a preview that waits to be shown is what the press is about: its frames are the ones to scan
-    if (b && !b.disabled) (held?.preview ? takeHeld() : Promise.resolve()).then(() => setTimeout(() => b.click()));
+    pressFor(action);
   }
   seenButton = pressed;
   if (opening) {
@@ -639,6 +638,35 @@ function apply(s) {
   } else if (!before && s.unopened && !busy) hold(s);  // the page was loaded anew meanwhile
   if (held && !busy && !inPlace && tabNow() === "scan") takeHeld();
 }
+
+// The page's button for "preview", "scan" or "eject" pressed for the person, by a button of the scanner or by a key. False: it cannot be pressed now.
+function pressFor(what) {
+  const b = $((snap?.by_hand ? { preview: "sc-hand-preview", scan: "sc-hand-scan" } : { eject: "sc-eject", preview: "sc-preview", scan: "sc-frames-go" })[what] || "");
+  if (!b || b.disabled) return false;
+  // a preview that waits to be shown is what the press is about: its frames are the ones to scan
+  (held?.preview ? takeHeld() : Promise.resolve()).then(() => setTimeout(() => b.click()));
+  return true;
+}
+// The keys of the scanner (Settings, Keys), in every window. Preview and Scan only begin: the page's buttons are Stop while a
+// pass runs, and a key pressed twice would end a scan of minutes; Stop has a key of its own. What cannot be done now
+// opens the Scan window, which shows why.
+const orShow = (did) => { if (!did) document.querySelector('#tabs [data-tab="scan"]').click(); };
+const KEY = { everywhere: true, group: "Scanner" };
+action("sc-connect", "Connect", "Alt+KeyC", () => { const b = $("sc-connect"); if (!snap?.busy && !b.disabled) b.click(); }, KEY);
+action("sc-preview", "Preview", "Alt+KeyP", () => { if (!snap?.busy) orShow(pressFor("preview")); }, KEY);
+action("sc-scan", "Scan the ticked frames", "Alt+KeyS", () => { if (!snap?.busy) orShow(pressFor("scan")); }, KEY);
+action("sc-stop", "Stop: the holder stays inside", "Alt+Period", () => { if (STOPPABLE.includes(snap?.busy) && !stopWaits()) stopNow(); }, KEY);
+action("sc-eject", "Eject", "Alt+KeyE", () => { if (!snap?.by_hand && !snap?.busy) pressFor("eject"); }, KEY);
+const row = () => (tabNow() === "scan" ? document.querySelector("#sc-frame-list .frame-row.shown") : null);
+const expose = (by) => () => {
+  const input = row()?.querySelector(".exp");
+  if (!input || input.disabled) return;
+  input.value = Math.min(+input.max, Math.max(+input.min, Math.round((+input.value + by) * 10) / 10));
+  input.dispatchEvent(new Event("input"));
+};
+action("exposure-more", "Exposure of the frame: longer", "Alt+BracketRight", expose(0.1), { ...KEY, repeat: true });
+action("exposure-less", "Exposure of the frame: shorter", "Alt+BracketLeft", expose(-0.1), { ...KEY, repeat: true });
+action("frame-optiscan", "OptiScan of the frame on or off", "Alt+KeyO", () => row()?.querySelector(".colours:not(:disabled)")?.click(), KEY);
 
 // ---------- a scan that ends while the person works in another window ----------
 // Edit, Cut, Dust and Export stay as they are: the top bar says what was scanned, and a click there, or going to Scan,

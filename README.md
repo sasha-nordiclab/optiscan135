@@ -183,6 +183,7 @@ Telling other people with this scanner about it helps as much.
 
 ## For developers
 
+- [docs/keypad.md](docs/keypad.md): the keys of the editor, and working it from a pad of keys and knobs
 - [docs/driver.md](docs/driver.md): the `optiscan` command (`status`, `start`, `load`, `scan`, …), a
   session from a checkout, and what is in which file.
 - [docs/protocol.md](docs/protocol.md): what is known about the scanner's protocol, with the source of

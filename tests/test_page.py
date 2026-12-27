@@ -786,9 +786,8 @@ console.log(JSON.stringify(out));
         for name in ("plain", "before", "fit", "cells", "layout", "mode"):
             line = next(v for v in keys.splitlines() if f'action("{name}"' in v)
             self.assertIn("here(", line, name)
-        for name in ("frame-next", "rotate-left"):  # these are for Cut too
-            line = next(v for v in keys.splitlines() if f'action("{name}"' in v)
-            self.assertNotIn("here(", line, name)
+        line = next(v for v in keys.splitlines() if 'action("rotate-left"' in v)  # this one is for Cut too
+        self.assertNotIn("here(", line)
 
     def test_the_frame_without_its_corrections_shows_only_while_it_is_held(self):
         js = SCRIPTS["main.js"]
@@ -942,10 +941,40 @@ console.log(JSON.stringify([ejected, told]));
         self.assertIn("if (!b.width) return;", page)  # nothing is measured while the window is hidden
         self.assertIn("if (b.children[1].textContent != says)", page)  # frames cut anew: the cards say their new numbers
 
-    def test_the_pass_strip_is_put_away_in_edit_only(self):
-        css = (STATIC / "style.css").read_text(encoding="utf-8")
-        self.assertIn("#app.tab-edit:has(#strip.off)", css)
-        self.assertNotIn("#app:has(#strip.off)", css)
+    def test_the_pass_strip_is_not_in_edit(self):
+        """Edit has the frames along the bottom; the pass is the column of Scan and the cut table."""
+        css = read("style.css")
+        self.assertIn("#strip { display: none;", css)
+        self.assertIn("grid-template-columns: 280px 0 minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 110px", css)
+        self.assertNotIn('["strip",', SCRIPTS["settings.js"])  # nothing to hide there
+
+    def test_every_window_and_the_scanner_have_keys(self):
+        keys, scanner, settings = SCRIPTS["keys.js"], SCRIPTS["scanner.js"], SCRIPTS["settings.js"]
+        for name in ("frame-next", "frame-prev", "frame-tick", "tab-next", "tab-prev", "export-ticked", "dust-repair"):
+            self.assertIn(f'action("{name}"', keys)
+        for name in ("sc-connect", "sc-preview", "sc-scan", "sc-stop", "sc-eject"):
+            line = next(v for v in scanner.splitlines() if f'action("{name}"' in v)
+            self.assertIn("snap?.busy", line, name)  # a key pressed again neither stops a pass nor starts another
+        first = re.findall(r'"(Alt\+[A-Za-z0-9]+)"', keys + scanner)
+        self.assertEqual(len(first), len(set(first)))  # no key for two actions
+        self.assertFalse([v for v in first if re.fullmatch(r"Alt\+Digit[1-5]", v)])  # those are the windows' (keys.js counts them out)
+        self.assertIn("window.parent.optiscanKey?.(e)", (STATIC / "dust.html").read_text(encoding="utf-8"))
+        self.assertIn("chosenKey(e)", SCRIPTS["scanview.js"])
+        self.assertIn("window.optiscanKey = ", settings)
+        for name in ("scanview.js", "cutview.js", "main.js"):
+            self.assertIn('window.addEventListener("optiscan:view"', SCRIPTS[name], name)
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_the_column_of_scan_shows_the_frames_upright(self):
+        """A place of a frame on the film and in its upright picture (scanview.js): there and back is the same place, and a
+        quarter turn clockwise takes the top left corner to the top right."""
+        js = SCRIPTS["scanview.js"]
+        code = next(line for line in js.splitlines() if line.startswith("const turnedPlace"))
+        out = subprocess.run(["node", "-e", code + """
+const back = [0, 90, 180, 270].map((t) => turnedPlace((360 - t) % 360, ...turnedPlace(t, 0.25, 0.125)));
+console.log(JSON.stringify([back, [90, 180, 270].map((t) => turnedPlace(t, 0, 0))]));"""], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(json.loads(out), [[[0.25, 0.125]] * 4, [[1, 0], [1, 1], [0, 1]]])
+        self.assertIn("window.optiscanTurn = (n) => state.settings[n]?.rotation", SCRIPTS["main.js"])
 
     def test_the_page_says_when_it_is_loading(self):
         """A line over the top bar from the first paint, and a cut change is read in place instead of a page reload."""

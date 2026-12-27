@@ -5,8 +5,9 @@ import { pref, resetPrefs, setPref } from "./prefs.js";
 const $ = (id) => document.getElementById(id);
 
 // ---------- actions and their keys ----------
-const actions = new Map();  // id -> {id, label, combo (the default), down, up, repeat}
-// `down` runs on the key; `up`, when given, on its release; `repeat`: also while the key is held.
+const actions = new Map();  // id -> {id, label, combo (the default), down, up, repeat, everywhere, group}
+// `down` runs on the key; `up`, when given, on its release; `repeat`: also while the key is held; `everywhere`: in the Dust
+// window too; `group`: its heading in the list of the settings.
 export function action(id, label, combo, down, options = {}) {
   actions.set(id, { id, label, combo, down, ...options });
 }
@@ -38,13 +39,26 @@ const tag = () => document.activeElement?.tagName || "";
 const typing = () => /^(SELECT|INPUT|TEXTAREA)$/.test(tag()) && document.activeElement.type !== "range";
 const dialogOpen = () => !!document.querySelector("dialog[open]");
 
+const chosen = (a) => a.id in pref("keys", {});
+const typesNothing = (combo) => /(Ctrl|Alt|Meta)\+|^(Shift\+)?F\d+$/.test(combo);
+// The person gave this key to an action: it goes before the keys a window has of its own (scanview.js).
+export const chosenKey = (e) => { const combo = comboOf(e); return !!combo && [...actions.values()].some((a) => chosen(a) && bound(a) === combo); };
+// A key pressed in the Dust window (dust.html): true when an action that works everywhere took it. The plain keys are that
+// window's own, unless the person gave them away.
+window.optiscanKey = (e) => {
+  if (dialogOpen()) return false;
+  const combo = comboOf(e), a = combo && [...actions.values()].find((x) => x.everywhere && bound(x) === combo);
+  if (!a || !(chosen(a) || typesNothing(combo))) return false;
+  if (!e.repeat || a.repeat) a.down();
+  return true;
+};
 window.addEventListener("keydown", (e) => {
   if (dialogOpen()) return;
   const combo = comboOf(e);
   if (!combo) return;
   const a = [...actions.values()].find((x) => bound(x) === combo);
   if (!a) return;
-  if (!e.metaKey && !e.ctrlKey && typing()) return;                              // the key belongs to the field
+  if (!e.metaKey && !e.ctrlKey && typing() && !(a.everywhere && typesNothing(combo) && !/^(text|search)$/.test(document.activeElement.type) && tag() !== "TEXTAREA")) return;  // the key belongs to the field; a list or a number just set keeps none of the keys that type nothing
   if (/(Space|Enter)$/.test(combo) && /^(BUTTON|SUMMARY)$/.test(tag())) return;  // it presses the focused button
   e.preventDefault();
   if (e.repeat && !a.repeat) return;
@@ -60,7 +74,7 @@ document.addEventListener("click", (e) => { if (e.detail > 0) e.target.closest?.
 // ---------- panels: what is shown ----------
 // ["scans", "Scans"] is left out since 2026-12-11: opening other scans is put away.
 const PANELS = [["scanner", "Scanner"], ["quality", "Scan quality"], ["sc-frames", "Frames"], ["calibration", "Calibration"], ["frames-cut", "Cut"], ["frame-section", "Frame"],
-  ["detail-section", "Detail"], ["steps-section", "Curves"], ["tools", "Cell tools"], ["strip", "Pass strip"], ["filmstrip", "Frame strip"],
+  ["detail-section", "Detail"], ["steps-section", "Curves"], ["tools", "Cell tools"], ["filmstrip", "Frame strip"],
   ["navigator", "Navigator"], ["compass", "Colour wheel"], ["cell-tags", "Dots on the cells"], ["viewbar", "View buttons"], ["status", "Status line"]];
 function applyPanels() {
   const hidden = pref("hidden", []);
@@ -78,10 +92,20 @@ const dialog = $("settings");
 let recording = null;  // the action whose key is being set
 let note = "";
 
+const GROUPS = ["Windows", "Scanner", "Frame", "Picture", "Edit", "Dust", "Export", "Program"];
 function drawKeys() {
   const body = $("set-keys-body");
   body.replaceChildren();
-  for (const a of actions.values()) {
+  let group = "";
+  const listed = [...actions.values()], groups = [...new Set(listed.map((a) => a.group || "Edit"))].sort((a, b) => GROUPS.indexOf(a) - GROUPS.indexOf(b));
+  for (const a of groups.flatMap((g) => listed.filter((x) => (x.group || "Edit") === g))) {
+    if (group !== (a.group || "Edit")) {
+      group = a.group || "Edit";
+      const head = document.createElement("tr");
+      head.innerHTML = '<th colspan="3"></th>';
+      head.firstChild.textContent = group;
+      body.append(head);
+    }
     const key = bound(a), row = document.createElement("tr");
     row.innerHTML = `<td></td><td><button class="key" title="Click, then press the new key"></button></td><td><button class="small" title="No key">×</button><button class="small" title="Back to the default">↺</button></td>`;
     row.children[0].textContent = a.label;
@@ -448,7 +472,7 @@ $("set-reset").onclick = async () => {
   location.reload();
 };
 
-action("settings", "Settings", "Meta+Comma", openSettings);
-action("panels", "Side panels on/off", "Tab", togglePanels);
+action("settings", "Settings", "Meta+Comma", openSettings, { everywhere: true, group: "Program" });
+action("panels", "Side panels on/off", "Tab", togglePanels, { group: "Program" });
 showPage("keys");
 applyPanels();

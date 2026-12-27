@@ -508,6 +508,22 @@ What it was compared with, on the author's own edits (read only):
 The addresses of the small pictures (`thumb.jpg`, `strip.jpg`) carry `v`, which changes with what the picture is made
 from; with it the server lets the browser keep them for an hour (`server.kept`), without it they are asked for anew.
 
+## The column of Scan, and Edit without a strip
+
+2026-12-27, asked for by the author. The column draws every frame of an open scan upright in its own place (`drawUpright` in
+`scanview.js`, over the picture of the pass); a landscape frame is made smaller to fit. While the scanner works the column is the rows as
+they are read. The large picture stays the pass as it was read, so zoomed into one turned frame the rectangle and a click in the column are taken
+through its turn (`inColumn`, `onFilm`); a larger part is a stretch of the film. Edit has no strip: the frames are along the bottom.
+
+## The keys
+
+- `settings.js` holds the list (`action`), `keys.js` the actions that work in every window, `scanner.js` those of the scanner, `main.js` those of
+  Edit. What a person sees of them: `docs/keypad.md`.
+- Scan (`scanview.js`) and Dust (`dust.html`) have plain keys of their own, which come first. A key the person gave to an action in the settings goes
+  before them (`chosenKey`, `optiscanKey`); in Dust only the actions marked `everywhere` are asked, as the others are not seen there.
+- The picture is moved by the event `optiscan:view`, which the view of the window shown answers.
+- The keys of Preview and Scan never stop a pass, unlike the page's buttons: a pad key pressed twice would end a scan of minutes.
+
 ## Report a Problem, and the log
 
 - The zip (`support.report`) holds report.txt (the program, the system, what the scanner said last, what is in the zip and how

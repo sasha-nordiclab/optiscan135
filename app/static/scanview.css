@@ -37,6 +37,10 @@
 #sv-loupe span { position: absolute; left: 0; bottom: 0; padding: 1px 6px; font-size: 11px; color: var(--text-hi); background: rgba(24, 24, 24, .78); border-top-right-radius: 3px; font-variant-numeric: tabular-nums; }
 #sv-loupe.wait span { color: #e0c070; }
 
+/* the frames that lie turned on the film, drawn upright over the pass of an open scan */
+#sv-upright { display: none; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#app.tab-scan #strip-box:not(.living) #sv-upright:not([hidden]) { display: block; }
+
 /* the part of the pass the large picture shows */
 #sv-patch { display: none; position: absolute; box-sizing: border-box; min-height: 3px; border: 1px solid #fff; outline: 1px solid #000; background: rgba(255, 255, 255, .12); cursor: grab; touch-action: none; z-index: 3; }
 #app.tab-scan #sv-patch:not([hidden]) { display: block; }
