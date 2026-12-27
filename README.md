@@ -162,6 +162,8 @@ If the holder ever gets stuck: switch the scanner off, wait 30 seconds, switch i
 the scanner's last state (no pictures; paths are written from `~`), shows it in the Finder and opens
 the form for a [new issue](https://github.com/sasha-nordiclab/optiscan135/issues/new/choose). Attach
 the zip and say what you did and what happened. The program never sends anything by itself.
+If something is awkward rather than broken, switch on the journal of your actions in Settings › General first: it stays on your
+computer, and the report offers to put it into the zip.
 
 Wishes and ideas go to the [issues](https://github.com/sasha-nordiclab/optiscan135/issues) too.
 What changed in each version: [CHANGELOG.md](CHANGELOG.md).

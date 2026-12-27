@@ -578,7 +578,9 @@ class EditAndExportControlsTests(unittest.TestCase):
             self.assertTrue(need(self, i).inside(ask), i)
         self.assertIn("autofocus", need(self, "report-keep").attrs)
         first, then = js.split("async function reportProblem()")[1].split("async function makeReport()")
-        self.assertIn('fetch("/api/report")', first)
+        self.assertIn('fetch(`/api/report${box.checked ? "?actions=1" : ""}`)', first)
+        self.assertIn('$("report-actions-row").hidden = held.journal !== true', first)  # the journal of actions: offered when there is one
+        self.assertTrue(need(self, "report-actions").inside(ask))
         self.assertNotIn("POST", first)
         self.assertIn('fetch("/api/report", { method: "POST"', then)
         self.assertIn("textContent: line", first)  # what the server says is never read as HTML

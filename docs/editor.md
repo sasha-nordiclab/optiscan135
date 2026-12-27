@@ -517,6 +517,11 @@ from; with it the server lets the browser keep them for an hour (`server.kept`),
 - Pressed, it first shows what the zip will hold; the zip is written after "Make the report" only.
 - The log has every scanner job asked for with its options, one refused because the scanner is busy, and the errors of the page
   (`POST /api/page-error`; the page sends at most 6 a minute, the server takes 20; the Dust window's own are not sent).
+- The journal of actions (`app/actions.py`, `app/static/actions.js`, 2026-12-27) is off until switched on in General ("journal" in
+  editor.json; the server takes nothing without it). actions.jsonl beside the log, 2 MB at most: ids of controls, values of
+  checkboxes, sliders and the lists the page itself comes with, keys outside fields, tabs, windows, hints rested on. No text of a button, nothing
+  typed; an option added later (a scan) is told by its place, and the server drops what is not a plain name. It goes into the zip only
+  while its box in the report's window is ticked (it is, when a journal is there). `tools/practice/journal.py <actions.jsonl>` reads it.
 
 ## A notification at the end, and a preview named as one
 
@@ -542,6 +547,12 @@ from; with it the server lets the browser keep them for an hour (`server.kept`),
 `python app/server.py --simulate <pass.raw>` plays a stored pass of a 135. `--simulate-model 135i`, `8200i` or `8300i` plays it as
 that model (`app/simulated.py`): with its stages and resolutions, a frame at a time where the holder is pushed by hand, and
 the infrared light.
+
+`local/appbuild/venv/bin/python tools/practice/practice.py` opens the application's own window on such a scanner with passes of some
+4 seconds (`--seconds`, `--model`), to try the whole interface (2026-12-27). Its scans are in `local/practice`, apart from the person's
+own. It keeps a journal of the run there: presses (of disabled buttons too), choices, keys, hints read, messages, refusals, and the
+person's notes (the Note button, `tools/practice/note.js`); `python3 tools/practice/journal.py` reads the newest. The actions are told by the
+application's own journal, here on from the start.
 
 ## The memory
 

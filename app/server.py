@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from optiscan import atomic, frames, models  # noqa: E402
 from optiscan.picture import chain, defects, infrared, threads  # noqa: E402
+import actions  # noqa: E402  (app/actions.py)
 import desktop  # noqa: E402  (app/desktop.py)
 import dust  # noqa: E402  (app/dust.py)
 import handover  # noqa: E402  (app/handover.py)
@@ -53,6 +54,7 @@ TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".s
 
 BODY_LIMIT = 1 << 20  # largest JSON body a request may carry
 MARKS_LIMIT = 32 << 20  # and the one with the dust marks of a frame (PUT /api/dust/marks/N): every point of every stroke
+ACTIONS_LIMIT = 256 << 10  # and one with the actions for the journal (POST /api/journal)
 PAGE_ERROR_LIMIT = 16 << 10  # and one with an error of the page (POST /api/page-error)
 
 
@@ -313,12 +315,12 @@ class Handler(BaseHTTPRequestHandler):
         return self.json({"ok": True}) if support.open_link(str(self.body().get("which"))) else self.json({"error": "no such link"}, 400)
 
     def report_contents(self, query: dict):
-        """What the zip of `report` would hold now, for the page to show before it is made."""
-        return self.json(support.contents(scanner.SCANS))
+        """What the zip of `report` would hold now, for the page to show before it is made (?actions=1: with the journal)."""
+        return self.json(support.contents(scanner.SCANS, actions=query.get("actions") == "1"))
 
     def report(self, query: dict):
         """A zip for an issue, shown in the Finder; nothing is sent."""
-        path = support.report(Handler.station.snapshot(), scans=scanner.SCANS)
+        path = support.report(Handler.station.snapshot(), scans=scanner.SCANS, actions=self.body().get("actions") is True)
         support.reveal(path)
         return self.json({"path": folder_text(path), "name": path.name})
 
@@ -700,6 +702,17 @@ class Handler(BaseHTTPRequestHandler):
         headers.update({"X-Line": got["line"], "X-Pixel": got["pixel"], "X-Lines": got["lines"], "X-Pixels": got["pixels"]})
         return self.send(body, "image/jpeg", headers=headers)
 
+    def journal(self, method: str):
+        """The journal of actions (app/actions.py): how much is kept, the page's actions added while it is switched on, or
+        all of it deleted."""
+        if method == "DELETE":
+            actions.forget()
+        elif method == "POST":
+            told = self.body(ACTIONS_LIMIT).get("events")
+            on = jsonfile.read(scanner.SCANS / scanner.PREFS_FILE).get(actions.PREF) is True
+            return self.json({"written": actions.write(told) if on else 0})
+        return self.json(actions.about())
+
     def prefs(self, method: str):
         """What the person chose in the page (keys, panels, the options of the scanner): one JSON object, kept in the scans
         folder, because the page's own storage does not outlive the address the application serves it from."""
@@ -1007,6 +1020,9 @@ PROGRAM = {
     ("GET", "work"): lambda h, query: h.json(h.work()),
     ("GET", "prefs"): lambda h, query: h.prefs("GET"),
     ("PUT", "prefs"): lambda h, query: h.prefs("PUT"),
+    ("GET", "journal"): lambda h, query: h.journal("GET"),
+    ("POST", "journal"): lambda h, query: h.journal("POST"),
+    ("DELETE", "journal"): lambda h, query: h.journal("DELETE"),
     ("GET", "learned"): lambda h, query: h.json(learn.told(scanner.SCANS)),
     ("DELETE", "learned"): lambda h, query: h.json(h.forget_learned()),
     ("GET", "infrared"): Handler.infrared,

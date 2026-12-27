@@ -208,6 +208,8 @@
     <div id="set-version" class="note" title="The version of this program and, once looked for, the newest one on GitHub"></div>
     <label class="field" title="At every start the program asks GitHub once which version is the newest and says so in the top bar when it is newer than this one. Nothing about you or your scans is sent. Off: it never asks by itself">Look for a new version at start <input type="checkbox" id="set-updates"></label>
     <div class="row"><button id="set-update-check" title="Ask GitHub now which version is the newest">Check for updates</button><button id="set-report" title="Shows what a report holds and asks first. Then writes a zip with the program's log, its version, the scanner's last state and, of an OpticFilm 135i, 8200i or 8300i, the logs of the steps sent to it (no pictures), shows it in the Finder and opens the page where a problem is reported: attach the zip there. Nothing is sent by itself">Report a problem…</button></div>
+    <label class="field" id="set-journal-row" title="Writes down which controls you press, what you choose, the keys and how long it takes, in a file on this computer. It shows where the program is in your way. Never in it: what you type, the names of scans and folders, pictures. Nothing is sent: when you report a problem, the window of the report offers to put it into the zip. Off: nothing is written down">Journal of my actions for a report <input type="checkbox" id="set-journal"></label>
+    <div class="field" id="set-journal-row-now" hidden><span id="set-journal-now" class="note"></span><button id="set-journal-delete" title="Delete the journal from this computer">Delete</button></div>
     <div class="note">OptiScan is open source, made by NordicLab and paid for by its community. <a href="#" id="set-support" title="ko-fi.com/nordiclab: opens in the browser">Support it on Ko-fi</a> · <a href="#" id="set-repo" title="The source and the releases on GitHub: opens in the browser">GitHub</a></div>
     <div class="row"><button id="set-reset" title="Keys, panels, folded sections, the options of the scanner and of the export: all as at the first start">Reset all settings</button></div>
   </div>
@@ -235,6 +237,7 @@
   window.addEventListener("unhandledrejection", (e) => tell((e.reason && e.reason.message) || e.reason, "promise", e.reason && e.reason.stack));
 })();
 </script>
+<script src="actions.js"></script>
 <script type="module" src="main.js"></script>
 <script type="module" src="scanner.js"></script>
 <script type="module" src="fold.js"></script>
@@ -265,6 +268,7 @@
   <h3 id="report-ask-title">Report a problem</h3>
   <div class="note">A zip is written on this computer and shown in its folder. It holds:</div>
   <ul id="report-ask-text"></ul>
+  <label class="field" id="report-actions-row" title="The journal switched on in Settings, General: the controls pressed, the choices, the keys. Not ticked: it stays out of the zip" hidden>Put in the journal of my actions <input type="checkbox" id="report-actions"></label>
   <div class="note">Nothing is sent by itself: you attach the zip to the report that opens in the browser.</div>
   <div class="row"><button id="report-go" title="Write the zip, show it, and open the page where a problem is reported">Make the report</button><button id="report-keep" title="Write nothing" autofocus>Cancel</button></div>
 </dialog>

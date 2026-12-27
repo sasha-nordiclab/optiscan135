@@ -250,18 +250,23 @@ $("set-support").onclick = (e) => { e.preventDefault(); link("support"); };
 $("set-repo").onclick = (e) => { e.preventDefault(); link("repo"); };
 // The person sees what the zip will hold and agrees to it before it is written (GET /api/report, support.contents).
 const report = $("report-ask");
+// The journal of actions, if one is kept, is in it while its box there is ticked, and the list says so.
 async function reportProblem() {
   let held;
-  try { held = await fetch("/api/report").then((r) => r.json()); } catch { alert("The editor did not answer"); return; }
+  const box = $("report-actions");
+  if (!report.open) box.checked = true;
+  try { held = await fetch(`/api/report${box.checked ? "?actions=1" : ""}`).then((r) => r.json()); } catch { alert("The editor did not answer"); return; }
   if (held.error) { alert(held.error); return; }
   $("report-ask-text").replaceChildren(...held.text.split("\n").filter(Boolean).map((line) => Object.assign(document.createElement("li"), { textContent: line })));
+  $("report-actions-row").hidden = held.journal !== true;
   if (!report.open) report.showModal();
 }
+$("report-actions").onchange = reportProblem;
 $("report-keep").onclick = () => report.close();
 $("report-go").onclick = () => { report.close(); makeReport(); };
 async function makeReport() {
   let out;
-  try { out = await fetch("/api/report", { method: "POST", body: "{}" }).then((r) => r.json()); } catch { alert("The editor did not answer"); return; }
+  try { out = await fetch("/api/report", { method: "POST", body: JSON.stringify({ actions: !$("report-actions-row").hidden && $("report-actions").checked }) }).then((r) => r.json()); } catch { alert("The editor did not answer"); return; }
   if (out.error) { alert(out.error); return; }
   await link("issue");
   alert(`${out.name} is shown in its folder (${out.path}).\nAttach it to the report that opened in the browser, and say what you did and what happened.`);
@@ -296,6 +301,7 @@ export function openSettings() {
   $("set-motorstep").value = pref("motorstep", "vendor") === "fine" ? "fine" : "vendor";
   $("set-updates").checked = pref("updates", true) !== false;
   drawLearning();
+  drawJournal();
   drawInfrared();
   drawMemory();
   drawGraphics();
@@ -353,6 +359,24 @@ $("set-learn-forget").onclick = async () => {
   await drawLearning("DELETE");
   window.dispatchEvent(new Event("optiscan:learn"));
 };
+// The journal of actions (General; app/actions.py): off when not said. actions.js tells the actions while it is on; what was
+// written stays when it is switched off, until Delete.
+async function drawJournal(method = "GET") {
+  const on = pref("journal", false) === true;
+  $("set-journal").checked = on;
+  let now = { actions: 0 };
+  try { now = await (await fetch("/api/journal", { method })).json(); } catch (e) { /* no answer: nothing to delete */ }
+  $("set-journal-row-now").hidden = !on && !now.actions;
+  $("set-journal-delete").hidden = !now.actions;
+  $("set-journal-now").textContent = now.actions ? `${now.actions} action${now.actions === 1 ? "" : "s"} written down, on this computer only.` : "Nothing written down yet.";
+}
+$("set-journal").onchange = async () => {
+  const on = $("set-journal").checked;
+  await setPref("journal", on);  // the server takes no action before it has this
+  window.optiscanJournal = on;
+  drawJournal();
+};
+$("set-journal-delete").onclick = () => drawJournal("DELETE");
 // A notification when a scan or repair ends (General): shown where the system can; "notify" is read by app/scanner.py (notify_end).
 async function drawNotify() {
   $("set-notify").checked = pref("notify", false) === true;

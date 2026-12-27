@@ -42,6 +42,7 @@ LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 CURL = shutil.which("curl") or "/usr/bin/curl"  # macOS and Windows 10 and newer have curl; most Linux systems too
 LOGS = desktop.logs_dir()
 LOG_NAME = "optiscan.log"
+ACTIONS_NAME = "actions.jsonl"  # the journal of actions (app/actions.py), beside the log
 LOG_LIMIT = 2_000_000  # bytes: a longer log becomes optiscan.log.1 at the next start
 CHECK_EVERY = 6 * 3600  # s: GitHub is asked again no sooner, unless the person presses the button
 # In the scans folder: a folder of every step sent to one of the models that are written to step by step, with the log
@@ -266,14 +267,18 @@ def step_logs(scans: Path | None) -> tuple[dict, int]:
     return taken, len(found) - len(taken)
 
 
-def contents(scans: Path | None = None, folder: Path = LOGS) -> dict:
+def contents(scans: Path | None = None, folder: Path = LOGS, *, actions: bool = False) -> dict:
     """What a report made now holds, for the person to read before it is made: {"text", "files": the names in the zip,
-    "bytes": of the step logs, before packing}. `scans`: the scans folder, where the step logs are."""
+    "bytes": of the step logs, before packing}. `scans`: the scans folder, where the step logs are.
+    `actions`: with the journal of actions, if there is one ("journal" says whether there is)."""
     logs = [name for name in (LOG_NAME, LOG_NAME + ".1") if (folder / name).is_file()]
+    journal = (folder / ACTIONS_NAME).is_file()
     steps, left = step_logs(scans)
     says = ["report.txt: the program, this computer, and what the scanner said last"]
     if logs:
         says.append(f"{' and '.join(logs)}: what the program did, this time and before")
+    if journal and actions:
+        says.append(f"{ACTIONS_NAME}: the journal of your actions: the controls pressed, the choices made, the keys, with the time")
     for kind in STEP_LOGS:
         mine = {name: size for name, size in steps.items() if name.startswith(kind + "/")}
         if mine:
@@ -284,25 +289,26 @@ def contents(scans: Path | None = None, folder: Path = LOGS) -> dict:
         says.append(f"{left} more files of these logs stay out: the newest {TEXTS_MOST / 1e6:.0f} MB of logs and "
                     f"{LINES_MOST / 1e6:.0f} MB of calibration lines are taken")
     says.append("No picture and no scan. Your folders are written from \"~\".")
-    return {"text": "\n".join(says), "files": ["report.txt", *logs, *steps], "bytes": sum(steps.values())}
+    return {"text": "\n".join(says), "files": ["report.txt", *logs, *([ACTIONS_NAME] if journal and actions else []), *steps],
+            "bytes": sum(steps.values()), "journal": journal}
 
 
-def report(scanner_state: dict | None = None, folder: Path = LOGS, scans: Path | None = None) -> Path:
+def report(scanner_state: dict | None = None, folder: Path = LOGS, scans: Path | None = None, *, actions: bool = False) -> Path:
     """Write a zip to attach to an issue: the program and the Mac, what the scanner said last, the log of this run
     and of the one before, and the logs of the steps sent to a 135i, 8200i or 8300i (step_logs), which are in the scans
-    folder `scans`. Paths are written from "~"; no picture and no scan goes in."""
+    folder `scans`; the journal of actions with `actions` only. Paths are written from "~"; no picture and no scan goes in."""
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"OptiScan-report-{time.strftime('%Y%m%d-%H%M%S')}.zip"
     try:
         state = json.dumps(scanner_state, indent=1, default=str) if scanner_state is not None else "not asked"
     except (TypeError, ValueError) as e:
         state = f"could not be written: {e}"
-    held = contents(scans, folder)
+    held = contents(scans, folder, actions=actions)
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("report.txt", private(f"{system_text()}\nwritten {time.strftime('%Y-%m-%d %H:%M:%S %z')}\n\n"
                                          f"In this zip:\n{held['text']}\n\nScanner:\n{state}\n"))
         for name in held["files"][1:]:
-            source = (folder if name.startswith(LOG_NAME) else scans) / name
+            source = (folder if name.startswith(LOG_NAME) or name == ACTIONS_NAME else scans) / name
             try:
                 z.writestr(name, source.read_bytes() if name.endswith(".bin") else
                            private(source.read_text(encoding="utf-8", errors="replace")))
