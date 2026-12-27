@@ -8,7 +8,7 @@ from pathlib import Path
 
 from optiscan import dng, tiff
 
-TYPE_SIZE = {3: 2, 4: 4, 5: 8, 7: 1}
+TYPE_SIZE = {2: 1, 3: 2, 4: 4, 5: 8, 7: 1}
 
 
 def parse(data: bytes) -> dict:
@@ -28,6 +28,8 @@ def parse(data: bytes) -> dict:
             value = struct.unpack("<%dH" % count, body)
         elif kind == 5:
             value = struct.unpack("<%dL" % (2 * count), body)
+        elif kind == 2:
+            value = body
         elif kind == 7:
             value = (where, body)
         else:
@@ -80,6 +82,16 @@ class Header(unittest.TestCase):
         n = struct.unpack("<H", data[first : first + 2])[0]
         tags = [struct.unpack("<H", data[first + 2 + 12 * i : first + 4 + 12 * i])[0] for i in range(n)]
         self.assertEqual(tags, sorted(tags))                              # a TIFF requires it
+
+    def test_the_words_of_the_maker(self):
+        for icc in (None, b"abcde"):
+            head = tiff.header(3, 2, 300, icc=icc, made={**tiff.made_by("OpticFilm 135i"), 0x0132: "x"})
+            tags = parse(head)
+            self.assertEqual([tags[t][2] for t in (0x010F, 0x0110, 0x0131, 0x0132)], [b"Plustek\0", b"OpticFilm 135i\0", b"NordicLab OptiScan 135\0", b"x\0\0\0\0"])
+            self.assertEqual((tags[273][2], len(head) % 2, list(tags)), ((len(head),), 0, sorted(tags)))
+            if icc:
+                self.assertEqual(tags[tiff.ICC_PROFILE][2][1], icc)
+        self.assertEqual(list(tiff.made_by(None)), [0x0131])
 
     def test_an_empty_profile_is_no_profile(self):
         self.assertEqual(tiff.header(2, 2, 100, icc=b""), tiff.header(2, 2, 100))

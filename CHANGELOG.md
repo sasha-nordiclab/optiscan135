@@ -19,10 +19,18 @@ Settings › General › About and in `optiscan --version`.
   under the name of Script Editor; Linux needs `notify-send`; Windows has none yet. Asked for by sipkewoudstra, who wrote the first version.
 - **Edit, Dust and Export say when the open scan is only a preview**: "Preview only: not scanned at full size yet". Suggested by sipkewoudstra.
 - **What you correct on a preview goes over to the scan.** Colours, tones and turns set on the preview were left behind; the first scan of
-  each frame now begins with them. On a strip, a frame scanned again keeps what was set in its scan. Dust marks do not go over.
+  each frame at a resolution now begins with them (8200i and 8300i: the first scan after the preview). On a strip, a frame scanned again keeps what was set in its scan. Dust marks do not go
+  over, and a new preview begins without corrections.
+- **Choose the scanner's buttons**: Settings › General › Scanner buttons says which button makes a Preview and which a Scan. New for the
+  8200i and 8300i (IntelliScan and QuickScan); on the 135 and 135i the three film buttons. A film button no longer ejects, the Eject button does, and
+  one action has one button.
+- **Cut: a frame turned twice in a row** no longer shows in the shape of the first turn with a second copy over it. Found and first repaired by sipkewoudstra.
+- **Cut says when the trim is not applied**: on a scan nobody has cut yet a note says that the remembered "Trim the edges" waits for Auto
+  crop. Suggested by sipkewoudstra.
 - **A slow disk holds up the scanner less** (135 and 135i). The lines, and the log of a 135i, were written to the disk between two reads, and a
   write now and then takes a third of a second or more, which kept the scanner waiting. In a quick infrared pass that can leave the holder a
   frame off. They are now written beside the reading. Tried on models of the scanners only. Reported by sipkewoudstra.
+- **TIFFs name the program and the scanner**, as the JPEGs do. Asked for by sipkewoudstra.
 - **Windows**: folders inside the home folder are shown from "~" again, and when run from source a folder with an umlaut in its name
   can be chosen. Not run on Windows yet. Reported by sipkewoudstra.
 - For developers: the tests run two at a time on a computer with less than 12 GB of memory, and several no longer hold files open or assume

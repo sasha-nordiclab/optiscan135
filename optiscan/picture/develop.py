@@ -427,7 +427,7 @@ def developed(data, window, dpi, mirror, gains, numbers, frame_number, settings,
 
 def export_frame(data: np.ndarray, window, dpi: int, mirror: bool, gains: np.ndarray | None, numbers: dict,
                  frame_number: int, settings: dict, path, block: int = BLOCK, grain: dict | None = None,
-                 space: str | None = None, touch=None, scale: float = 1.0, progress=None) -> tuple[int, int]:
+                 space: str | None = None, touch=None, scale: float = 1.0, progress=None, scanner: str | None = None) -> tuple[int, int]:
     """Writes the frame at full size as a 16-bit TIFF: the window cut as the
     previews are (`negative.window`, streaks taken out, nothing binned),
     developed with the stored numbers and the settings of the frame, turned by
@@ -439,8 +439,9 @@ def export_frame(data: np.ndarray, window, dpi: int, mirror: bool, gains: np.nda
     change it in place (the editor's dust repair).
     `scale` below 1: the frame is written that much smaller (`reduced`), its dpi tag lowered with it.
     `progress(done, in all)`: called from this thread, in order, as blocks are finished, for a bar (rows of the
-    frame; see `developed` for a frame with detail controls). The file is written after the last call."""
-    icc = tiff_profile(space)
+    frame; see `developed` for a frame with detail controls). The file is written after the last call.
+    `scanner`: the model that made it, named in the file with this program (tiff.made_by); None: neither."""
+    icc, made = tiff_profile(space), tiff.made_by(scanner) if scanner else None
     if scale < 1 or detail.active(chain.clean(settings)):  # filtered or made smaller as one piece (see render_float)
         words = developed(data, window, dpi, mirror, gains, numbers, frame_number, settings, grain, block, space, progress)
         if touch:
@@ -449,7 +450,7 @@ def export_frame(data: np.ndarray, window, dpi: int, mirror: bool, gains: np.nda
             words = reduced(words, scale)
         height, width = words.shape[:2]
         tiff.write(Path(path), width, height, (np.ascontiguousarray(row).tobytes() for row in words),
-                   max(1, round(pitch_dpi(dpi, data.shape[1]) * min(1.0, scale))), None, icc)
+                   max(1, round(pitch_dpi(dpi, data.shape[1]) * min(1.0, scale))), None, icc, made)
         return width, height
     out = _words(data, window, dpi, gains, numbers, frame_number, settings, block, space, progress)
     if mirror:
@@ -458,7 +459,7 @@ def export_frame(data: np.ndarray, window, dpi: int, mirror: bool, gains: np.nda
     if touch:
         touch(out)
     height, width = out.shape[:2]
-    tiff.write(Path(path), width, height, (np.ascontiguousarray(row).tobytes() for row in out), pitch_dpi(dpi, data.shape[1]), None, icc)
+    tiff.write(Path(path), width, height, (np.ascontiguousarray(row).tobytes() for row in out), pitch_dpi(dpi, data.shape[1]), None, icc, made)
     return width, height
 
 

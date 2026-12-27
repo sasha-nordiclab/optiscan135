@@ -40,7 +40,7 @@ import jsonfile  # noqa: E402  (app/jsonfile.py)
 from ahead import Ahead  # noqa: E402
 from framesjob import PLAN_SCALE, FramesJob, FramesView, put_together  # noqa: E402
 from joins import (CUT_FILE, EXPOSURES, add_settings, carry_from_preview, carry_settings, film_base, frames_text, join_hand,  # noqa: E402
-                   made_at, model_of, scale_for, settings_in, station_model, table_level, whole_frames)
+                   made_at, model_of, scale_for, settings_for, station_model, table_level, whole_frames)
 from livepicture import FINE, FINE_WIDTH, STRIP_WIDTH, LivePicture, film_columns, fine_step, strip_step  # noqa: E402
 
 SCANS = ROOT / "local" / "scans"
@@ -1316,7 +1316,7 @@ class Station(LivePicture):
         lost, stopped = [], None  # what of the frame a failure or a Stop left out, and what the person was told of that
         infra, infra_from = None, "scan"
         if preview:
-            self._advice = self._seen = self._shown = None
+            self._advice = self._seen = None  # (_shown stays until the new one is there: this may be stopped)
             one = self._hand_pass(dpi, 1, "Preview of the frame", "Preview done.", mirror)
             if one is None:
                 return
@@ -1418,7 +1418,7 @@ class Station(LivePicture):
     def _carry_hand(self, preview: Path, out: Path) -> None:
         """The corrections of a frame's preview to the frame just added to `out`, the last of its cut."""
         try:
-            edits, turns = settings_in(preview)
+            edits, turns = settings_for(out, preview)
             if "1" in edits:
                 add_settings(out, {len(jsonfile.read(out / CUT_FILE)["windows"]): (edits["1"], turns.get("1"))})
         except Exception as e:
@@ -2103,7 +2103,7 @@ class Station(LivePicture):
                         self._pass["raw"] = True
                     self._raw["dpi"], self._raw["whole"] = job.out_dpi, job.out_whole
         except Exception as e:
-            self._fail("develop", f"Frames not put together: {type(e).__name__}: {e}. The frame-N.raw files are in {out.name}.{room(e)}")
+            self._fail("develop", f"Frames not put together: {type(e).__name__}: {e}. What was read is kept in {out.name}.{room(e)}")
             return False
         return True
 

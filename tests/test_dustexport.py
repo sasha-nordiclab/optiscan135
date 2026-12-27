@@ -139,7 +139,7 @@ class WithoutMarks(Bed):
             words = s.with_pass(lambda samples, data: develop.developed(data, s.windows[0], s.dpi, s.mirror, s.gains, s.numbers, 1, settings, None))
             if fmt in ("tiff", "tiff-prophoto"):
                 space = "prophoto" if fmt == "tiff-prophoto" else "srgb"
-                s.with_pass(lambda samples, data: develop.export_frame(data, s.windows[0], s.dpi, s.mirror, s.gains, s.numbers, 1, settings, want, space=space))
+                s.with_pass(lambda samples, data: develop.export_frame(data, s.windows[0], s.dpi, s.mirror, s.gains, s.numbers, 1, settings, want, space=space, scanner=s.scanner_name()))
             elif fmt == "jpeg":
                 develop.save_jpeg(develop.to_8bit(words), want, 95, develop.pitch_dpi(s.dpi, s.width), s.scanner_name())
             else:

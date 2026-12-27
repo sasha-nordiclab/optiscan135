@@ -1052,6 +1052,33 @@ class FrameByFrame(Frames):
         joins.carry_from_preview([self.scans / "gone"], spans, out, [1], {1})
         self.assertEqual(json.loads((out / "edit.json").read_text())["frames"]["1"], {"contrast": 7})
 
+    def test_the_frames_of_a_slide_preview_are_those_the_editor_found(self):
+        json = __import__("json")
+        a, out = self.scans / "a", self.scans / "out"
+        for d in (a, out):
+            d.mkdir(parents=True)
+        spans = {1: (0, 100), 2: (110, 210), 3: (220, 320)}  # of the plan; the editor took the first two for one picture
+        edits = {"frames": {"1": {"contrast": 1.5}, "2": {"contrast": 3}}}
+        (a / "scan.json").write_text('{"film": "positive"}')
+        (a / "edit.json").write_text(json.dumps(edits))
+        joins.carry_from_preview([a], spans, out, [1, 2, 3], {1, 2, 3})
+        self.assertFalse((out / "edit.json").exists())  # nobody knows of what frames they are
+        (a / "edit.json").write_text(json.dumps({**edits, "windows": [[0, 210, 0, 9], [220, 320, 0, 9]]}))
+        joins.carry_from_preview([a], spans, out, [1, 2, 3], {1, 2, 3})
+        self.assertEqual(json.loads((out / "edit.json").read_text())["frames"]["3"], {"contrast": 3})
+
+    def test_a_turn_stays_upright_when_the_scan_has_the_other_side(self):
+        json = __import__("json")
+        a, out = self.scans / "a", self.scans / "out"
+        for d, mirror in ((a, False), (out, True)):
+            d.mkdir(parents=True)
+            (d / "scan.json").write_text(json.dumps({"mirror": mirror}))
+        (a / "edit.json").write_text(json.dumps({"frames": {"1": {"rotation": 180, "contrast": 2}, "2": {"rotation": 90}, "3": {"contrast": 3}, "4": {"contrast": 4}, "5": {"rotation": 180}}}))
+        (a / "turns.json").write_text(json.dumps({"1": "auto", "2": "hand", "3": "auto"}))
+        joins.carry_from_preview([a], {n: (n * 100, n * 100 + 90) for n in range(1, 6)}, out, [1, 2, 3, 4, 5], {1, 2, 3, 4, 5})
+        want = {"1": {"rotation": 0, "contrast": 2}, "2": {"rotation": 90}, "3": {"rotation": 180, "contrast": 3}, "4": {"contrast": 4}, "5": {"rotation": 0}}  # 5: turned before there were records
+        self.assertEqual(json.loads((out / "edit.json").read_text())["frames"], want)
+
     def test_after_an_eject_frames_of_a_new_preview_add_to_the_strip_scanned(self):
         json = __import__("json")
         station = self.station()

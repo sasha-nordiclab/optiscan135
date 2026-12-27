@@ -832,6 +832,7 @@ class Scan(Exports):
         self.dpi, self.exposure = meta["dpi"], numbers["exposure"]
         self.windows, self.numbers, self.stats, self.total = windows, numbers, stats, len(windows) + 1
         self.found = meta.get("found") if not self.cut else None
+        self._keep_places()
 
     def _build(self, meta, previews, samples, data):
         """With the pass open: what the cache lacks. Returns (meta, previews, what writes the cache files: called when
@@ -847,6 +848,7 @@ class Scan(Exports):
                 windows, about = self._find(samples, data, dpi)
             self.dpi, self.windows, self.total = dpi, [tuple(w) for w in windows], len(windows) + 1
             self.labels = film_numbers(self.windows, self._listed())
+            self._keep_places()
             self.stage = "streaks of the sensor"
             kept = self.streaks_path()  # the streaks belong to the pass, not to the cut: another cut reads them back
             self.gains = self._no_streaks() if self.by_hand else None
@@ -1372,10 +1374,30 @@ class Scan(Exports):
 
     def put_settings(self, n: int, settings: dict) -> dict:
         s = chain.clean(settings)
-        with self.lock:
+        path = self.dir / "edit.json"
+        with self.lock, jsonfile.changing:
             self.edits[str(n)] = s
-            atomic.write(self.dir / "edit.json", json.dumps({"frames": self.edits}, indent=1))
+            # a scan fed by hand grows while it is open: the corrections of a frame added since are the station's (joins.add_settings)
+            kept = jsonfile.read(path).get("frames")
+            added = {k: v for k, v in kept.items() if k.isdigit() and int(k) > len(self.windows)} if self.by_hand and isinstance(kept, dict) else {}
+            atomic.write(path, json.dumps({"frames": {**added, **self.edits}, **self._places()}, indent=1))
         return s
+
+    def _places(self) -> dict:
+        """What edit.json of a preview nobody has cut says of the windows its frame numbers are of, which the plan of its
+        scan may not share (joins.carry_from_preview)."""
+        found = self.windows and not self.cut and not self.by_hand and self.only_preview
+        return {"windows": [[int(v) for v in w] for w in self.windows]} if found else {}
+
+    def _keep_places(self) -> None:
+        """The frames may have been found anew since the corrections were made: the numbers are now of these."""
+        with self.lock, jsonfile.changing:
+            doc, places = jsonfile.read(self.dir / "edit.json"), self._places()
+            if places and doc.get("frames") and doc.get("windows") != places["windows"]:
+                try:
+                    atomic.write(self.dir / "edit.json", json.dumps({**doc, **places}, indent=1))
+                except OSError:
+                    pass  # a folder that cannot be written opens all the same
 
     def render(self, n: int, d: np.ndarray, settings: dict | None = None, space: str = "srgb") -> np.ndarray:
         """The picture burned for an output: "srgb" (previews, thumbnails), "p3" (Display P3, what a P3 canvas
@@ -1527,7 +1549,7 @@ class Scan(Exports):
 
     def mark_turns(self, marks: dict) -> None:
         """Records who turned frames last: {frame: "auto" | "hand" | None (forgotten)}."""
-        with self.lock:
+        with self.lock, jsonfile.changing:
             kept = self.turned_by()
             for n, who in marks.items():
                 if who is None:

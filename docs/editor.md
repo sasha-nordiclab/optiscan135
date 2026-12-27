@@ -293,10 +293,16 @@ and their mean probability is at least `SURE`.
 - Another frame, or the same one turned: the large picture of before stays until the first picture of the new one is
   loaded (960 pixels, about 100 ms the first time; the frames on either side are loaded ahead and are there at the
   click), then the sharp part, then the whole preview. Until 2026-12-22 there was an empty black view in between.
+- A frame changed again before its picture has come (turned twice in a row): only the last asking is shown. The one
+  before gives up after whatever it was waiting for (`cutview.js`, `refresh`; issue 34: the shape of the first turn lay
+  under the sharp picture of the second).
 - A frame added, taken away, split or merged is taken in place: the page is not loaded anew, the chosen frame, the tab
   and the zoom stay. A frame dragged with the mouse becomes the chosen one.
 - Auto crop, Find again and Trim the edges ask first when they would drop frames set by hand. A scan made frame by frame
   writes its own `cut.json`; that one is not taken for the person's (`Scan.cut_info`, `custom`).
+- The choice of Trim the edges is kept between scans, and a new scan is not cropped by itself: it takes its windows from
+  what the preview found (`Station.plan`), not from the preview's cut, so a trim made there is not in it either. The note
+  under the buttons says so while a trim is chosen and nobody has cut the frames (issue 36); not on a preview of a scanner fed by hand, whose own `cut.json` counts as a cut.
 - The numbers on the boxes are those on the film, as everywhere else on the page.
 
 ## Edit: the correction cells
@@ -500,7 +506,10 @@ from; with it the server lets the browser keep them for an hour (`server.kept`),
 - Corrections and turns (edit.json, turns.json) made on a preview go into the first scan of each frame when the passes are put
   together (`joins.carry_from_preview`): of the preview of the frames if there is one, else of the preview they were found on. The
   frames are matched by where they lie, because the Cut table may have taken one out. A frame the scan had already keeps its own
-  (`carry_settings`). A preview of the frames takes those of the preview it is laid over. Of a scanner fed by hand the corrections go
+  (`carry_settings`); a scan at another resolution begins with those of the preview again. A preview of the frames takes those of the
+  preview it is laid over; a new preview of the whole strip begins without. The windows an edit was made in are kept beside it in the
+  preview's edit.json (`Scan.put_settings`): a slide film is searched otherwise than the plan does. Where they are not known for a slide
+  film, nothing goes over. Of a scanner fed by hand the corrections go
   with the first scan after the preview, when the holder still stands where it stood for it (`editor8200i.stands`). Dust marks stay behind: they
   are of the pixels of the preview. What is set after the passes were put together is not taken.
 

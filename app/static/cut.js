@@ -37,6 +37,13 @@ function problems() {
 // frames of the page (one just added or taken away) their count.
 const sameAsPage = () => boxes.length === document.querySelectorAll("#strip-box .win").length;
 const onFilm = (n) => (sameAsPage() ? window.optiscanLabel?.(n) ?? n : n);
+// The trim shown is the choice kept from before. On frames nobody has cut (uncut) nothing has taken it off, and the
+// note says so, never over another word there.
+function remind() {
+  const note = $("cut-note"), trim = +$("cut-trim").value;
+  if (note.textContent && !note.textContent.startsWith("Trim ")) return;
+  note.textContent = uncut && trim ? `Trim ${trim} % is remembered, but new frames come untrimmed: Auto crop applies it.` : "";
+}
 function draw() {
   if (!layer) return;
   layer.replaceChildren();
@@ -66,7 +73,10 @@ function draw() {
   $("cut-split").disabled = !b || b.x1 - b.x0 < 2 * minAlong();
   $("cut-merge").disabled = !b || next(selected) < 0;
   if (bad.size) $("cut-note").textContent = "Red boxes overlap another or are too small: not cut yet.";
-  else if ($("cut-note").textContent.startsWith("Red boxes")) $("cut-note").textContent = "";
+  else {
+    if ($("cut-note").textContent.startsWith("Red boxes")) $("cut-note").textContent = "";
+    remind();  // also after a click on empty film, which makes a box too small for a moment
+  }
 }
 
 // the box that follows box i along the pass (-1: none)
@@ -203,6 +213,7 @@ function key(e) {
 // After a change that numbers the frames anew (one more, one less, two that changed places) main.js makes the row of
 // frames below again (inPlace); from before such a change is sent until then it takes no correction (leaveNumbers).
 let pending = false, sending = false, auto = null;
+let uncut = false;  // no trim on these frames, nobody has cut them (start)
 const POLL = 150;  // ms between two looks at the scan being cut (the answer is small)
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const scanNow = async () => { try { return await (await fetch("/api/scan")).json(); } catch (e) { return {}; } };
@@ -277,6 +288,7 @@ async function send() {
         }
       }
       if (!res.ok) { $("cut-note").textContent = data.error || "Could not cut"; return; }
+      uncut = false;
       if (!renumbered) window.optiscanStale = true;  // else inPlace follows, and until then no other window reads the frames (tabs.js)
     }
     if (count === null) return;
@@ -328,8 +340,12 @@ async function start() {
       [c, scan] = await Promise.all([fetch("/api/cut").then((r) => r.json()), fetch("/api/scan").then((r) => r.json())]);
     } catch { setTimeout(watch, 1000); return; }
     if (c.error || !scan.strip || !scan.ready) { setTimeout(watch, 1000); return; }
-    if ((scan.name || "") !== scanName) { auto = null; edited = false; }  // another scan opened in place: nothing of the last one's Auto crop or hand work
+    if ((scan.name || "") !== scanName) { auto = null; edited = false; $("cut-note").textContent = ""; }  // another scan opened in place: nothing of the last one's Auto crop, hand work or note
     cut = c; strip = scan.strip; scanName = scan.name || "";
+    // c.custom as the server has it: an Auto crop is a kept cut too. The cut.json a scan writes for itself is not (custom is
+    // false then): new frames have the windows the preview found, whole, also when the preview was trimmed (Station.plan).
+    // Only frames kept from a scan before may be trimmed in it, so the note speaks of new ones.
+    uncut = !c.custom;
     if (c.custom && scanName && pref(AUTO_KEY) === autoMark(c.windows)) c.custom = false;
     layer = document.createElement("div");
     layer.id = "cut-layer";
@@ -396,8 +412,9 @@ $("cut-reset").onclick = async () => {
   if (pending) return;  // changed by hand meanwhile: that is cut now
   if (whole !== true) { $("cut-note").textContent = whole?.failed ? `The scan could not be opened again: ${whole.failed}` : "Could not find the frames again"; return; }
   cut = await fetch("/api/cut").then((r) => r.json());
-  edited = false; auto = null; selected = -1;
+  edited = false; auto = null; selected = -1; uncut = true;  // found anew: nothing is trimmed off
   setBoxes(cut.windows);
   $("cut-note").textContent = "";
+  remind();
   inPlace();
 };

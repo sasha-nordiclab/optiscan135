@@ -13,6 +13,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "app"))
 import handover  # noqa: E402
+import joins  # noqa: E402
 import scanner  # noqa: E402
 import simulated  # noqa: E402
 import openscan  # noqa: E402
@@ -83,6 +84,18 @@ class Frames8200i(unittest.TestCase):
         self.assertEqual((first, self.station.snapshot()["last_frames"]), (1, 2))
         js = (ROOT / "app" / "static" / "scanner.js").read_text(encoding="utf-8")
         self.assertIn("s.last_frames !== seenFrames", js)
+
+    def test_a_save_of_the_open_scan_leaves_the_corrections_of_a_frame_added_since(self):
+        """The scan is open in the page while its next frame comes with the corrections of its preview."""
+        out = self.frame()
+        s = openscan.Scan(out.resolve(), False)
+        s.load()
+        self.frame()
+        joins.add_settings(out, {2: ({"rotation": 90, "contrast": 2}, "hand")})
+        s.put_frame_settings(1, {"brightness": 5})
+        kept = self.doc(out, "edit.json")["frames"]
+        self.assertEqual((kept["1"]["brightness"], kept["2"]), (5, {"rotation": 90, "contrast": 2}))
+        self.assertEqual(self.doc(out, "turns.json"), {"2": "hand"})
 
     def test_the_table_pictures_follow_the_length_of_the_pass(self):
         out = self.frame()

@@ -36,7 +36,8 @@ downloaded by hand has to be let through once:
 xattr -dr com.apple.quarantine "/Applications/OptiScan 135.app"
 ```
 
-It needs a Mac with Apple silicon and macOS 14 or newer. **Linux and Windows builds** are on the release page
+It needs macOS 14 or newer and is made for Macs with Apple silicon. For a Mac with an Intel processor there is
+`OptiScan-135-…-x86_64.dmg` on the same page (not through Homebrew); it has not run on a real Intel Mac yet. **Linux and Windows builds** are on the release page
 too; they start, but nobody has run a scanner with them yet, and they need one step of setup each (a udev rule on
 Linux, the WinUSB driver on Windows): [docs/linux-windows.md](docs/linux-windows.md). If you try one, please say how
 it went in the issues. Plustek's software does not have to be

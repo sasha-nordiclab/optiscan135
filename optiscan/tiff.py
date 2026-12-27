@@ -6,14 +6,16 @@ import struct
 
 from . import atomic
 
-_SHORT, _LONG, _RATIONAL, _UNDEFINED = 3, 4, 5, 7
+_ASCII, _SHORT, _LONG, _RATIONAL, _UNDEFINED = 2, 3, 4, 5, 7
 ICC_PROFILE = 34675
 
 
-def header(width: int, height: int, dpi: int, dpi_down: int | None = None, icc: bytes | None = None) -> bytes:
+def header(width: int, height: int, dpi: int, dpi_down: int | None = None, icc: bytes | None = None,
+           made: dict | None = None) -> bytes:
     """Everything before the pixel data: little-endian, one strip. `dpi_down`
     is the resolution down the picture where it differs from the one across.
-    `icc` is an ICC profile to embed (tag 34675); without it the header is as it always was."""
+    `icc` is an ICC profile to embed (tag 34675), `made` words by their tag (made_by); without them the header is as
+    it always was."""
     if width * height * 6 > MOST - (1 << 20):
         raise ValueError(f"a TIFF holds 4 GB at the most, and {width} x {height} pixels are {width * height * 6 / 1e9:.1f} GB: "
                          "export the frames one by one, or at 3600 dpi")
@@ -38,8 +40,14 @@ def header(width: int, height: int, dpi: int, dpi_down: int | None = None, icc: 
     icc_at = len(extra)
     if icc:
         extra += icc + b"\x00" * (len(icc) % 2)  # the pixel data starts on an even byte
-    extra_at = 8 + 2 + 12 * len(tags) + 4
-    stored = {258: extra_at, 282: extra_at + 8, 283: extra_at + 16, 273: extra_at + len(extra), ICC_PROFILE: extra_at + icc_at}
+    words = {tag: text.encode("ascii", "replace") + b"\x00" for tag, text in (made or {}).items()}
+    words = {tag: word.ljust(5, b"\x00") for tag, word in words.items()}  # one of four bytes or less would lie in the entry itself
+    tags = sorted([*tags, *((tag, _ASCII, len(word), None) for tag, word in words.items())])
+    extra_at, words_at = 8 + 2 + 12 * len(tags) + 4, {}
+    for tag, word in words.items():
+        words_at[tag] = extra_at + len(extra)
+        extra += word + b"\x00" * (len(word) % 2)
+    stored = {**words_at, 258: extra_at, 282: extra_at + 8, 283: extra_at + 16, 273: extra_at + len(extra), ICC_PROFILE: extra_at + icc_at}
     out = struct.pack("<2sHL", b"II", 42, 8) + struct.pack("<H", len(tags))
     for tag, kind, count, value in tags:
         value = stored[tag] if value is None else value
@@ -48,14 +56,20 @@ def header(width: int, height: int, dpi: int, dpi_down: int | None = None, icc: 
     return out + struct.pack("<L", 0) + extra
 
 
+def made_by(scanner: str | None) -> dict:
+    """The words of the picture's maker, as in the JPEGs (picture/develop.py save_jpeg): Software, and Make and Model of the scanner."""
+    return {0x0131: "NordicLab OptiScan 135", **({0x010F: "Plustek", 0x0110: scanner} if scanner else {})}
+
+
 MOST = 0xFFFFFFFF  # bytes: the offsets of a TIFF have 32 bits
 
 
-def write(path, width: int, height: int, rows, dpi: int, dpi_down: int | None = None, icc: bytes | None = None) -> None:
+def write(path, width: int, height: int, rows, dpi: int, dpi_down: int | None = None, icc: bytes | None = None,
+          made: dict | None = None) -> None:
     """`rows`: `height` byte strings of `width` pixels, each three
-    little-endian 16-bit samples (red, green, blue). `icc`: a profile to embed. The file is there whole or not at all."""
+    little-endian 16-bit samples (red, green, blue). `icc`: a profile to embed. `made`: made_by. The file is there whole or not at all."""
     with atomic.writing(path) as f:
-        f.write(header(width, height, dpi, dpi_down, icc))
+        f.write(header(width, height, dpi, dpi_down, icc, made))
         n = 0
         for row in rows:
             if len(row) != width * 6:

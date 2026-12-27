@@ -782,20 +782,36 @@ def settings_in(folder: Path) -> tuple[dict, dict]:
     return ({k: v for k, v in edits.items() if k.isdigit() and isinstance(v, dict)} if isinstance(edits, dict) else {}), turns
 
 
+def turned_over(edits: dict, turns: dict) -> dict:
+    """The corrections of a scan for the film taken from its other side: turned over (develop.orient) a picture that lay
+    upright at 0 or 180 is upside down, so the two change places. Not a 0 that nobody has decided on (`turns`): the automatic
+    turn looks at that frame when the scan is opened."""
+    at = {n: s.get("rotation", 0) for n in {*turns, *(k for k, v in edits.items() if v.get("rotation") == 180)} if isinstance(s := edits.get(n, {}), dict)}
+    return {**edits, **{n: {**edits.get(n, {}), "rotation": 180 - r} for n, r in at.items() if r in (0, 180)}}
+
+
 def add_settings(out: Path, frames_: dict) -> None:
     """{place in the scan `out`: (corrections, who turned the frame or None)} into its edit.json and turns.json; what they
     say of other frames stays."""
     if not frames_:
         return
-    edits, turns = settings_in(out)
-    for at, (settings, who) in frames_.items():
-        edits[str(at)] = settings
-        turns.pop(str(at), None)
-        if who:
-            turns[str(at)] = who
-    atomic.write(out / "edit.json", json.dumps({"frames": edits}, indent=1))
-    if turns or (out / "turns.json").exists():
-        atomic.write(out / "turns.json", json.dumps(turns, indent=1))
+    with jsonfile.changing:  # the scan may be open in the page (Scan.put_settings)
+        edits, turns = settings_in(out)
+        for at, (settings, who) in frames_.items():
+            edits[str(at)] = settings
+            turns.pop(str(at), None)
+            if who:
+                turns[str(at)] = who
+        atomic.write(out / "edit.json", json.dumps({"frames": edits}, indent=1))
+        if turns or (out / "turns.json").exists():
+            atomic.write(out / "turns.json", json.dumps(turns, indent=1))
+
+
+def settings_for(out: Path, preview: Path) -> tuple[dict, dict]:
+    """settings_in of a preview for the scan `out`, which may have been told the other side of the film."""
+    edits, turns = settings_in(preview)
+    a, b = (jsonfile.read(d / "scan.json").get("mirror") for d in (preview, out))
+    return (turned_over(edits, turns) if isinstance(a, bool) and isinstance(b, bool) and a != b else edits), turns
 
 
 def carry_from_preview(previews: list, spans: dict, out: Path, now: list, fresh) -> None:
@@ -806,9 +822,15 @@ def carry_from_preview(previews: list, spans: dict, out: Path, now: list, fresh)
     stay behind, they are of the pixels of the preview."""
     found: dict = {}
     for folder in previews:
-        edits, turns = settings_in(folder)
-        windows = jsonfile.read(folder / CUT_FILE).get("windows")  # not there while the cut is the one found, which is the plan's
-        if not isinstance(windows, list) or not all(isinstance(w, list) and len(w) == 4 for w in windows):
+        edits, turns = settings_for(out, folder)
+        # the person's cut, else the frames found, as Scan.put_settings kept them with the corrections
+        for file in (CUT_FILE, "edit.json"):
+            windows = jsonfile.read(folder / file).get("windows")
+            if isinstance(windows, list) and windows and all(isinstance(w, list) and len(w) == 4 and all(isinstance(v, int) for v in w) for w in windows):
+                break
+        else:
+            if jsonfile.read(folder / "scan.json").get("film") == "positive":
+                continue  # the plan searches as for a negative, and may have found other frames
             windows = list(spans.values())
         for n in fresh:
             if n in found or n not in spans:

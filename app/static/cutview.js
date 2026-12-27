@@ -175,28 +175,37 @@ soft.addEventListener("error", () => { softBusy = false; busy(); wantBig(); });
 
 function setMode(m) { zoomTo(+m || m); }
 
+// Asked again while it waits for the server or a picture (a frame turned twice in a row), the asking of before gives
+// up after that wait: finishing after the later one, it laid the shape of the first turn under the sharp picture of
+// the second, or said "Cutting…" of a frame that is there by now.
+let asked = 0;
 async function refresh(anew) {
   if (anew) stamp = Date.now();  // also while another window is shown: the pictures are other ones when this one comes back
   if (!shown()) return;
+  const mine = ++asked;
+  coming = false;  // of the asking before: its picture is not waited for any more
   const n = chosen();
-  if (!n) { soft.removeAttribute("src"); softWant = bigUrl = ""; bigBusy = false; dropSharp(); frame = 0; $("cut-view-name").textContent = ""; return; }
+  if (!n) { soft.removeAttribute("src"); softWant = bigUrl = ""; softBusy = bigBusy = false; dropSharp(); busy(); frame = 0; $("cut-view-name").textContent = ""; return; }
   let size;
   try {
     const scan = await fetch("/api/scan").then((r) => r.json());
+    if (mine !== asked) return;
     dpi = scan.dpi || dpi;
     // while the frames are cut again the server lists each as soon as it can be shown ("made", the moved one first):
     // this frame is not waited for longer than it takes, and the picture of before stays on the screen until then
     const info = (scan.ready ? scan.frames : scan.made)?.find((f) => f.number === n);
     const settings = info ? await fetch(`/api/frame/${n}/settings`).then((r) => r.json()) : null;  // of a frame that is there: no asking in vain
+    if (mine !== asked) return;
     if (!info || settings.error) { view.classList.add("busy"); $("cut-view-note").textContent = scan.error ? "" : "Cutting…"; later(scan.error || !scan.name ? 1500 : 150); return; }
     size = settings.rotation % 180 ? [info.full[1], info.full[0]] : info.full;
-  } catch (e) { later(1500); return; }
+  } catch (e) { if (mine === asked) later(1500); return; }
   if (n !== chosen()) return later(0);  // another frame was chosen meanwhile
   if (n !== frame || size[0] !== full[0] || size[1] !== full[1]) {  // another frame, or this one turned: the picture of before stays until its first one is there
     const first = new Image();
     first.src = smallOf(n);
     coming = true; busy();
     await first.decode().catch(() => {});
+    if (mine !== asked) return;  // the mark is the later asking's now
     coming = false; busy();
     if (n !== chosen()) return later(0);
   }
@@ -219,6 +228,7 @@ async function refresh(anew) {
     if (!soft.complete) soft.style.visibility = "hidden";  // not kept by the browser after all: the old picture is not shown stretched to the new shape
   }
   nameIt(); place();
+  busy();  // there may be nothing left to load: a "Cutting…" of an asking before would stay
   if (!softBusy) sharpen();
 }
 function nameIt() {

@@ -177,7 +177,7 @@ class Exports:
                             out = develop.reduced(words, scale) if scale < 1 else words
                             height, width = out.shape[:2]
                             tiff.write(p, width, height, (np.ascontiguousarray(row).tobytes() for row in out),
-                                       max(1, round(pitch * min(1.0, scale))), None, develop.tiff_profile(job["space"]))
+                                       max(1, round(pitch * min(1.0, scale))), None, develop.tiff_profile(job["space"]), tiff.made_by(self.scanner_name()))
                             saved(job, scale, (width, height))
                         elif fmt == "jpeg":
                             develop.save_jpeg(develop.to_8bit(words), p, 95, pitch, self.scanner_name())
@@ -208,7 +208,7 @@ class Exports:
                     if len(dev) == 1 and dev[0]["ext"] == "tif":  # one TIFF: written from the blocks, the frame held once
                         job, sp = dev[0], spaces[0]
                         scale = job["sizes"].get(n, {}).get("scale", 1.0)
-                        size = develop.export_frame(*args, path[id(job)], grain=grain, space=sp, touch=touch[sp], scale=scale, progress=rows(0.0, top))
+                        size = develop.export_frame(*args, path[id(job)], grain=grain, space=sp, touch=touch[sp], scale=scale, progress=rows(0.0, top), scanner=self.scanner_name())
                         saved(job, scale, size)
                         done(job, path[id(job)])
                     elif len(spaces) == 1:  # one frame for every format of the space

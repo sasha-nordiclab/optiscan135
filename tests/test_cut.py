@@ -259,6 +259,20 @@ class Served(unittest.TestCase):
         self.assertTrue(json.loads((self.folder / "scan.json").read_text())["mirror"])
         self.ready()
 
+    def test_the_places_of_a_previews_frames_are_kept_with_the_corrections(self):
+        """For joins.carry_from_preview: after a cut and Find again, and when other frames are found, those on screen."""
+        self.j("/api/open-folder", {"path": str(self.folder)})
+        self.ready()
+        self.j("/api/frame/1/settings", {"contrast": 2}, method="PUT")
+        path = self.folder / "edit.json"
+        kept = json.loads(path.read_text())
+        self.assertEqual(kept["windows"], [list(w) for w in server.Handler.scan.windows])
+        for doc in ({"frames": kept["frames"]}, {**kept, "windows": [[1, 2, 3, 4]]}):  # left by put_cut; of the frames found before
+            path.write_text(json.dumps(doc))
+            self.j("/api/open", {"path": str(self.folder)})
+            self.ready()
+            self.assertEqual(json.loads(path.read_text()), kept)
+
     def test_refusals(self):
         self.assertEqual(self.j("/api/open-folder", {"path": str(self.dir / "nothing")})[0], 400)
         empty = self.dir / "empty"
