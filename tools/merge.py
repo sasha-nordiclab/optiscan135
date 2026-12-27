@@ -50,8 +50,8 @@ Output (--out, default the input directory): one group -> merged.raw (format of
 frame-1.raw, on the reference's lines) and merged.json (one frame's entry);
 several groups -> merged-<frame>.raw each and one merged.json {"frames": [entry
 per frame]}. An entry has: frame, reference {pass, exposure}, passes (per pass:
-exposure, backward, used, fit per channel {a, b, spread, clip}, blocks, lines
-without data, or the reason it was dropped), dropped, reference_only (a frame
+exposure, backward, used, fit per channel {a, b, spread, clip}, the blocks, or
+placed "fine" with the tiles that matched (place.py), lines without data, or the reason it was dropped), dropped, reference_only (a frame
 left with only the reference is copied as is), lines, and stats: share (by the
 number of passes that contributed per pixel), light_gain (mean of sum w_i E_i /
 E_ref), noise (32 x 32 blocks of film, not of the holder's bar, in three bands
@@ -79,6 +79,7 @@ import numpy as np
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent)]
 import backtest as bt  # noqa: E402
+import place  # noqa: E402
 from optiscan.picture.threads import in_order  # noqa: E402
 
 FULL = 65535.0
@@ -511,8 +512,9 @@ def report(entry: dict) -> None:
     for p in entry["passes"]:
         if not p["used"]:
             continue
-        print("  pass %d (exposure %s%s): %d of %d blocks match, lines %.1f..%.1f, %d lines without data"
-              % (p["pass"], p["exposure"], ", backward" if p["backward"] else "", p["blocks_matching"], len(p["blocks"]),
+        matching, of, what = (p["tiles_matching"], p["tiles"], "tiles") if p.get("placed") == "fine" else (p["blocks_matching"], len(p["blocks"]), "blocks")
+        print("  pass %d (exposure %s%s): %d of %d %s match, lines %.1f..%.1f, %d lines without data"
+              % (p["pass"], p["exposure"], ", backward" if p["backward"] else "", matching, of, what,
                  p["shift_lines"][0], p["shift_lines"][1], p["lines_without_data"]))
         for c in range(3):
             f = p["fit"][NAMES[c]]
@@ -546,9 +548,15 @@ def join_group(frame, recs: list, log=print) -> tuple:
             info["window_pixels"] = r["window"]
         try:
             other = raw_of(r)
-            rows = shift_map(ref, other)
-            dy, dx, good = line_shifts(rows, n)
-            otherr, valid = resample(other, dy, dx, n)
+            fine = None
+            try:  # to a fraction both ways, with the tilt (place.py)
+                otherr, valid, fine = place.fine(ref, other)
+            except place.NotPlaced as e:
+                log("merge: frame %s pass %d placed the plain way: %s" % (frame if frame is not None else "-", r["number"], e))
+            if fine is None:
+                rows = shift_map(ref, other)
+                dy, dx, good = line_shifts(rows, n)
+                otherr, valid = resample(other, dy, dx, n)
             del other
             fits = [fit_scale(ref, otherr, valid, c) for c in range(3)]
         except MergeError as e:
@@ -558,11 +566,14 @@ def join_group(frame, recs: list, log=print) -> tuple:
             continue
         j.add(otherr, valid, fits, r["exposure"])
         del otherr
-        shifts = [rw[1] for rw in rows if rw[3] >= GOOD]
-        info.update(used=True, blocks_matching=len(good), shift_lines=[float(min(shifts)), float(max(shifts))],
-                    lines_without_data=int((~valid.any(axis=1)).sum()),
-                    fit={NAMES[c]: {"a": fits[c][0], "b": fits[c][1], "spread": fits[c][2], "clip": fits[c][3]} for c in range(3)},
-                    blocks=[{"line": rw[0], "lines": rw[1], "pixels": rw[2], "correlation": rw[3], "used": rw[3] >= GOOD} for rw in rows])
+        info.update(used=True, lines_without_data=int((~valid.any(axis=1)).sum()),
+                    fit={NAMES[c]: {"a": fits[c][0], "b": fits[c][1], "spread": fits[c][2], "clip": fits[c][3]} for c in range(3)})
+        if fine is not None:
+            info.update(placed="fine", **fine)
+        else:
+            shifts = [rw[1] for rw in rows if rw[3] >= GOOD]
+            info.update(blocks_matching=len(good), shift_lines=[float(min(shifts)), float(max(shifts))],
+                        blocks=[{"line": rw[0], "lines": rw[1], "pixels": rw[2], "correlation": rw[3], "used": rw[3] >= GOOD} for rw in rows])
         entry["passes"].append(info)
     used = 1 + sum(1 for p in entry["passes"] if p["used"])
     entry["reference_only"] = used == 1
