@@ -36,7 +36,7 @@ This is the reference for the `optiscan` command and the driver's files, for peo
 - `pass.raw` (1.1 GB, the data as the scanner sends it) and six 16-bit TIFF
   files, one per window of the holder, about 5100 x 3490 pixels each
 - the pictures hold the raw linear values: no tone curve, no colour
-  management, and a negative stays a negative; `tools/positive.py` makes
+  management, and a negative stays a negative; `tools/passes/positive.py` makes
   positives of a stored pass (a first version, tried on one strip)
 
 Not done: a SANE or ICA backend; the slide holder (untested). All of the above is about the OpticFilm 135; the 135i, the
@@ -118,7 +118,7 @@ once.
 Plustek's exposure (17 s and the way back), the holder left inside, and then
 for every frame the thinnest and the densest place and the longest exposure
 the film can take before its thinnest place runs out of the converter's range
-(`optiscan/meter.py`; `meter <pass.raw>` does the same for a stored pass). The
+(`optiscan/film/meter.py`; `meter <pass.raw>` does the same for a stored pass). The
 exposure is the one thing a pass can be given: there is one lamp and one line
 period for the three colours, and the gains of the front end do not change the
 noise. It also writes `preview.png`, the frames turned positive roughly, to
@@ -127,7 +127,7 @@ the state the prescan leaves; `scan --after-pass --plan <prescan directory>`
 scans frame by frame instead, each frame with the exposure of the plan
 (`--exposures 3,3,6,3,3,8` to give them by hand): one calibration, then for
 every frame a fast move to it, a pass over it alone and the return of the
-holder (`optiscan/framescan.py`; not a sequence of Plustek's). On the one strip
+holder (`optiscan/plustek/sequences/framescan.py`; not a sequence of Plustek's). On the one strip
 measured so far the exposure that cuts nothing off is the same for every
 frame, because the deep shadows of every picture are clear film. `prescan`, `scan --after-pass` and the frame-by-frame scan have run on the scanner.
 
@@ -141,7 +141,7 @@ latter is only a calibration, no scan has followed it):
 - `calibrate --sensor-speed 1`: the calibration with the register set the
   config holds for a sensor read at 7200 per inch across, which no mode of this
   model uses. Nothing moves; it stores one white line of 10368 pixels, and
-  `python3 tools/sensorline.py <white-line.bin>` says whether the sensor gave
+  `python3 tools/trials/sensorline.py <white-line.bin>` says whether the sensor gave
   10368 different pixels. Whether this scanner's sensor can is not known.
 - `calibrate --channel-exposure 100,50,100`: one more white line with the
   chip's exposure per colour switched on (per cent for red, green, blue), to
@@ -184,12 +184,12 @@ leave one. `status` reads any of them and lists the steps this build may send to
 (`OPTISCAN_TRIAL=8200i-fine`). What has run on a real one and what has not: `docs/plan.md`, item 3 for the 135i, 5.3 for the
 others. Do not set the variable without a scanner's owner at its switch.
 
-- **OpticFilm 135i** (`optiscan/of135i.py`): `stage` (reads only: where the scanner stands and what can start from there),
+- **OpticFilm 135i** (`optiscan/plustek/model135i/of135i.py`): `stage` (reads only: where the scanner stands and what can start from there),
   `start`, `load`, `scan` (`--dpi 600|1200|1800|2400|3600|7200`, `--infrared` at 3600, `--keep`), `infrared` (one pass over
   the holder by the infrared light), `eject`, `quit`, `out` (a holder the scanner was switched on with, an inch at a time),
   `session`. The scan is the vendor's: half steps, exposure 1. A scan after another one, the holder still inside, needs the
   step `again` too, a load straight after an eject `reload`, 7200 `ultra`.
-- **OpticFilm 8200i and 8300i** (`optiscan/driver8200i.py`): `stage`, `start`, `scan` (one frame: `--dpi`, `--exposure`,
+- **OpticFilm 8200i and 8300i** (`optiscan/plustek/model8200i/driver8200i.py`): `stage`, `start`, `scan` (one frame: `--dpi`, `--exposure`,
   `--infrared` for the frame by the infrared light alone, `--out`). The holder is pushed by hand, so there is no load and no
   eject. Their steps are `8200i-start`, `8200i-scan`, `8200i-infrared`, `8200i-restart` (a scanner that is started already),
   `8200i-home` (a carriage left away from home), `8300i-start`, `8300i-scan`, `8300i-infrared`.
@@ -216,52 +216,52 @@ has the calls of a 135. What differs is asked, not assumed:
 
 ## Contents
 
-- `optiscan/usbio.py`: USB transport and the motion guard
-- `optiscan/init.py`, `optiscan/tables.py`: start-up sequence and register tables
-- `optiscan/sequence.py`: what the sequences share: replies checked against the
+- `optiscan/plustek/chip/usbio.py`: USB transport and the motion guard
+- `optiscan/plustek/chip/init.py`, `optiscan/plustek/chip/tables.py`: start-up sequence and register tables
+- `optiscan/plustek/chip/sequence.py`: what the sequences share: replies checked against the
   recordings, motor start with limits, motor stop
-- `optiscan/start.py`, `optiscan/motor_tables.py`: the vendor's cold start with its
+- `optiscan/plustek/sequences/start.py`, `optiscan/plustek/chip/motor_tables.py`: the vendor's cold start with its
   start-up move
-- `optiscan/load.py`: the vendor's holder load
-- `optiscan/afe.py`: gain and offset codes of the analog front end from measured
+- `optiscan/plustek/sequences/load.py`: the vendor's holder load
+- `optiscan/plustek/chip/afe.py`: gain and offset codes of the analog front end from measured
   levels
-- `optiscan/shading.py`: shading tables from the dark and white lines
-- `optiscan/session.py`: every transfer of a vendor scan session after the holder
+- `optiscan/plustek/chip/shading.py`: shading tables from the dark and white lines
+- `optiscan/plustek/chip/session.py`: every transfer of a vendor scan session after the holder
   load, checked against two traces
-- `optiscan/calibrate.py`, `optiscan/scan.py`: that session as sequences that read the
+- `optiscan/plustek/sequences/calibrate.py`, `optiscan/plustek/sequences/scan.py`: that session as sequences that read the
   scanner's answers: calibration, shading, pass, return of the holder
-- `optiscan/quit.py`: what the vendor does on quit after a scan (one holder move,
+- `optiscan/plustek/sequences/quit.py`: what the vendor does on quit after a scan (one holder move,
   standby)
-- `optiscan/meter.py`: the frames of a prescan measured, and the exposure the
+- `optiscan/film/meter.py`: the frames of a prescan measured, and the exposure the
   film can take
-- `optiscan/preview.py`: a small positive picture of a prescan
-- `optiscan/framescan.py`: a scan frame by frame, each frame with its own
+- `optiscan/film/preview.py`: a small positive picture of a prescan
+- `optiscan/plustek/sequences/framescan.py`: a scan frame by frame, each frame with its own
   exposure
-- `optiscan/frames.py`, `optiscan/tiff.py`: the windows of the holder cut out of a
+- `optiscan/film/frames.py`, `optiscan/core/tiff.py`: the windows of the holder cut out of a
   pass and written as 16-bit TIFF
-- `optiscan/dng.py`: a frame as a DNG, the scanner's samples with the editor's settings inside
-- `optiscan/picture/infrared.py`, `tools/irdust.py`: a mask of dust from an infrared pass (for the 135i, the 8200i and the
+- `optiscan/core/dng.py`: a frame as a DNG, the scanner's samples with the editor's settings inside
+- `optiscan/picture/infrared.py`, `tools/passes/irdust.py`: a mask of dust from an infrared pass (for the 135i, the 8200i and the
   8300i)
 - `optiscan/__main__.py`: the commands
-- `optiscan/driver.py`: the 135's sequences with their state checks, for programs
-- `optiscan/models.py`: the models by USB id, what is known of each, and which steps a build may send to it
-- `optiscan/of135i.py`, `optiscan/driver135i.py`: the 135i's commands, and the driver the editor calls for it;
-  `optiscan/toggle.py` its scan with infrared lines, `optiscan/strip135i.py` the passes over a strip for the scanner tester
-- `optiscan/of8200i.py`, `optiscan/driver8200i.py`, `optiscan/editor8200i.py`: a scan of the 8200i and 8300i as lists, the driver
+- `optiscan/plustek/driver.py`: the 135's sequences with their state checks, for programs
+- `optiscan/plustek/models.py`: the models by USB id, what is known of each, and which steps a build may send to it
+- `optiscan/plustek/model135i/of135i.py`, `optiscan/plustek/model135i/driver135i.py`: the 135i's commands, and the driver the editor calls for it;
+  `optiscan/plustek/model135i/toggle.py` its scan with infrared lines, `optiscan/plustek/model135i/strip135i.py` the passes over a strip for the scanner tester
+- `optiscan/plustek/model8200i/of8200i.py`, `optiscan/plustek/model8200i/driver8200i.py`, `optiscan/plustek/model8200i/editor8200i.py`: a scan of the 8200i and 8300i as lists, the driver
   that sends them, and the calls of the editor
-- `optiscan/runlog.py`: the log of a step
-- `optiscan/behind.py`: the thread that writes the lines of a pass while the next are read
+- `optiscan/core/runlog.py`: the log of a step
+- `optiscan/core/behind.py`: the thread that writes the lines of a pass while the next are read
 - `tests/`: every sequence compared with the vendor traces (`trace_io.py` plays a
   recording back in place of the scanner); guard tests
-- `tools/vendor_config.py`: decodes the vendor's per-model config file
-- `tools/regdump.py`: compares register dumps written by the vendor driver
+- `tools/vendor/vendor_config.py`: decodes the vendor's per-model config file
+- `tools/vendor/regdump.py`: compares register dumps written by the vendor driver
 - `tools/usbtrace/`: records the USB traffic of Plustek's own application on macOS
 - `tools/ghidra/DecompileByName.java`: Ghidra script that writes chosen functions
   of the vendor driver out as C (run with `analyzeHeadless`)
-- `tools/tracelog.py`: prints such a recording as scanner operations
-- `tools/scandata.py`: turns the image data of a recording into a picture
+- `tools/vendor/tracelog.py`: prints such a recording as scanner operations
+- `tools/vendor/scandata.py`: turns the image data of a recording into a picture
   (needs numpy and Pillow)
-- `tools/positive.py`: turns the stored pass of a colour negative into
+- `tools/passes/positive.py`: turns the stored pass of a colour negative into
   positive pictures: orange mask out, colours balanced, brightness set, 16-bit
   sRGB TIFF and a small preview (needs numpy and Pillow)
 - `captures/`: register dumps and USB traces of the vendor application (start with

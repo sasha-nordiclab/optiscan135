@@ -8,7 +8,7 @@
 #   python3 -m venv local/appbuild/venv
 #   local/appbuild/venv/bin/pip install numpy Pillow pyusb pyinstaller pywebview onnxruntime libusb-package
 # libusb's dylib is copied into the application (see LIBUSB below) and the models in local/models (the dust repair
-# lama_lean.onnx, made from lama_fp32.onnx by tools/lean_lama.py, the turn upright orientation_model_*.onnx): without them, or
+# lama_lean.onnx, made from lama_fp32.onnx by packaging/lean_lama.py, the turn upright orientation_model_*.onnx): without them, or
 # without onnxruntime, the application has no dust repair and no turning upright.
 set -e
 cd "${0:A:h}/../.."
@@ -26,7 +26,7 @@ exec arch -arm64 /usr/bin/$t \"\$@\"" > $TOOLS/$t; chmod +x $TOOLS/$t
 else
   PY=(${PYTHON:-local/appbuild/venv/bin/python}); OUT=local/appbuild/dist; WORK=local/appbuild/work
 fi
-# A trial build for owners of a scanner the driver is not proven on (optiscan/models.py: PROVEN): TRIAL names the steps it
+# A trial build for owners of a scanner the driver is not proven on (optiscan/plustek/models.py: PROVEN): TRIAL names the steps it
 # may send to such a scanner, as OPTISCAN_TRIAL does for a run (TRIAL=start,load,scan,quit). It is built beside the
 # usual one, into <dist>-trial. Only on the author's word, for a build that goes to an owner.
 EXTRA=()
@@ -61,14 +61,13 @@ ls local/models/lama_lean.onnx local/models/orientation_model_*.onnx >/dev/null
 # the licences of everything the application carries (Help > Open Source Licences)
 mkdir -p local/appbuild
 $PY packaging/notices.py local/appbuild/THIRD-PARTY-NOTICES.txt
-# the commit it is built from, "+" after it when files were changed since, for the logs and reports of the program (optiscan/runlog.py)
+# the commit it is built from, "+" after it when files were changed since, for the logs and reports of the program (optiscan/core/runlog.py)
 git describe --always --exclude '*' --abbrev=7 --dirty=+ > local/appbuild/commit.txt 2>/dev/null || true
 $PY -m PyInstaller --noconfirm --clean --windowed \
   --name "OptiScan 135" \
   --icon "$PWD/packaging/macos/OptiScan.icns" \
   --osx-bundle-identifier com.nordiclab.optiscan135 \
-  --paths "$PWD" --paths "$PWD/app" --paths "$PWD/tools" \
-  --hidden-import merge --hidden-import backtest \
+  --paths "$PWD" \
   --add-data "$PWD/app/static:static" \
   --add-binary "$LIBUSB:." \
   $(for m in local/models/lama_lean.onnx local/models/orientation_model_*.onnx; do print -r -- --add-data "$PWD/$m:models"; done) \

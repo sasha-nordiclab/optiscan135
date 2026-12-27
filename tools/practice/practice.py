@@ -6,7 +6,7 @@ interface without a scanner. No USB, no scan of the person's own touched, nothin
 
 The scans, the log and the journals go to local/practice (--folder). A journal is journals/<date>-<time>.jsonl, a line
 for each action, message of the scanner and refusal; tools/practice/journal.py reads one. The actions are told by the
-application's own app/static/actions.js, here switched on from the start whatever the settings say; note.js adds the
+application's own app/static/shared/actions.js, here switched on from the start whatever the settings say; note.js adds the
 Note button, which the application has not.
 """
 
@@ -22,13 +22,13 @@ from urllib.parse import urlparse
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-sys.path[:0] = [str(ROOT), str(ROOT / "app"), str(ROOT / "packaging")]
-import actions
-import scanner
-import server
-import support
+sys.path[:0] = [str(ROOT), str(ROOT / "packaging")]  # packaging/ for optiscan_app: the name of the folder is taken by a package of PyPI
+from app.system import actions
+from app.scanning import scanner
+from app import server
+from app.system import support
 
-from optiscan import models
+from optiscan.plustek import models
 
 PASS, PREVIEW = (ROOT / "local/scans" / name / "pass.raw" for name in ("20261209-003015", "20261209-002732"))
 ON = b"<head>\n<script>window.optiscanJournal = true;</script>"  # before actions.js looks at the settings

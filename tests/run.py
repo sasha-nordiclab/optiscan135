@@ -1,6 +1,7 @@
 """All the tests in several processes at once: `python tests/run.py [-j N] [test_page.py ...]`.
 
-The same tests as `python -m unittest discover -s tests`, which goes on working and takes about three times as long:
+The tests lie in folders (tests/README.md) and a file is named without its folder. The same tests as
+`python -m unittest discover -s tests -t .`, which goes on working and takes about three times as long:
 much of the time is waiting for simulated passes. Every process loads all the files, as the one process does, and
 takes the next few tests of a class when it is done with the last ones; a class with a setUpClass stays whole. The run
 fails when a test fails, when a file does not load, when a process dies, and when fewer tests ran than there are."""
@@ -27,7 +28,7 @@ _tests = {}     # of this process: id -> test
 
 
 def memory() -> int:
-    """The memory of this computer in bytes, 0 when the system does not say (app/memory.py's way, this file standing alone)."""
+    """The memory of this computer in bytes, 0 when the system does not say (app/system/memory.py's way, this file standing alone)."""
     try:
         if sys.platform == "win32":
             class Status(ctypes.Structure):
@@ -53,12 +54,11 @@ def each(suite):
 
 def load(files) -> dict:
     """Every test of `files` (none: of all), by id, in the order unittest runs them."""
-    for path in (str(HERE.parent), str(HERE)):
-        if path not in sys.path:
-            sys.path.insert(0, path)
+    if str(HERE.parent) not in sys.path:
+        sys.path.insert(0, str(HERE.parent))
     found = {}
     for name in files or ["test_*.py"]:
-        for t in each(unittest.TestLoader().discover(str(HERE), pattern=name)):
+        for t in each(unittest.TestLoader().discover(str(HERE), pattern=name, top_level_dir=str(HERE.parent))):
             found[t.id()] = t
     return found
 
@@ -97,7 +97,7 @@ def main(argv=None) -> int:
     ap.add_argument("-j", "--jobs", type=int, default=jobs, help="processes (default %(default)s)")
     args = ap.parse_args(argv)
     for name in args.files:
-        if not any(HERE.glob(name)):  # a slip in a name would pass as "OK" beside files that are there
+        if not any(HERE.rglob(name)):  # a slip in a name would pass as "OK" beside files that are there
             ap.error(f"no test file {name} in {HERE}")
     began, tests = time.monotonic(), load(args.files)
     ran = skipped = 0

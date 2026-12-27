@@ -1,7 +1,7 @@
 """Streaks along the holder: sensor pixels that read lighter or darker than
 their neighbours all the way down a pass.
 
-Needs numpy; not imported by the driver. Command line: tools/stripes.py.
+Needs numpy; not imported by the driver. Command line: tools/passes/stripes.py.
 
 A pixel of the line sensor that the shading table leaves a little off draws a
 streak through every frame. It is told from the picture by being there in the
@@ -23,14 +23,14 @@ does not ask for the gains of those.
 `gains(data)` gives the factor per pixel and colour that takes the streaks
 out. A colour of a pixel that is more than 5 % off is taken for dead, hot or
 stuck: no factor mends it, and it is drawn from the pixels on either side
-instead (`apply`); tools/positive.py, tools/cut.py and the editor apply it.
+instead (`apply`); tools/passes/positive.py, tools/passes/cut.py and the editor apply it.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-from optiscan import frames
+from optiscan.film import frames
 
 BLOCK = 256        # lines of a pass at 3600 in a block
 STEP = 3           # every third line of a block is read

@@ -29,17 +29,17 @@ if sys.platform.startswith("linux"):  # the window on Linux is Qt (PySide6), the
 
 BUNDLE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
 if not getattr(sys, "frozen", False):
-    sys.path[:0] = [str(BUNDLE), str(BUNDLE / "app")]
+    sys.path.insert(0, str(BUNDLE))
 
 import webview  # noqa: E402
 from webview.menu import Menu, MenuAction, MenuSeparator  # noqa: E402
 
-import scanner  # noqa: E402  (app/scanner.py)
-import desktop  # noqa: E402  (app/desktop.py)
-import jsonfile  # noqa: E402  (app/jsonfile.py)
-import server  # noqa: E402  (app/server.py)
-import support  # noqa: E402  (app/support.py)
-from optiscan import usbio  # noqa: E402
+from app.scanning import scanner  # noqa: E402
+from app.system import desktop  # noqa: E402
+from app.system import jsonfile  # noqa: E402
+from app import server  # noqa: E402
+from app.system import support  # noqa: E402
+from optiscan.plustek.chip import usbio  # noqa: E402
 
 NAME = "OptiScan 135"
 
@@ -375,7 +375,7 @@ def smoke(url: str) -> int:
 def trial() -> str:
     """The steps a trial build may send to a scanner the driver is not proven on (TRIAL of packaging/macos/build.sh and
     packaging/build.py), put where the driver looks for them unless the run names its own. "" in a usual build."""
-    from optiscan import models
+    from optiscan.plustek import models
     try:
         named = (BUNDLE / "trial.txt").read_text().strip() if getattr(sys, "frozen", False) else ""
     except OSError:
@@ -400,7 +400,7 @@ def main() -> int:
     width, height = window_size()
     x, y = window_place()
     window = webview.create_window(f"NordicLab {NAME}", url, width=width, height=height, x=x, y=y, min_size=MIN_SIZE, confirm_close=False, menu=menu(), js_api=Api(),
-                                   background_color="#282828")  # --bg of app/static/look.css: no white window before the page is drawn
+                                   background_color="#282828")  # --bg of app/static/shared/look.css: no white window before the page is drawn
     window.events.closing += on_closing
     window.events.loaded += no_toolbar_items  # the window's own menu bar is set once it is shown: tidied after that
     desktop.CHOOSER = lambda prompt: choose_in(window, prompt)
@@ -431,5 +431,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    multiprocessing.freeze_support()  # a process of app/ahead.py starts this same program: it does its work here and never gets to main
+    multiprocessing.freeze_support()  # a process of app/scanning/ahead.py starts this same program: it does its work here and never gets to main
     sys.exit(main())

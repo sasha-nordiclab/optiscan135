@@ -102,7 +102,7 @@ def main(out: Path) -> None:
                 "https://www.openssl.org", (TEXTS / "Apache-2.0.txt").read_text(encoding="utf-8")),
         section("LaMa inpainting model (big-lama), ONNX port Carve/LaMa-ONNX, file models/lama_lean.onnx\n"
                 "Licence: Apache-2.0\nhttps://github.com/advimman/lama\nhttps://huggingface.co/Carve/LaMa-ONNX\n"
-                "Used to repair the places marked as dust. Changed by tools/lean_lama.py of OptiScan: its Fourier transforms\n"
+                "Used to repair the places marked as dust. Changed by packaging/lean_lama.py of OptiScan: its Fourier transforms\n"
                 "are written as matrix products and the batch is fixed to one; the weights are the original's.",
                 (TEXTS / "Apache-2.0.txt").read_text(encoding="utf-8")),
         section("Deep image orientation detection, file models/orientation_model_v2_0.9882.onnx\nLicence: MIT\n"

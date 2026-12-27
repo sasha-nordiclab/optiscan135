@@ -4,28 +4,28 @@ no idle move of the holder: run_oneway; not run on the scanner)
 
 `status` only reads. `init` writes the vendor's start-up register block and the
 idle values of reg 0x02/0x03; it starts neither the motor nor a scan. `start` is
-the vendor driver's whole cold start (optiscan/start.py): with a holder at the slot
+the vendor driver's whole cold start (optiscan/plustek/sequences/start.py): with a holder at the slot
 it runs the transport motor for about 1.7 s, without one nothing moves. `load`
-is the vendor's holder load (optiscan/load.py): it waits for the holder to be
+is the vendor's holder load (optiscan/plustek/sequences/load.py): it waits for the holder to be
 pushed in, then makes two moves of about 1.7 and 1.1 s. `calibrate` is the
-vendor's front-end calibration after the load (optiscan/calibrate.py): lamp on,
+vendor's front-end calibration after the load (optiscan/plustek/sequences/calibrate.py): lamp on,
 five single-line scans with motor power off, lamp off; the lines it read are
 saved under local/captures/. `scan` is the vendor's whole scan after the load
-(optiscan/scan.py): that calibration, 128 dark and 128 white lines with motor
+(optiscan/plustek/sequences/scan.py): that calibration, 128 dark and 128 white lines with motor
 power off, then the pass over the whole holder at 3600 dpi (the transport
 motor runs for about 200 s) and the return of the holder (about 15 s). The
 image data goes to pass.raw (1.1 GB) and the six windows of the holder to
-frame-1.tif ... frame-6.tif (optiscan/frames.py). The pass is made in eighth
-steps, which the vendor does not do (quieter motor, same frames; optiscan/scan.py);
+frame-1.tif ... frame-6.tif (optiscan/film/frames.py). The pass is made in eighth
+steps, which the vendor does not do (quieter motor, same frames; optiscan/plustek/sequences/scan.py);
 `--half-steps` gives the vendor's pass. So are the fast holder moves of `start`,
-`load`, `quit`, the move to a frame and the return after a pass (optiscan/moves.py);
+`load`, `quit`, the move to a frame and the return after a pass (optiscan/plustek/chip/moves.py);
 the global `--half-step-moves`, before the command, gives the vendor's. After a scan that ended well
-`scan` goes on with `quit` (optiscan/quit.py): one move of about 0.9 s brings the
+`scan` goes on with `quit` (optiscan/plustek/sequences/quit.py): one move of about 0.9 s brings the
 holder out and the scanner goes to standby; `scan --keep` leaves that out.
 `session` is `start`, `load`, `scan` and `quit` in one go. `frames` cuts a
 stored pass again and does not touch the scanner. `prescan` is a scan at 300
 dpi and the vendor's exposure that leaves the holder inside and then says the
-longest exposure the film can take (optiscan/meter.py); `meter` does that for a
+longest exposure the film can take (optiscan/film/meter.py); `meter` does that for a
 stored pass. `scan --after-pass` and `prescan --after-pass` start from the
 state a pass leaves instead of the one the load leaves: not seen in a
 recording; `scan --after-pass` ran on the scanner (2026-12-07 with --plan,
@@ -37,8 +37,8 @@ also needs a holder at the slot. `load` writes nothing unless the scanner is as
 leaves it. All but `frames` refuse to run while the vendor application has the
 scanner.
 
-With a 135i on USB the commands are those of optiscan/of135i.py, with an 8200i or an 8300i `stage`, `start` and `scan` of
-optiscan/driver8200i.py. A step is sent when it has run on an owner's scanner (models.PROVEN) or by a build made to try it
+With a 135i on USB the commands are those of optiscan/plustek/model135i/of135i.py, with an 8200i or an 8300i `stage`, `start` and `scan` of
+optiscan/plustek/model8200i/driver8200i.py. A step is sent when it has run on an owner's scanner (models.PROVEN) or by a build made to try it
 (OPTISCAN_TRIAL, models.step_allowed).
 """
 
@@ -50,18 +50,37 @@ import math
 import mmap
 import sys
 import time
+from pathlib import Path
 
 import usb.core
 
-from . import __version__
-from . import init as init_seq
-from pathlib import Path
+from optiscan.plustek.chip import init as init_seq, moves, session
+from optiscan.plustek.chip.sequence import Aborted
+from optiscan.plustek.chip.tables import BASE_REGS, EXT_REGS
+from optiscan.plustek.chip.usbio import LibusbNotFound, ProtocolError, ScannerNotFound, UsbIo, why_not_writable
+from optiscan.plustek.driver import (
+    STATUS_REGS,
+    Driver,
+    NotDeveloped,
+    Refused,
+    ScanOptions,
+    Stopped,
+    close_all,
+    collect,
+    open_all,
+    room_problem,
+    scan_app_running,
+    still_lines,
+    written,
+)
+from optiscan.plustek.sequences import calibrate, framescan, load, quit, scan, start, widescan
+from optiscan.plustek.trials import backtest, frametest, movetest, speedtest, steptest, sweep
 
-from . import backtest, calibrate, frames, framescan, frametest, load, meter, models, moves, movetest, preview, quit, scan, session, speedtest, start, steptest, sweep, tiff, widescan
-from .driver import STATUS_REGS, Driver, NotDeveloped, Refused, ScanOptions, Stopped, close_all, collect, open_all, room_problem, scan_app_running, still_lines, written
-from .sequence import Aborted
-from .tables import BASE_REGS, EXT_REGS
-from .usbio import LibusbNotFound, ProtocolError, ScannerNotFound, UsbIo, why_not_writable
+from . import __version__
+from .core import tiff
+from .film import frames, meter, preview
+from .plustek import models
+
 
 def _vendor_app_running() -> str:
     """The name of a scanning program that runs, "" when none does: the same programs that keep the editor from connecting."""
@@ -278,7 +297,7 @@ def run_frames(raw: Path, out: Path, offset: int = 0, dpi: int | None = None, mi
     """Cut the windows of the holder out of a stored pass. Without `dpi` the
     resolution along the holder is told from the number of lines. `mirror`: the
     pictures of a film that lies the other side up, turned back. `strip`: the
-    whole pass as one picture instead of the frames (tools/cut.py cuts it)."""
+    whole pass as one picture instead of the frames (tools/passes/cut.py cuts it)."""
     width = frames.pass_width(raw)
     line_bytes = width * 6
     size = raw.stat().st_size - offset
@@ -311,7 +330,7 @@ def run_frames(raw: Path, out: Path, offset: int = 0, dpi: int | None = None, mi
 
 
 def run_meter(raw: Path, out: Path | None = None) -> int:
-    """Measure the frames of a stored pass (optiscan/meter.py); with `out` the
+    """Measure the frames of a stored pass (optiscan/film/meter.py); with `out` the
     numbers also go to prescan.json there."""
     if raw.stat().st_size < session.LINE_BYTES:
         print(f"{raw}: no image data", file=sys.stderr)
@@ -404,7 +423,7 @@ def run_scan_per_channel(io: UsbIo, out: Path, passes: list, after_pass: bool = 
                          mirror: bool = False, sensor_speed: int = 2, average: bool = False) -> int:
     """`scan --plan --per-channel` and `--ultra`: every frame by its group of
     passes (framescan.ChannelPasses; at `sensor_speed` 1 widescan.WideFramePasses,
-    which takes the same groups; `average`: frames of 5184 pixels for tools/merge.py),
+    which takes the same groups; `average`: frames of 5184 pixels for optiscan/picture/merge.py),
     then the holder out unless `keep`."""
     frames = len({p["frame"] for p in passes})
     print("%d frames, %d passes, %.1f minutes of passes (moves and returns not counted)"
@@ -413,7 +432,7 @@ def run_scan_per_channel(io: UsbIo, out: Path, passes: list, after_pass: bool = 
     make = lambda io, sink, **more: kind(io, sink, passes, **more)
     code = run_scan_frames(io, out, passes, after_pass, make, mirror, sensor_speed, average)
     if code == 0:
-        print(f"next: python3 tools/merge.py {out}")
+        print(f"next: python3 optiscan/picture/merge.py {out}")
     return code or (0 if keep else run_quit(io))
 
 
@@ -467,10 +486,10 @@ def _run_to_files(io: UsbIo, out: Path, make, paths: list, sizes: list, need: in
 
 def run_scan_frames(io: UsbIo, out: Path, passes: list, after_pass: bool = False, make=framescan.FramePasses,
                     mirror: bool = False, sensor_speed: int = 2, average: bool = False) -> int:
-    """The scan frame by frame (optiscan/framescan.py): frame-N.raw for every
+    """The scan frame by frame (optiscan/plustek/sequences/framescan.py): frame-N.raw for every
     pass of the plan, and frame-N.tif where the plan says which pixels are
     the picture. `make(io, sink, lamp_on=, after_pass=)` builds the run.
-    `sensor_speed` 1: the passes of optiscan/widescan.py, lines of 10368 pixels;
+    `sensor_speed` 1: the passes of optiscan/plustek/sequences/widescan.py, lines of 10368 pixels;
     what the sensor gives goes to frame-N-sensor.raw and
     optiscan/picture/wide.py makes frame-N.raw of it: with `average` the two
     rows averaged into lines of 5184 pixels and frame-N-sensor.raw removed."""
@@ -512,7 +531,7 @@ def run_scan_frames(io: UsbIo, out: Path, passes: list, after_pass: bool = False
         }
     (out / "passes.json").write_text(json.dumps({"passes": passes, "done": r["passes"], **levels}, indent=1) + "\n")
     for number, (p, d) in enumerate(zip(passes, r["passes"]), 1):
-        if p.get("here") or p.get("stay") or p.get("reverse"):  # optiscan/backtest.py's passes
+        if p.get("here") or p.get("stay") or p.get("reverse"):  # optiscan/plustek/trials/backtest.py's passes
             print("frame %d: exposure %g, %s, %s, pass %.1f s, %s" % (
                 number, p["exposure"], "backwards" if p.get("reverse") else "forwards",
                 "from where the pass before stopped" if p.get("here") else "move %.1f s" % d["move_seconds"], d["pass_seconds"],
@@ -532,16 +551,16 @@ def run_scan_frames(io: UsbIo, out: Path, passes: list, after_pass: bool = False
 
 
 def run_frametest(io: UsbIo, out: Path, exposures, first_line: int, lines: int, gains, after_pass: bool = False) -> int:
-    """The trial of optiscan/frametest.py: frame-N.raw is pass N."""
+    """The trial of optiscan/plustek/trials/frametest.py: frame-N.raw is pass N."""
     make = lambda io, sink, **more: frametest.FrameTest(io, sink, exposures, first_line, lines, gains, **more)
     code = run_scan_frames(io, out, frametest.passes(exposures, first_line, lines), after_pass, make)
     if code == 0:
-        print(f"next: python3 tools/frametest.py {out}")
+        print(f"next: python3 tools/trials/frametest.py {out}")
     return code
 
 
 def run_speedtest(io: UsbIo, out: Path, first_line: int, lines: int) -> int:
-    """The trial of optiscan/speedtest.py: frame-1.raw is the pass at sensor speed 1 (lines of
+    """The trial of optiscan/plustek/trials/speedtest.py: frame-1.raw is the pass at sensor speed 1 (lines of
     62208 bytes), frame-2.raw the pass at speed 2 (31104)."""
     rq = start.BREQUEST
     state = tuple(io.read_reg(reg, rq) for reg in calibrate.AFTER_LOAD_REGS)
@@ -569,24 +588,24 @@ def run_speedtest(io: UsbIo, out: Path, first_line: int, lines: int) -> int:
     for number, (p, d) in enumerate(zip(plan, r["passes"]), 1):
         print("frame %d: sensor speed %d, move %.1f s, pass %.1f s, holder back %.1f s after the last data"
               % (number, p["sensor_speed"], d["move_seconds"], d["pass_seconds"], d["return_seconds"]))
-    print(f"next: python3 tools/speedtest.py {out}")
+    print(f"next: python3 tools/trials/speedtest.py {out}")
     return 0
 
 
 def run_backtest(io: UsbIo, out: Path, first_line: int, lines: int, exposure: int, after_pass: bool = False,
                  sweeps=None, pause: float = 0.0) -> int:
-    """The trial of optiscan/backtest.py: frame-1.raw is the forward pass, frame-2.raw the backward one;
+    """The trial of optiscan/plustek/trials/backtest.py: frame-1.raw is the forward pass, frame-2.raw the backward one;
     with `sweeps` (exposures) frame-N.raw is pass N, forward and backward in turn."""
     make = lambda io, sink, **more: backtest.BackTest(io, sink, first_line, lines, exposure, exposures=sweeps, pause=pause, **more)
     plan = backtest.passes(first_line, lines, exposure) if sweeps is None else backtest.sweeps(sweeps, first_line, lines)
     code = run_scan_frames(io, out, plan, after_pass, make)
     if code == 0:
-        print(f"next: python3 tools/backtest.py {out}")
+        print(f"next: python3 tools/trials/backtest.py {out}")
     return code
 
 
 def run_sweep(io: UsbIo, out: Path, gain_sets, periods, no_holder: bool = False) -> int:
-    """The trial of optiscan/sweep.py: one .bin of 128 lines per block and
+    """The trial of optiscan/plustek/trials/sweep.py: one .bin of 128 lines per block and
     sweep.json."""
     rq = start.BREQUEST
     regs = calibrate.NO_HOLDER_REGS if no_holder else calibrate.AFTER_LOAD_REGS
@@ -618,7 +637,7 @@ def run_sweep(io: UsbIo, out: Path, gain_sets, periods, no_holder: bool = False)
         print("gain codes %s: offsets %s, white line at unit gain %s" % (round_["gains"], round_["offsets"], round_["white"]))
         for b in round_["blocks"]:
             print("  %-34s %.2f s (%.2f if the line period held)" % (b["name"], b["seconds"], 0.7168 * b["period"] / 100))
-    print(f"next: python3 tools/sweep.py {out}")
+    print(f"next: python3 tools/trials/sweep.py {out}")
     return 0
 
 
@@ -660,7 +679,7 @@ def run_prescan(io: UsbIo, out: Path, after_pass: bool = False) -> int:
 
 def run_oneway(io: UsbIo, out: Path, only=None, single: bool = False, after_pass: bool = False, keep: bool = False,
                preview_only: bool = False) -> int:
-    """`oneway`: a strip with no idle move of the holder (optiscan/framescan.py strip_preview, from_far_end; written
+    """`oneway`: a strip with no idle move of the holder (optiscan/plustek/sequences/framescan.py strip_preview, from_far_end; written
     and run on the scanner 2026-12-12). One calibration with both rows of the sensor; the preview at 300 dpi
     forward, the holder left at the far end; the frames measured (as `prescan` does); their passes from there, the
     first exposures backward, the further ones (`single`: none) forward and backward in turn; the chip brings the
@@ -743,7 +762,7 @@ def _oneway(io: UsbIo, driver: Driver, out: Path, only, single: bool, after_pass
         print("  pass %d: %.1f s, %s" % (n, d["pass_seconds"], "stopped in %.2f s, reg 0x101 = %02x" % (d["stop_seconds"], d["status_after"])
                                         if "stop_seconds" in d else "home in %.1f s" % d["return_seconds"]))
     print("after:  " + _hx(s["after"]))
-    print(f"{out}: frame-N.raw per pass and passes.json; next: python3 tools/merge.py {out}")
+    print(f"{out}: frame-N.raw per pass and passes.json; next: python3 optiscan/picture/merge.py {out}")
     return 0 if keep else run_quit(io)
 
 
@@ -823,7 +842,7 @@ def run_quit(io: UsbIo) -> int:
 
 
 def run_movetest(io: UsbIo, percent: int) -> int:
-    """The speed trial of optiscan/movetest.py; not a vendor sequence."""
+    """The speed trial of optiscan/plustek/trials/movetest.py; not a vendor sequence."""
     rq = start.BREQUEST
     read_state = lambda: tuple(io.read_reg(reg, rq) for reg in calibrate.AFTER_LOAD_REGS)
     reason = steptest.after_load_problem(read_state(), io.read_reg(0x03, rq), io.read_reg(0x101, rq))
@@ -853,7 +872,7 @@ def run_movetest(io: UsbIo, percent: int) -> int:
 
 
 def run_steptest(io: UsbIo, step_select: int) -> int:
-    """The trial move of optiscan/steptest.py; not a vendor sequence."""
+    """The trial move of optiscan/plustek/trials/steptest.py; not a vendor sequence."""
     rq = start.BREQUEST
     read_state = lambda: tuple(io.read_reg(reg, rq) for reg in calibrate.AFTER_LOAD_REGS)
     reason = steptest.after_load_problem(read_state(), io.read_reg(0x03, rq), io.read_reg(0x101, rq))
@@ -1047,12 +1066,12 @@ def _parser() -> argparse.ArgumentParser:
     sc.add_argument("--ultra-resolution", action="store_true", help=ULTRA_RES_HELP)
     sc.add_argument("--open-light", action="store_true", help="for a pass over an empty holder: open light brought to 3/4 of full scale instead of above it (not a vendor setting)")
     sc.add_argument("--mirror", action="store_true", help="mirror the pictures across the film, for a film that lies in the holder the other side up (the .raw files stay as scanned)")
-    sc.add_argument("--strip", action="store_true", help="write the whole pass as one picture, strip.tif, instead of cutting the frames; python3 tools/cut.py cuts and turns them afterwards (not with --plan)")
+    sc.add_argument("--strip", action="store_true", help="write the whole pass as one picture, strip.tif, instead of cutting the frames; python3 tools/passes/cut.py cuts and turns them afterwards (not with --plan)")
     sc.add_argument("--after-pass", action="store_true", help="start from the state a pass leaves with the holder inside (after prescan or scan --keep) instead of after load. Not seen in a recording; run on the scanner once, with --plan, and not without it")
-    sc.add_argument("--plan", type=Path, help="scan frame by frame, each frame with the exposure a prescan gave it: prescan.json or its directory (optiscan/framescan.py; not the vendor's sequence, run on the scanner once)")
+    sc.add_argument("--plan", type=Path, help="scan frame by frame, each frame with the exposure a prescan gave it: prescan.json or its directory (optiscan/plustek/sequences/framescan.py; not the vendor's sequence, run on the scanner once)")
     sc.add_argument("--exposures", type=_exposures, help="with --plan: the exposure of each frame instead of the plan's, as 3,3,6,3,3,8")
-    sc.add_argument("--per-channel", action="store_true", help="with --plan: scan every frame by there-and-back passes, one per exposure of its sweep from `meter`, one calibration, the holder home after each frame; merge them with tools/merge.py (not the vendor's sequence, run on the scanner once, on one frame)")
-    sc.add_argument("--ultra", action="store_true", help="with --plan: every frame twice, both passes forward: the ordinary pass, then one at the exposure blue can take (from `meter`; --channel-exposures R,G,B by hand); tools/merge.py joins them, which lowers the scanner's noise in blue and in the dense places of green (not the vendor's sequence)")
+    sc.add_argument("--per-channel", action="store_true", help="with --plan: scan every frame by there-and-back passes, one per exposure of its sweep from `meter`, one calibration, the holder home after each frame; merge them with optiscan/picture/merge.py (not the vendor's sequence, run on the scanner once, on one frame)")
+    sc.add_argument("--ultra", action="store_true", help="with --plan: every frame twice, both passes forward: the ordinary pass, then one at the exposure blue can take (from `meter`; --channel-exposures R,G,B by hand); optiscan/picture/merge.py joins them, which lowers the scanner's noise in blue and in the dense places of green (not the vendor's sequence)")
     sc.add_argument("--repeat", type=int, default=0, metavar="N", help="with --ultra: N forward passes (2 to 8) at the frame's ordinary exposure instead of the pair, so that all three colours gain")
     sc.add_argument("--frames", type=_numbers, metavar="N,N,...", help="with --per-channel or --ultra: scan only these frames of the plan, numbered from 1")
     sc.add_argument("--channel-exposures", metavar="R,G,B", help="with --per-channel: sweep every frame with the distinct values of these three exposures instead of the plan's, each one of %s" % (framescan.ChannelPasses.exposures,))
@@ -1115,7 +1134,7 @@ def _parser() -> argparse.ArgumentParser:
     fr.add_argument("raw", type=Path, help="pass.raw of a scan")
     fr.add_argument("--out", type=Path, help="directory for the pictures (default: next to the pass)")
     fr.add_argument("--mirror", action="store_true", help="mirror the pictures across the film, for a film that lies in the holder the other side up (the .raw files stay as scanned)")
-    fr.add_argument("--strip", action="store_true", help="write the whole pass as one picture, strip.tif, instead of cutting the frames (tools/cut.py cuts it)")
+    fr.add_argument("--strip", action="store_true", help="write the whole pass as one picture, strip.tif, instead of cutting the frames (tools/passes/cut.py cuts it)")
     fr.add_argument("--offset", type=int, default=0, help="where the pass begins in the file, in bytes")
     fr.add_argument("--dpi", type=int, choices=session.PASS_DPIS, help="resolution of the pass along the holder (default: told from the number of lines)")
     return parser
@@ -1222,11 +1241,11 @@ def _command(io: UsbIo, args) -> int:
     """A command that sends something, on the scanner opened."""
     model = getattr(io, "model", models.OF135)
     if model is models.OF135I:
-        from . import of135i  # its own steps, each behind models.step_allowed
+        from optiscan.plustek.model135i import of135i  # its own steps, each behind models.step_allowed
 
         return of135i.command(io, args)
     if model.key in models.BY_HAND:
-        from . import driver8200i  # the same, of an 8200i or an 8300i
+        from optiscan.plustek.model8200i import driver8200i  # the same, of an 8200i or an 8300i
 
         return driver8200i.command(io, args)
     if not model.writable:

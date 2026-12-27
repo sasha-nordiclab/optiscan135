@@ -27,7 +27,7 @@ dependencies = ["pyusb>=1.3"]
 [project.optional-dependencies]
 bundled-libusb = ["libusb-package>=1.0.26"]
 picture = ["numpy"]
-# app/ (local editor: numpy, Pillow) and tools/ (also scipy in tools/dust.py); run from a checkout.
+# app/ (local editor: numpy, Pillow) and tools/ (also scipy in tools/passes/dust.py); run from a checkout.
 editor = ["numpy", "Pillow", "scipy"]
 
 # packaging/macos/build.sh (the application bundle); also needs libusb from Homebrew.
@@ -46,5 +46,5 @@ optiscan = "optiscan.__main__:main"
 [tool.setuptools.dynamic]
 version = {attr = "optiscan.__version__"}
 
-[tool.setuptools]
-packages = ["optiscan", "optiscan.picture"]
+[tool.setuptools.packages.find]
+include = ["optiscan", "optiscan.*"]

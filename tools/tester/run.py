@@ -13,7 +13,7 @@ import traceback
 import zipfile
 from pathlib import Path
 
-from optiscan import runlog
+from optiscan.core import runlog
 
 from . import drive, infrared, plan
 from .mac import Problem, Unread

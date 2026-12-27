@@ -32,8 +32,8 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[editor,picture]"
 - Anything that moves the motor or writes registers is first read in Plustek's own driver, not carried over from
   drivers of related chips. `docs/protocol.md` is the place to read before changing a sequence.
 - A class with tests is not inherited by another file: its tests would run twice. What several files need goes into a
-  class without tests (`Frames` in `tests/test_scanner.py`).
-- `tests/test_page.py` describes the layout of the editor's page; a change of the page changes its tests.
+  class without tests (`Frames` in `tests/editor/test_scanner.py`).
+- `tests/page/test_page.py` describes the layout of the editor's page; a change of the page changes its tests.
 - Code, comments and documents are in plain English. One pull request, one thing.
 
 ## Releases

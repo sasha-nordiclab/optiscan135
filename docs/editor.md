@@ -6,7 +6,7 @@ Short notes on parts of the editor (`app/`) that are not obvious from the page. 
 ## Scan: the live strip while a frame is passed several times (OptiScan)
 
 Every pass of a frame is shown by itself as it comes: the rows of a later pass take the place of the rows of the
-pass before (`Station._over` in `app/scanner.py`, fetched by the page through `strip_changes`), as the sensor gave
+pass before (`Station._over` in `app/scanning/scanner.py`, fetched by the page through `strip_changes`), as the sensor gave
 them and not scaled by the exposure. The line of the sensor follows the pass that runs; in a backward pass it
 goes from the far end of the frame down. At 3600 dpi the later passes run back and forth
 as `framescan.from_where` plans them (since 2026-12-13). Tried in the simulation.
@@ -42,7 +42,7 @@ one from anywhere. Tried in the simulation only.
 - The server remembers what was not opened yet (`Station.snapshot`, "unopened"), so a page loaded anew says it again. Frames of
   several scans in a row add up there: each is made from the one before.
 - A new scan takes the corrections, turns, cut and dust marks of the one before when it is put together. What is changed after that is
-  taken over when another scan is opened, at New strip and when the program closes (`Station.bring_late`, `app/later.py`): each file's time of
+  taken over when another scan is opened, at New strip and when the program closes (`Station.bring_late`, `app/scanning/later.py`): each file's time of
   writing is compared with that of the first copying, noted in the new scan's scan.json as "took". Dust marks of frames scanned
   again stay behind. A cut with another count of frames is not taken over, its corrections are, by the numbers on the film.
 - A frame that stays keeps its lines up to the edge of its window (`joins.staying`); the margins of a pass laid beside it
@@ -51,7 +51,7 @@ one from anywhere. Tried in the simulation only.
 
 ## Scan: the room on the disk
 
-- `app/room.py`. A scan of frames is a whole strip (1.1 GB at 3600), made as a clone on APFS, a full copy elsewhere, where the room for that
+- `app/scans/room.py`. A scan of frames is a whole strip (1.1 GB at 3600), made as a clone on APFS, a full copy elsewhere, where the room for that
   is asked before the scanner moves (`Station._no_room`). Less than 10 GB free is said in the top bar.
 - An earlier copy is a scan of the same film (scan.json "of") and dpi whose every frame has the same bytes in a newer one, colour and
   infrared, with no change made in it since, no exports or links inside, and not in use. The list compares some lines of each frame, the removal all of them.
@@ -74,7 +74,7 @@ Written 2026-12-22, tried on the model of the scanner and in the simulation only
 - A disk that fills up ends the pass as Stop does, also when it is found full only at the flush or the close of a file.
 - A scans folder kept by iCloud Drive (Documents is, on many Macs) may lose the contents of its files while a scan runs. A
   mapped file then ends Python with a bus error (issue 31, 2026-12-24), so nothing is mapped while the scanner works
-  (`optiscan/stored.py`): the scan the frames are laid over gives its rows before the first pass (`FramesJob.lay_over`), the
+  (`optiscan/core/stored.py`): the scan the frames are laid over gives its rows before the first pass (`FramesJob.lay_over`), the
   crops of the live picture read what they show (`stored.Lines`). The joins after the passes still map their files
   (`stored.mapped`), each brought back to the disk first: a file taken away during a join could still end the program, with
   the passes on the disk or in iCloud. `desktop.cloud_of` tells such a folder; the note under Scans folder in Settings and
@@ -117,7 +117,7 @@ Written 2026-12-25, tried on the models of the scanners only. "Passes of the fra
 
 ## Scan: how the frames of a preview are found
 
-`optiscan/framefind.py`; since 2026-12-26 the number and the length of the frames follow from the breaks between them.
+`optiscan/film/framefind.py`; since 2026-12-26 the number and the length of the frames follow from the breaks between them.
 Tried on drawn maps and on three stored previews of one owner's 135i (three frames of 59 mm, twice; four of 36 mm in an
 open holder), not on a scanner. The strip holder with film in it is cut as before.
 
@@ -142,11 +142,11 @@ open holder), not on a scanner. The strip holder with film in it is cut as befor
 
 Written 2026-12-22, not run with a scanner. "Join frames during the scan" (Settings, General, "Being tried";
 `joinahead` in editor.json) is off until it is switched on. The passes of a frame are then put together while the
-scanner reads the next one (`app/ahead.py`), and what is left at the end of a scan is the frame that was read last.
+scanner reads the next one (`app/scanning/ahead.py`), and what is left at the end of a scan is the frame that was read last.
 
 - For the 135, scans of frames at 3600 and 1800 dpi. Not for a preview, ultra resolution or a pass with infrared.
 - It is done by a process of its own at a low priority, by the same functions, in the folder `ahead` of the scan. The
-  file is the same to the byte (`tests/test_ahead.py`), and nothing else is sent to the scanner.
+  file is the same to the byte (`tests/editor/test_ahead.py`), and nothing else is sent to the scanner.
 - The sensor's files stay until the frame is taken over. When anything goes wrong (the process dies, a frame takes too
   long, the still lines at the end of the run are not those the frame was made with) the frames are made after the
   scan as always, and the log of the Scan panel says so. A scan cut short throws the folder away.
@@ -214,7 +214,7 @@ yet. The steps: [plan.md](plan.md), 5.3.
 
 ## Scan: an OpticFilm 135i
 
-The page is a 135's. What is the scanner's own, by its driver (`optiscan/driver135i.py`; on a made-up scanner only but for what
+The page is a 135's. What is the scanner's own, by its driver (`optiscan/plustek/model135i/driver135i.py`; on a made-up scanner only but for what
 [plan.md](plan.md), item 3, lists as run):
 
 - Connect starts the scanner first and then asks for the holder. A holder that stood at the slot when the scanner was
@@ -299,7 +299,7 @@ the choice in the Scan window when it is first opened, and keeps it from then on
 
 ## Cut: frames put upright
 
-`app/orient.py` asks a model (`local/models/orientation_model_v2_0.9882.onnx`, onnxruntime) how many quarter turns a
+`app/scans/orient.py` asks a model (`local/models/orientation_model_v2_0.9882.onnx`, onnxruntime) how many quarter turns a
 frame is turned. The frame is asked about in all four positions; the turn is taken when the four answers agree
 and their mean probability is at least `SURE`.
 
@@ -354,7 +354,7 @@ and their mean probability is at least `SURE`.
 
 ## Edit: what is learned from the exports
 
-Written on 2026-12-27 (`app/learn.py`, `tests/test_learn.py`). Small corrections on top of Auto, reckoned from the frames the person
+Written on 2026-12-27 (`app/scans/learn.py`, `tests/editor/test_learn.py`). Small corrections on top of Auto, reckoned from the frames the person
 exported before and offered for other frames. Auto itself (`develop.measure_auto`) is not changed.
 
 What the person sees:
@@ -427,7 +427,7 @@ What it was compared with, on the author's own edits (read only):
   goes below a quarter of the size and leaves a frame at full size when under 10 % of its side would be saved or
   when the sharpness could not be measured. The file's dpi tag follows. The three numbers were chosen, not found
   by comparing pictures.
-- **DNG** (`optiscan/dng.py`, the format of a first start): the frame as the scanner read it, linear 16 bit, still
+- **DNG** (`optiscan/core/dng.py`, the format of a first start): the frame as the scanner read it, linear 16 bit, still
   a negative, turned and mirrored as the export puts it; a small positive as the file's preview; inside, as XMP
   and as DNGPrivateData, the editor's settings of the frame and the numbers of the film. No dust repair and no
   detail work: nothing is developed. The colour matrix is that of sRGB (the scanner has no characterisation).
@@ -451,9 +451,9 @@ What it was compared with, on the author's own edits (read only):
   count on a card turns green when the repair is of the marks of now. Tried 2026-12-26 on a copy of a six-frame 3600 dpi pass with
   a drawn infrared picture, on an M3: 13.5 s for the strip (5 frames of 80 to 200 marks, one without any). Not tried on a scan of
   an owner. Each repaired frame leaves about 210 MB in `dust-marks` (`frame-N.npy`, `repaired-N.tif`), as before.
-- The model of the repair is `lama_lean.onnx`, made from `lama_fp32.onnx` by `tools/lean_lama.py` (needs `onnx`; without the file
+- The model of the repair is `lama_lean.onnx`, made from `lama_fp32.onnx` by `packaging/lean_lama.py` (needs `onnx`; without the file
   the original is taken, on the processor). On a Mac with an Apple chip it runs on the graphics chip (`session_of` in
-  `app/dust.py`), small places sixteen in one picture (`together`). Measured 2026-12-25 on an M3 only: 0.56 to 0.8 s a piece, 2.8 s
+  `app/scans/dust.py`), small places sixteen in one picture (`together`). Measured 2026-12-25 on an M3 only: 0.56 to 0.8 s a piece, 2.8 s
   on the processor, 4 s the original; the values the same within 0.002 of 255.
   On Windows it runs on the graphics chip through DirectML, where the package `onnxruntime-directml` is installed in place of
   `onnxruntime` (the release build has it; both are the same module, so never the two together). Measured 2026-12-25 on a Ryzen
@@ -463,7 +463,7 @@ What it was compared with, on the author's own edits (read only):
   anew when it was changed). The row is shown only where there is a chip the model can use (`/api/graphics`).
   The model works ahead on a thread of its own (`in_turn`, `AHEAD` pieces) while the even places are filled and the grain of the
   pieces before is made; the grain is drawn in the same order, so the picture is the same.
-- The marks go with the film when a frame is cut anew, also into two frames or one (`Marks.follow` in `app/dust.py`). Those
+- The marks go with the film when a frame is cut anew, also into two frames or one (`Marks.follow` in `app/scans/dust.py`). Those
   outside every frame wait in marks.json and come back when a frame reaches them; the infrared picture is looked through only
   where it was not before. Frames added to the scan take them along, and nothing of the old pass comes into a frame scanned again
   (`joins.carry_settings`).
@@ -501,7 +501,7 @@ What it was compared with, on the author's own edits (read only):
   (`defects`), the judging of the places, their fill and grain. numpy takes as long to begin as to do a box of 60 pixels. Written
   2026-12-25 after tsaijack's frame with 17,700 marks, which 0.3.0 made slower than before (issue 32). A 3600 dpi frame with 17,000
   painted specks on an M3: 43 s before, 29 s after; the model's own part is the same. 764 marks: 4.5 and 3.3 s, the model loaded and the
-  Mac on mains power. Every value is the same as before (`tests/test_dust.py`, Stacks).
+  Mac on mains power. Every value is the same as before (`tests/editor/test_dust.py`, Stacks).
 - The record of a repair names its marks (`repaired.of`, the key of the patch), and the page is told whether they are the marks
   of now (`current`); it keeps the very marks a repair was made of, not their count. The page sends one saving at a time, of a
   frame only its last change, and Repair waits for it.
@@ -542,7 +542,7 @@ through its turn (`inColumn`, `onFilm`); a larger part is a stretch of the film.
 - Pressed, it first shows what the zip will hold; the zip is written after "Make the report" only.
 - The log has every scanner job asked for with its options, one refused because the scanner is busy, and the errors of the page
   (`POST /api/page-error`; the page sends at most 6 a minute, the server takes 20; the Dust window's own are not sent).
-- The journal of actions (`app/actions.py`, `app/static/actions.js`, 2026-12-27) is off until switched on in General ("journal" in
+- The journal of actions (`app/system/actions.py`, `app/static/shared/actions.js`, 2026-12-27) is off until switched on in General ("journal" in
   editor.json; the server takes nothing without it). actions.jsonl beside the log, 2 MB at most: ids of controls, values of
   checkboxes, sliders and the lists the page itself comes with, keys outside fields, tabs, windows, hints rested on. No text of a button, nothing
   typed; an option added later (a scan) is told by its place, and the server drops what is not a plain name. It goes into the zip only
@@ -570,7 +570,7 @@ through its turn (`inColumn`, `onFilm`); a larger part is a stretch of the film.
 ## Without a scanner
 
 `python app/server.py --simulate <pass.raw>` plays a stored pass of a 135. `--simulate-model 135i`, `8200i` or `8300i` plays it as
-that model (`app/simulated.py`): with its stages and resolutions, a frame at a time where the holder is pushed by hand, and
+that model (`app/scanning/simulated.py`): with its stages and resolutions, a frame at a time where the holder is pushed by hand, and
 the infrared light.
 
 `local/appbuild/venv/bin/python tools/practice/practice.py` opens the application's own window on such a scanner with passes of some
@@ -581,7 +581,7 @@ application's own journal, here on from the start.
 
 ## The memory
 
-`app/memory.py`, 2026-12-25. Looked for leaks first: of a 7200 dpi scan opened, exported and closed again 20 MB stay alive in
+`app/system/memory.py`, 2026-12-25. Looked for leaks first: of a 7200 dpi scan opened, exported and closed again 20 MB stay alive in
 Python and numpy (tracemalloc), the same after the second time, so nothing leaks. What grew was the footprint, 2 to 7 GB: macOS's
 allocator keeps large freed blocks for the next asking. `malloc_zone_pressure_relief` gives nothing back, and `MallocLargeCache=0`
 in the environment does, but every step then takes the memory anew (a frame's export 2.5 s instead of 1.7 s). 256 small blocks taken
@@ -600,7 +600,7 @@ and freed push the large ones out of the allocator's queue (5.1 GB to 18 MB in 0
 
 ## The look and the settings
 
-- Every colour of the page is a variable of `app/static/look.css`. Two looks: `mac` (the one a page has when nothing
+- Every colour of the page is a variable of `app/static/shared/look.css`. Two looks: `mac` (the one a page has when nothing
   is chosen: neutral greys, the windows as one switch of segments, the NordicLab yellow for what is chosen and for
   the button to press next) and `contrast` (High Contrast: black and yellow, square corners). The picture lies on a
   middle grey without a tint in both. The choice is "Look" in the settings window and two items of the Mac app's

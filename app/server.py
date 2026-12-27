@@ -3,12 +3,12 @@
     python3 app/server.py [<scan dir>] [--mirror] [--port 8135] [--simulate PASS_RAW]
 
 Serves 127.0.0.1 only. Scans live in scanner.SCANS (the application: ~/OptiScan, or OPTISCAN_SCANS, or --scans). Needs numpy and Pillow (the system python3 has them).
-Serves the scan open (app/openscan.py): its frames as balanced densities for the
+Serves the scan open (app/scans/openscan.py): its frames as balanced densities for the
 WebGL page in app/static, and full-size frames written on request (POST
-/api/export; GET says how far a running one is; app/exports.py), with the dust
-marked in them repaired (app/dust.py). The list of the scans: app/projects.py.
+/api/export; GET says how far a running one is; app/scans/exports.py), with the dust
+marked in them repaired (app/scans/dust.py). The list of the scans: app/scans/projects.py.
 
-The scanner is driven from the page through app/scanner.py. Nothing opens USB
+The scanner is driven from the page through app/scanning/scanner.py. Nothing opens USB
 until the person presses Connect (the driver is made then), and every other
 button sends exactly what its name says. --simulate PASS_RAW replaces the
 scanner with a simulation that replays that stored pass: no USB at all."""
@@ -30,23 +30,32 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from optiscan import atomic, frames, models  # noqa: E402
+from app.scanning import (
+    scanner,  # noqa: E402
+    simulated,  # noqa: E402
+)
+from app.scans import (
+    dust,  # noqa: E402
+    exports,  # noqa: E402
+    handover,  # noqa: E402
+    learn,  # noqa: E402
+    room,  # noqa: E402
+)
+from app.scans.exports import PREVIEW, export_options  # noqa: E402
+from app.scans.openscan import FILMS, Scan, Superseded, colours_aligned, crop_window, jpeg  # noqa: E402
+from app.scans.projects import delete_project, link_inside, linked, project_info, scan_list  # noqa: E402
+from app.system import (
+    actions,  # noqa: E402
+    desktop,  # noqa: E402
+    jsonfile,  # noqa: E402
+    memory,  # noqa: E402
+    support,  # noqa: E402
+)
+from app.system.desktop import folder_text  # noqa: E402
+from optiscan.core import atomic  # noqa: E402
+from optiscan.film import frames  # noqa: E402
 from optiscan.picture import chain, defects, infrared, threads  # noqa: E402
-import actions  # noqa: E402  (app/actions.py)
-import desktop  # noqa: E402  (app/desktop.py)
-import dust  # noqa: E402  (app/dust.py)
-import handover  # noqa: E402  (app/handover.py)
-import jsonfile  # noqa: E402  (app/jsonfile.py)
-import learn  # noqa: E402  (app/learn.py)
-import memory  # noqa: E402  (app/memory.py)
-import room  # noqa: E402  (app/room.py)
-import scanner  # noqa: E402  (app/scanner.py)
-import simulated  # noqa: E402  (app/simulated.py)
-import support  # noqa: E402  (app/support.py)
-import exports  # noqa: E402  (app/exports.py)
-from exports import PREVIEW, export_options  # noqa: E402  (app/exports.py)
-from openscan import FILMS, Scan, Superseded, colours_aligned, crop_window, jpeg  # noqa: E402  (app/openscan.py)
-from projects import delete_project, folder_text, link_inside, linked, project_info, scan_list  # noqa: E402  (app/projects.py)
+from optiscan.plustek import models  # noqa: E402
 
 STATIC = Path(__file__).resolve().parent / "static"
 TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml"}
@@ -93,7 +102,7 @@ PREFS_LIMIT = 65536
 
 
 def carry_choices(old: Path, new: Path, late=()) -> list:
-    """The page's choices, the scanner's calibration and what was learned from the exports (app/learn.py) copied from one
+    """The page's choices, the scanner's calibration and what was learned from the exports (app/scans/learn.py) copied from one
     scans folder to another that has none of its own.
     Returns the names that could not be copied. `late`: the names an earlier call returned. Choices that come late are
     put under those made in the new folder since."""
@@ -120,7 +129,7 @@ def carry_choices(old: Path, new: Path, late=()) -> list:
     return missed
 
 
-LOOKS = ("mac", "contrast")  # app/static/look.css
+LOOKS = ("mac", "contrast")  # app/static/shared/look.css
 
 
 def look_chosen() -> str:
@@ -174,7 +183,7 @@ class Handler(BaseHTTPRequestHandler):
     mirror = False  # the default for an opened scan that has no scan.json
     earlier = None  # the folder of the scan open when it was chosen among those made before (Path, resolved)
     early = None    # the scan of a pass whose lines are all in, made while the holder is on its way back (lines_in)
-    handed = None   # (key, Scan) opened for GET /api/scanner/negative (app/handover.py), not shown by the page
+    handed = None   # (key, Scan) opened for GET /api/scanner/negative (app/scans/handover.py), not shown by the page
     handed_lock = threading.Lock()
     swap_lock = threading.Lock()  # held while `scan` is put in the place of another (Handler.again): for moments only
     cut_lock = threading.Lock()  # a change of the cut and the scan opened for it: one at a time (cut_route)
@@ -414,7 +423,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(scan.sharpness(n))
         if what == "optisave":  # how large OptiSave would write the frame
             return self.json(scan.optisave(n))
-        if what == "learned" and method == "GET":  # what the person's exports say of the frame (app/learn.py)
+        if what == "learned" and method == "GET":  # what the person's exports say of the frame (app/scans/learn.py)
             return self.json(scan.learned(n))
         if what == "noise":
             return self.json(scan.noise(n))
@@ -601,7 +610,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def negative(self, query: dict):
         """GET /api/scanner/negative?scan=NAME&frame=N: frame N on the film of the scan NAME as a linear 16-bit TIFF
-        (app/handover.py), for another program that develops it itself (NegPy). A preview is cut from its plan; a scan of
+        (app/scans/handover.py), for another program that develops it itself (NegPy). A preview is cut from its plan; a scan of
         frames as the DNG export cuts it. 409 while a job still writes into that scan."""
         station = self.station
         name, number = query.get("scan"), query.get("frame", "")
@@ -710,7 +719,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(body, "image/jpeg", headers=headers)
 
     def journal(self, method: str):
-        """The journal of actions (app/actions.py): how much is kept, the page's actions added while it is switched on, or
+        """The journal of actions (app/system/actions.py): how much is kept, the page's actions added while it is switched on, or
         all of it deleted."""
         if method == "DELETE":
             actions.forget()
@@ -735,7 +744,7 @@ class Handler(BaseHTTPRequestHandler):
 
     @staticmethod
     def forget_learned() -> dict:
-        """The examples learned from removed (app/learn.py); no frame changes."""
+        """The examples learned from removed (app/scans/learn.py); no frame changes."""
         learn.forget(scanner.SCANS)
         return learn.told(scanner.SCANS)
 
@@ -1064,7 +1073,7 @@ def memory_now() -> dict:
 
 
 def look_after_memory() -> None:
-    """The memory limit of the settings held (app/memory.py): the pictures kept of the open scan go first, then the model."""
+    """The memory limit of the settings held (app/system/memory.py): the pictures kept of the open scan go first, then the model."""
     keeper = memory.keeper
     keeper.chosen = lambda: jsonfile.read(scanner.SCANS / scanner.PREFS_FILE).get("memory")
     keeper.spares = [lambda short: bool(short and Handler.scan is not None and Handler.scan.let_go()), dust.let_lama_go]
@@ -1089,16 +1098,16 @@ def editor(station, port: int = 0) -> Server:
     return Server(("127.0.0.1", port), Handler)
 
 
-SIMULATED = {"135": "SimulatedDriver", "135i": "SimulatedDriver135i", "8200i": "SimulatedDriver8200i", "8300i": "SimulatedDriver8300i"}  # of app/simulated.py
+SIMULATED = {"135": "SimulatedDriver", "135i": "SimulatedDriver135i", "8200i": "SimulatedDriver8200i", "8300i": "SimulatedDriver8300i"}  # of app/scanning/simulated.py
 
 
 def simulation(model: str, pass_raw: Path, preview_raw: Path | None = None):
     """A maker of drivers for a Station (scanner.Station, make_driver) that simulates `model` (a key of SIMULATED) on the
-    stored pass. LookupError when app/simulated.py has no such driver. The models whose holder is pushed by hand take
+    stored pass. LookupError when app/scanning/simulated.py has no such driver. The models whose holder is pushed by hand take
     their preview from the same pass and have no way back to wait for."""
     kind = getattr(simulated, SIMULATED[model], None)
     if kind is None:
-        raise LookupError(f"there is no simulated {model} here: app/simulated.py has no {SIMULATED[model]}")
+        raise LookupError(f"there is no simulated {model} here: app/scanning/simulated.py has no {SIMULATED[model]}")
     if model in models.BY_HAND:
         return lambda report: kind(pass_raw, report=report)
 

@@ -1,5 +1,5 @@
 // The practice run's own part of the page (tools/practice/practice.py): the Note button, for the person's remarks with the
-// time and the tab they were made in, and the errors of the page. The actions are told by app/static/actions.js.
+// time and the tab they were made in, and the errors of the page. The actions are told by app/static/shared/actions.js.
 (() => {
   const tell = (kind, more) => fetch("/practice/note", { method: "POST", body: JSON.stringify({ kind, ...more }), keepalive: true }).catch(() => {});
   window.addEventListener("error", (e) => { if (e.message) tell("page-error", { text: `${e.message} (${e.filename}:${e.lineno})` }); });

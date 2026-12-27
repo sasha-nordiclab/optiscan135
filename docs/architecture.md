@@ -18,7 +18,7 @@ flowchart LR
     other(["Another program<br/>(NegPy)"])
     page["The application's window<br/>packaging/optiscan_app.py<br/>showing the page: app/static"]
     server["The server<br/>app/server.py, openscan.py<br/>Handler, Scan"]
-    station["The scanner side<br/>app/scanner.py<br/>Station, one worker thread"]
+    station["The scanner side<br/>app/scanning/scanner.py<br/>Station, one worker thread"]
     driver["The driver<br/>optiscan/<br/>driver.py (Driver135i, Driver8200i),<br/>sequences, usbio.py"]
     scanner(["The scanner<br/>(Plustek OpticFilm 135,<br/>135i, 8200i or 8300i)"])
     disk[("The scans folder")]
@@ -37,24 +37,24 @@ flowchart LR
   in a window of its own. From a checkout the same page is opened in a browser (`python app/server.py`).
 - **The page** (`app/static`) is the whole screen: the windows Scan, Cut table, Edit and Export are one page
   (`index.html`), Dust is a page of its own (`dust.html`). Every script says at its top what it is for.
-- **The server** (`app/server.py`) answers the page. `Handler` takes the requests; `Scan` (`app/openscan.py`) is the
+- **The server** (`app/server.py`) answers the page. `Handler` takes the requests; `Scan` (`app/scans/openscan.py`) is the
   scan that is open: it reads `pass.raw`, finds and develops the frames and keeps the settings. It writes the exports
-  (`Exports`, its base class, in `app/exports.py`). The list of scans and the project open are `app/projects.py`.
-- **The scanner side** (`app/scanner.py`) has no HTTP in it. A `Station` owns one driver and one worker thread. What
+  (`Exports`, its base class, in `app/scans/exports.py`). The list of scans and the project open are `app/scans/projects.py`.
+- **The scanner side** (`app/scanning/scanner.py`) has no HTTP in it. A `Station` owns one driver and one worker thread. What
   a scan of frames is, how it is shown while it runs and how its passes become the files of a scan folder is
-  `app/framesjob.py`; the joins themselves are `app/joins.py`, the live picture `app/livepicture.py`. Switched on in
+  `app/scanning/framesjob.py`; the joins themselves are `app/scanning/joins.py`, the live picture `app/scanning/livepicture.py`. Switched on in
   the settings ("Join frames during the scan"), a process of its own joins the passes of a frame while the next one
-  is read (`app/ahead.py`). With `--simulate` the station is given a `SimulatedDriver` (`app/simulated.py`), which
+  is read (`app/scanning/ahead.py`). With `--simulate` the station is given a `SimulatedDriver` (`app/scanning/simulated.py`), which
   replays a stored pass, in place of the driver: no USB at all. `--simulate-model` 135i, 8200i or 8300i takes the one of
   that model.
 - **The driver** (`optiscan/`) is what talks to the scanner. `Driver` is how a program calls it; the sequences are
   the steps themselves; `usbio.py` is the only place that touches USB. On connect the same `Driver` becomes a
-  `Driver135i` (`optiscan/driver135i.py`) or a `Driver8200i` (`optiscan/editor8200i.py`, for the 8300i too) when the
+  `Driver135i` (`optiscan/plustek/model135i/driver135i.py`) or a `Driver8200i` (`optiscan/plustek/model8200i/editor8200i.py`, for the 8300i too) when the
   scanner is one of those, and keeps the editor's calls; `close` makes it a plain `Driver` again. The command line (`optiscan/__main__.py`)
   calls the same sequences ([driver.md](driver.md)).
 - **The picture maths** (`optiscan/picture`) turns the stored negative into a picture. It exists twice on purpose:
-  in numpy (`chain.py`, the reference, used for exports) and as a shader in the page (`app/static/gl.js`, for the
-  screen). `app/static/check.js` compares the two.
+  in numpy (`chain.py`, the reference, used for exports) and as a shader in the page (`app/static/edit/gl.js`, for the
+  screen). `app/static/edit/check.js` compares the two.
 
 ## Rules the parts keep
 
@@ -70,7 +70,7 @@ These are what the code says of itself; a change should leave them true.
 - Every `Driver` method first reads the scanner's state and sends nothing (`Refused`) when it is not the state the
   sequence was tried from. One call at a time (`Busy`).
 - What is sent to the scanner is checked against recordings of the vendor's program in the tests (`captures/`,
-  `tests/trace_io.py`).
+  `tests/helpers/trace_io.py`).
 
 ## A strip from Preview to the exported file
 
@@ -134,7 +134,7 @@ and the exports are developed by the server.
 
 ## Where an OpticFilm 135 can stand
 
-The driver knows where the scanner stands from reads alone (`Driver.stage` in `optiscan/driver.py`), and each step
+The driver knows where the scanner stands from reads alone (`Driver.stage` in `optiscan/plustek/driver.py`), and each step
 starts from one of these and from nothing else. Two more are not drawn: `cold_no_holder` (switched on with no holder at the slot: the editor
 asks for one and sends nothing) and `other` (a state no step starts from: nothing is sent). After `quit` the
 scanner is in standby and is switched off and on before the next start.
@@ -208,14 +208,14 @@ In a scan's folder:
 | `cut.json` | `Station`, server | the frame windows: those of the scan's plan, written by every scan of frames (`join_frames`, `join_preview`, an 8200i's frame), then those the person sets on the Cut table |
 | `edit.json` | server | the settings of each frame; when frames are added to a scan, `carry_settings` copies them from that scan into the new one |
 | `turns.json` | server | who turned each frame last: `auto` or `hand`; copied the same way |
-| `dust-marks/` | `app/dust.py` | `marks.json` and the repair of each frame |
+| `dust-marks/` | `app/scans/dust.py` | `marks.json` and the repair of each frame |
 | `app-cache/` | server | previews, measures, strip and table pictures; made again when missing or of an older version; of another model than the 135 the names end in `-<model>v1` |
 | `export/<format>/` | server | exported files, when "next to the scan" is chosen |
 
-`infrared.raw` is written in three places, and `app/dust.py` only reads it. A scan of a 135 never has one.
+`infrared.raw` is written in three places, and `app/scans/dust.py` only reads it. A scan of a 135 never has one.
 
 - A 135i with infrared as a pass of its own, in the editor: the driver writes the infrared pass as `frame-N.raw`, and
-  the `Station` makes `infrared.raw` of it (`infrared_parts`, `join_infrared` in `app/joins.py`).
+  the `Station` makes `infrared.raw` of it (`infrared_parts`, `join_infrared` in `app/scanning/joins.py`).
 - A 135i with the vendor's Toggle pass (colour and infrared lines in turn), from the command line
   (`optiscan scan --infrared`): `picture.infrared.write_toggle` splits the lines into `pass.raw` and `infrared.raw`.
 - An 8200i or 8300i in the editor, with infrared capture chosen and the film not black and white: `Station._frame` makes a second pass of the same window and
@@ -225,7 +225,7 @@ The lines of a frame that has no infrared are 65535 there, clear film without ma
 infrared leave what it has.
 
 Outside the scans folder the application keeps `settings.json` (which scans folder was chosen) and its log, in the
-places `app/desktop.py` names for each system.
+places `app/system/desktop.py` names for each system.
 
 ## Threads
 
@@ -234,7 +234,7 @@ places `app/desktop.py` names for each system.
 - Opening a scan (`Scan.load`) runs on a thread of its own, with a small pool for the frames, and two more that
   write the cache and develop the frames ahead of the page.
 - An export runs in the request that asked for it (`Scan.export_lock`: one at a time; the page asks how far it is
-  meanwhile). A dust repair runs on a thread of its own (`app/dust.py`). A change of the cut is one at a time
+  meanwhile). A dust repair runs on a thread of its own (`app/scans/dust.py`). A change of the cut is one at a time
   (`Handler.cut_lock`).
 - In the desktop application the window owns the main thread and the server runs beside it.
 
@@ -243,21 +243,21 @@ places `app/desktop.py` names for each system.
 | To change | Look at |
 |---|---|
 | what is sent to the scanner | the sequence in `optiscan/` (`start.py`, `load.py`, `calibrate.py`, `scan.py`, `framescan.py`, `quit.py`), after [protocol.md](protocol.md); a test against a recording |
-| a button of the Scan panel | `app/static/scanner.js` → `Handler.scanner_route` → `Station` |
-| how the frames are found | `optiscan/framefind.py`, `optiscan/frames.py` |
-| the colour of a negative | `optiscan/picture/develop.py`, `negative.py`, `chain.py`; the shader `app/static/gl.js` must give the same |
-| a control of Edit | `app/static/main.js`, `ring.js`, `curves.js`; the layout is described by `tests/test_page.py` |
-| the Cut table | `app/static/cut.js`, `cutview.js` → `Handler.cut_route` → `Scan.put_cut` (`app/openscan.py`) |
-| how the passes of a frame become one, where a frame lies in the scan | `app/framesjob.py`, `app/joins.py`; `tools/merge.py` |
-| dust | `app/static/dust.html`, `app/dust.py` |
-| an export format | `app/static/export.js` → `Exports.export_many` (`app/exports.py`); `optiscan/tiff.py`, `optiscan/dng.py`, `optiscan/picture/colour.py` |
-| settings and keys | `app/static/settings.js`, `prefs.js` → `Handler.prefs` |
-| dialogs, the file manager, where files live | `app/desktop.py` |
-| the log, the problem report, the look for updates | `app/support.py` |
+| a button of the Scan panel | `app/static/scan/scanner.js` → `Handler.scanner_route` → `Station` |
+| how the frames are found | `optiscan/film/framefind.py`, `optiscan/film/frames.py` |
+| the colour of a negative | `optiscan/picture/develop.py`, `negative.py`, `chain.py`; the shader `app/static/edit/gl.js` must give the same |
+| a control of Edit | `app/static/edit/main.js`, `ring.js`, `curves.js`; the layout is described by `tests/page/test_page.py` |
+| the Cut table | `app/static/cut/cut.js`, `cutview.js` → `Handler.cut_route` → `Scan.put_cut` (`app/scans/openscan.py`) |
+| how the passes of a frame become one, where a frame lies in the scan | `app/scanning/framesjob.py`, `app/scanning/joins.py`; `optiscan/picture/merge.py` |
+| dust | `app/static/dust.html`, `app/scans/dust.py` |
+| an export format | `app/static/export/export.js` → `Exports.export_many` (`app/scans/exports.py`); `optiscan/core/tiff.py`, `optiscan/core/dng.py`, `optiscan/picture/colour.py` |
+| settings and keys | `app/static/shared/settings.js`, `prefs.js` → `Handler.prefs` |
+| dialogs, the file manager, where files live | `app/system/desktop.py` |
+| the log, the problem report, the look for updates | `app/system/support.py` |
 | the window and the menus | `packaging/optiscan_app.py` |
-| frames for another program | `app/handover.py` |
-| the 135i | `optiscan/models.py`, `of135i.py`, `driver135i.py`, `toggle.py` |
-| the 8200i and the 8300i (a frame at a time, the holder pushed by hand) | `optiscan/of8200i.py` (a profile for each), `driver8200i.py`, `editor8200i.py`; `Station.frame` in `app/scanner.py`; [protocol.md](protocol.md), "The OpticFilm 8200i Ai", "The OpticFilm 8300i" |
-| which steps a build may send to a model | `optiscan/models.py` (`STEPS`, `PROVEN`, `step_allowed`) |
+| frames for another program | `app/scans/handover.py` |
+| the 135i | `optiscan/plustek/models.py`, `of135i.py`, `driver135i.py`, `toggle.py` |
+| the 8200i and the 8300i (a frame at a time, the holder pushed by hand) | `optiscan/plustek/model8200i/of8200i.py` (a profile for each), `driver8200i.py`, `editor8200i.py`; `Station.frame` in `app/scanning/scanner.py`; [protocol.md](protocol.md), "The OpticFilm 8200i Ai", "The OpticFilm 8300i" |
+| which steps a build may send to a model | `optiscan/plustek/models.py` (`STEPS`, `PROVEN`, `step_allowed`) |
 | what an owner of another model tries | `tools/tester/plan.py`, `drive.py` |
-| working without a scanner | `SimulatedDriver` and one for each other model in `app/simulated.py`; `app/server.py --simulate <pass.raw>`, with `--simulate-model 135i`, `8200i` or `8300i` |
+| working without a scanner | `SimulatedDriver` and one for each other model in `app/scanning/simulated.py`; `app/server.py --simulate <pass.raw>`, with `--simulate-model 135i`, `8200i` or `8300i` |

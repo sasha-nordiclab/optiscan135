@@ -1,7 +1,7 @@
 """Dust and scratches from an infrared pass beside the visible one: the stored format, transmission, alignment, mask, places.
 
 Needs numpy. Nothing here talks to the scanner. Written against synthetic data
-(tests/test_infrared.py); the film area, the local level and the thresholds were then set on the
+(tests/picture/test_infrared.py); the film area, the local level and the thresholds were then set on the
 first real infrared lines, one frame of a 135i at 3600 recorded with VueScan (docs/protocol.md,
 "Infrared lines of a 135i read for dust"). Grain there is 0.8 % of the clear level.
 
@@ -10,7 +10,7 @@ the infrared pass is a picture of the defects alone. Coordinates: y = line, x =
 pixel across, as in the pass. Pictures are float arrays; `rgb` is lines x width x 3.
 
 The stored format, `<scan>/infrared.raw` beside `pass.raw` (an OpticFilm 135i, or an 8200i
-scanned a frame at a time in the editor: optiscan/editor8200i.py, as_infrared): uint16
+scanned a frame at a time in the editor: optiscan/plustek/model8200i/editor8200i.py, as_infrared): uint16
 little-endian, ONE value per pixel, as many lines as pass.raw and its width. pass.raw keeps the
 colour lines as the chip sent them, its three sensor rows not on one line (frames.shift puts
 them there when a picture is cut). infrared.raw has that done already: line y is the mean of
@@ -20,7 +20,7 @@ later, red `shift[0]`). So a frame window (first line, line after, first pixel, 
 cuts the same piece of film out of both files, and nothing in the colour path changes.
 `toggle_split` and `write_toggle` make the two files from the lines of a Toggle pass (infrared
 and colour lines in turn); `stored` opens infrared.raw; `window_mask` and `shapes` are what the
-editor's Dust window asks for a frame (app/dust.py). `window_mask` works the frame in bands of
+editor's Dust window asks for a frame (app/scans/dust.py). `window_mask` works the frame in bands of
 lines from the mapped files (`mask_in_bands`): the same mask as film_area, transmission and
 dust_mask give for the whole picture at once, in under a gigabyte (about 800 MB for a frame at 3600 on four
 threads).
@@ -33,11 +33,12 @@ from pathlib import Path
 
 import numpy as np
 
-from ..stored import here
+from optiscan.core.stored import here
+
 from . import threads
 
 FILE = "infrared.raw"
-SHIFT = (24, 12, 0)  # frames.SHIFT (not imported: this module needs numpy only; tests/test_infrared.py holds them equal)
+SHIFT = (24, 12, 0)  # frames.SHIFT (not imported: this module needs numpy only; tests/picture/test_infrared.py holds them equal)
 # Pairs of lines the infrared rows lie after the colour rows of the same channel in a Toggle pass at 3600: 0.5 to 0.9
 # measured on 700 specks of one frame (docs/protocol.md, "The stored infrared pass"), so the nearest whole line.
 TOGGLE_LATE = 1
@@ -394,7 +395,7 @@ def mask_in_bands(ir, channels=None, sure=0.93, maybe=0.97, grow=1, local=31, wi
     picture, found first from a few lines (the film's level, the clear level of each column, the fit of the
     colours), or reaches a known number of lines (AREA_REACH, LEVEL_REACH), which are read with the band. The
     defects, and the holes of the film area, are joined across the bands: they are worked as runs of the whole picture. The mask
-    is that of the whole picture worked at once, to the last bit of a mean (tests/test_infrared.py). The bands are
+    is that of the whole picture worked at once, to the last bit of a mean (tests/picture/test_infrared.py). The bands are
     worked on the shared threads (threads.py): each writes only its own lines, and as many are in memory at a time as
     there are threads.
     `faint`: (lines, pixels) of this picture to one of a scan at 3600, 5184 pixels wide, asks for the second look too (_faint_specks,
@@ -548,7 +549,7 @@ def _hysteresis(level, block=256):
 def places(mask, min_pixels=3):
     """Connected defects of `mask` (any value above 0, 8 neighbours) as [{"x", "y", "r", "pixels"}]:
     centre in pixels of the pass and radius of the circle of the same area, the shape of the editor's
-    found places (app/dust.py). Places under `min_pixels` are left out."""
+    found places (app/scans/dust.py). Places under `min_pixels` are left out."""
     ys, x0, x1, lab = _runs(np.asarray(mask) > 0)
     if not len(ys):
         return []

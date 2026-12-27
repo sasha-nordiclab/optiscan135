@@ -1,5 +1,5 @@
-"""The scanner tester's trials of OptiScan's own driver on an OpticFilm 135i (optiscan/of135i.py), an OpticFilm 8200i and
-an OpticFilm 8300i (optiscan/driver8200i.py): one command at a time, each started by the owner. `Real` opens the scanner
+"""The scanner tester's trials of OptiScan's own driver on an OpticFilm 135i (optiscan/plustek/model135i/of135i.py), an OpticFilm 8200i and
+an OpticFilm 8300i (optiscan/plustek/model8200i/driver8200i.py): one command at a time, each started by the owner. `Real` opens the scanner
 over libusb; `Pretend` is a made-up scanner for the tests and the page.
 A command calls the functions the application calls and has no transfer of its own. It writes to the scanner only from the
 stages it is for (`starts`), with the driver's lock open for the steps it needs and no other (`opens`); its log and reports
@@ -20,7 +20,7 @@ from typing import NamedTuple
 
 class Command(NamedTuple):
     name: str           # on its button
-    step: str           # the driver's step it stands for (optiscan/models.py: STEPS), which also names its folder
+    step: str           # the driver's step it stands for (optiscan/plustek/models.py: STEPS), which also names its folder
     room: float = 0     # GB a scan may write
     at: str = ""        # a 135i: the stage it starts from where that takes another step too (of135i.STARTS_ALSO_FROM)
     dpi: int = 3600     # a 135i: above 3600 takes another step too (of135i.steps_needed)
@@ -90,7 +90,7 @@ STAGES = {"cold": "just switched on", "warm": "closed by a program, no holder", 
           "moving": "the motor is running. Wait ten seconds and read the state again. If it says the same then, switch the scanner off, wait 30 seconds and switch it on",
           "away": "stopped with its carriage away from home. If Bring the carriage home is highlighted here, press it. If not, switch the scanner off, wait 30 seconds, switch it on and press Start the scanner"}
 # The drivers' own tables, for a tester that cannot import them (`starts`): the one for Windows is built without pyusb and
-# sends nothing. tests/test_tester.py compares them.
+# sends nothing. tests/tooling/test_tester.py compares them.
 STARTS_FROM = {"start": ("cold", "warm", "warm, holder"), "load": ("started", "started, holder in", "started, holder", "started, holder out", "not taken in"), "scan": ("loaded",),
                "infrared": ("loaded",), "eject": ("loaded", "after scan", "scan stopped"),
                "quit": ("started", "started, holder", "loaded", "after scan", "scan stopped", "ejected", "started, holder out"),
@@ -128,7 +128,8 @@ def starts() -> dict:
     """command -> the stages it is for, by the drivers' own tables. One that takes another step because of where it starts
     from ("again", "reload") is for those stages alone, so that a trial is always of what its button says."""
     try:
-        from optiscan import driver8200i, of135i
+        from optiscan.plustek.model135i import of135i
+        from optiscan.plustek.model8200i import driver8200i
         first, also = {**of135i.STARTS_FROM, **driver8200i.STARTS_FROM}, of135i.STARTS_ALSO_FROM
     except ImportError:
         first, also = STARTS_FROM, STARTS_ALSO_FROM
@@ -141,7 +142,7 @@ def opens(command: str) -> str:
     c = COMMANDS[command]
     if by_hand(command):
         return c.step
-    from optiscan import of135i
+    from optiscan.plustek.model135i import of135i
     return ",".join((*of135i.steps_needed(c.step, c.at or None, c.dpi), *c.more))
 
 
@@ -217,7 +218,7 @@ def small(raw: Path, pixels: int, target: Path, first: int = 0, every: int = SMA
 
 
 def small_strip(folder: Path) -> list[dict]:
-    """The small copies of a round over a strip (optiscan/strip135i.py), all at 300 dots an inch across: the preview
+    """The small copies of a round over a strip (optiscan/plustek/model135i/strip135i.py), all at 300 dots an inch across: the preview
     with every line it has, the frames and the infrared pass with as many lines an inch."""
     out = []
     for raw in sorted([*folder.glob("preview/pass.raw"), *folder.glob("frames/frame-*.raw")]):
@@ -300,19 +301,22 @@ class Real:
     def available(self) -> str:
         """"" when the driver can be used here, else why not."""
         try:
-            from optiscan import usbio
+            from optiscan.plustek.chip import usbio
             usbio.find_backend()
         except Exception as e:
             return f"{type(e).__name__}: {e}"
         return ""
 
     def _open(self):
-        from optiscan import models, usbio
+        from optiscan.plustek import models
+        from optiscan.plustek.chip import usbio
         return usbio.UsbIo.open({**models.MODELS, **models.TRIAL_MODELS})
 
     def look(self) -> dict:
         """Reads the registers that tell where the scanner stands. Nothing is written."""
-        from optiscan import driver8200i, models, of135i
+        from optiscan.plustek import models
+        from optiscan.plustek.model135i import of135i
+        from optiscan.plustek.model8200i import driver8200i
         io = self._open()
         try:
             driver = driver8200i if io.model.key in models.BY_HAND else of135i
@@ -324,9 +328,9 @@ class Real:
 
     def run(self, command: str, out: Path, progress=None, cancelled=None) -> dict:
         """One command. Returns {"result": done | ended | stopped | refused, "text", "after", "seconds", ...}, with "no_room"
-        where the disk was the reason. The driver's own lock on writing (optiscan/models.py) is opened for the steps of this
+        where the disk was the reason. The driver's own lock on writing (optiscan/plustek/models.py) is opened for the steps of this
         command alone (`opens`) and closed again."""
-        from optiscan import models
+        from optiscan.plustek import models
         c, self.asks, t0 = COMMANDS[command], "", self.clock()
         io = self._open()
         before = os.environ.get(models.TRIAL_VARIABLE)
@@ -356,7 +360,8 @@ class Real:
         """Why a command does not start here for which the driver itself takes the way the state asks for (a second scan,
         preview or load; the start of an 8200i, again or from away): the trial would be of something else than its button
         says. Reads only."""
-        from optiscan import driver8200i, of135i
+        from optiscan.plustek.model135i import of135i
+        from optiscan.plustek.model8200i import driver8200i
         c = COMMANDS[command]
         if not (c.at or by_hand(command) and c.scan is None):
             return ""
@@ -365,9 +370,10 @@ class Real:
         return "" if fits(command, name) else f"the scanner reads as \"{name}\"; this starts from {' or '.join(starts()[command])}"
 
     def _vendors(self, io, command: str, out: Path, progress, cancelled) -> dict:
-        """A step of the vendor's program on a 135i (optiscan/of135i.py)."""
-        from optiscan import load as load_seq, of135i
-        from optiscan.sequence import Aborted
+        """A step of the vendor's program on a 135i (optiscan/plustek/model135i/of135i.py)."""
+        from optiscan.plustek.model135i import of135i
+        from optiscan.plustek.sequences import load as load_seq
+        from optiscan.plustek.chip.sequence import Aborted
         c, said, full = COMMANDS[command], [], []
 
         def say(text: str) -> None:
@@ -375,7 +381,7 @@ class Real:
             self.asks = text
 
         def wait(io, seconds, found=None):
-            """As the application waits (optiscan/driver135i.py), with this window's Stop."""
+            """As the application waits (optiscan/plustek/model135i/driver135i.py), with this window's Stop."""
             end = self.clock() + seconds
             while self.clock() < end:
                 if cancelled and cancelled():
@@ -411,9 +417,9 @@ class Real:
                       **{k: r[k] for k in ("lines", "of_lines", "pass_seconds", "return_seconds", "move_seconds") if k in r})
 
     def _strip(self, io, command: str, out: Path, progress, cancelled) -> dict:
-        """A round of the editor's own passes on a 135i (optiscan/strip135i.py)."""
-        from optiscan import strip135i
-        from optiscan.driver import Refused, Stopped
+        """A round of the editor's own passes on a 135i (optiscan/plustek/model135i/strip135i.py)."""
+        from optiscan.plustek.model135i import strip135i
+        from optiscan.plustek.driver import Refused, Stopped
         try:
             r = strip135i.run(io, command.partition(":")[2], out, progress, cancelled, self.sleep, self.clock)
         except (Refused, Stopped) as e:
@@ -425,9 +431,10 @@ class Real:
         return _ended(FULL if full else early, r["stage_after"], command, **({"no_room": True} if full else {}), **lines)
 
     def _by_hand(self, io, command: str, out: Path, progress, cancelled) -> dict:
-        """A start or a scan of an 8200i or an 8300i (optiscan/driver8200i.py)."""
-        from optiscan import driver8200i, of135i
-        from optiscan.sequence import Aborted
+        """A start or a scan of an 8200i or an 8300i (optiscan/plustek/model8200i/driver8200i.py)."""
+        from optiscan.plustek.model135i import of135i
+        from optiscan.plustek.model8200i import driver8200i
+        from optiscan.plustek.chip.sequence import Aborted
 
         def ends() -> bool:
             if command == "scan8200:halt" and (out / DARK_LINES).is_file():

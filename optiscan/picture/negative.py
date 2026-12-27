@@ -1,12 +1,12 @@
 """The picture maths of a colour negative: stored pass to positive.
 
-Needs numpy; not imported by the driver. Used by tools/positive.py, tools/cut.py
+Needs numpy; not imported by the driver. Used by tools/passes/positive.py, tools/passes/cut.py
 and the editor in app/.
 
 What it does, with the same numbers for every frame of the strip up to step 7,
 so that the frames keep their colour relative to each other:
 
-1. cuts the windows of the holder as `optiscan frames` does (optiscan/frames.py),
+1. cuts the windows of the holder as `optiscan frames` does (optiscan/film/frames.py),
    and takes out the streaks along the holder: sensor pixels that read
    lighter or darker than their neighbours through the whole pass
    (optiscan/picture/stripes.py; `--no-destripe` leaves them in);
@@ -78,7 +78,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from optiscan import frames
+from optiscan.film import frames
 
 from . import stripes
 

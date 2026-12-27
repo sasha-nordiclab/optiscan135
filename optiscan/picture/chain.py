@@ -1,5 +1,5 @@
 """The picture maths of the editor in numpy (the reference of the fragment
-shader in app/static/gl.js), the settings of a frame and the sectors of the
+shader in app/static/edit/gl.js), the settings of a frame and the sectors of the
 ring. Pure functions; needs numpy only."""
 
 from __future__ import annotations

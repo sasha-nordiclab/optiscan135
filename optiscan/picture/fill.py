@@ -8,7 +8,7 @@ by `basis` in the result:
 - "film": a pass made with the default levels (scan.FLAT; every pass of the
   app). A sample is the share of open light the film lets through times
   scan.FLAT[1][c]; at exposure N the converter sees
-  sample / FLAT[1][c] x N x line_gain(N) / 65536 (optiscan/meter.py, which
+  sample / FLAT[1][c] x N x line_gain(N) / 65536 (optiscan/film/meter.py, which
   this follows). A pass at sensor speed 1 is taken as the same: its
   software flattening (picture/wide.py) aims at the same levels. ASSUMPTION:
   not checked on a pass of the scanner beyond the numbers being alike.
@@ -41,7 +41,9 @@ from typing import NamedTuple
 
 import numpy as np
 
-from .. import meter, models, scan
+from optiscan.film import meter
+from optiscan.plustek import models
+from optiscan.plustek.sequences import scan
 
 CHANNELS = meter.CHANNELS
 HEADROOM = meter.HEADROOM
@@ -165,7 +167,7 @@ RAW_STEP = 6
 
 def window_samples(data: np.ndarray, window) -> np.ndarray:
     """Samples of the pass itself inside a frame's window (first line, line after the last, first pixel, pixel after
-    the last), nothing averaged: (n, 3). The meter (optiscan/meter.py) reads a preview the same way, so the numbers
+    the last), nothing averaged: (n, 3). The meter (optiscan/film/meter.py) reads a preview the same way, so the numbers
     of the two agree; a picture made of means (a preview of the app) loses the small thin places of a frame."""
     x0, x1, y0, y1 = (int(v) for v in window)
     inset = int((x1 - x0) * meter.INSET)

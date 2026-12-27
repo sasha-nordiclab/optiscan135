@@ -17,4 +17,4 @@ jobs:
       - run: python -m pip install -e ".[editor,picture]" pywebview
       - run: python tests/run.py  # as many processes as the runner has cores
       - name: The page's scripts parse
-        run: for f in app/static/*.js; do node --input-type=module --check < "$f"; done
+        run: find app/static -name "*.js" | while read -r f; do node --input-type=module --check < "$f" || exit 1; done

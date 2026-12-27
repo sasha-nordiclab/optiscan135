@@ -38,7 +38,9 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import atomic, models, session
+from optiscan.core import atomic
+from optiscan.plustek import models
+from optiscan.plustek.chip import session
 
 WIDTH = session.LINE_PIXELS
 CHANNELS = ("red", "green", "blue")

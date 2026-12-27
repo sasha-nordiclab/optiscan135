@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from optiscan import frames
+from optiscan.film import frames
 
 from . import negative
 

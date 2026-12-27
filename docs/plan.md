@@ -20,7 +20,7 @@ agreement at the scanner, as every scanner command does.
   what these frames give (the model's probability tops out near 0.925, the threshold is 0.90).
 - **Export**: the strip and the large picture, a frame at full size, OptiSave on a normal and on an Ultra scan (the
   sizes it picks looked at by eye against the full-size TIFF), DNG opened in the raw converters the author uses.
-- **Frames found by the picture, per holder** (`optiscan/framefind.py`; the author's decisions of 2026-12-18: the
+- **Frames found by the picture, per holder** (`optiscan/film/framefind.py`; the author's decisions of 2026-12-18: the
   holder is chosen beside Frames in the Scan panel, Auto by default; a change finds the preview's frames anew and cuts
   the open scan anew at once, unless its frames were set in Cut; dust marks go with the film (`dust.Marks.follow`), as on
   the 135). Waits for the scanner to be unpacked. First trial: a preview in the panorama holder, then one long frame (up
@@ -98,20 +98,20 @@ exported file (TIFF, JPEG, Instagram), and what is wrong is listed with the fram
     `scan.Scan` on the 135i's shape and levels, both plain recordings replayed with reads and pauses) and the quit
     after it. Also written that day: the model check as proven steps and trial builds
     (`models.step_allowed`, `OPTISCAN_TRIAL`), the stage from reads alone and the commands for a 135i
-    (`optiscan/of135i.py`), the log of every step in the usbtrace format (`optiscan/runlog.py`), the start of a
+    (`optiscan/plustek/model135i/of135i.py`), the log of every step in the usbtrace format (`optiscan/core/runlog.py`), the start of a
     scanner the program had closed on with its start-up move, the load after it, 1200 dpi, the eject. Steps 1
     and 2 are written but for the load with the lamp on (a stop in a pass since 2026-12-20, the other resolutions and a
     second scan of a session since 2026-12-22). Steps 3 and 8 were written the same day at the author's word, on the 135's mechanics
-    (`framescan.FramePasses` on a 135i's numbers, `optiscan/driver135i.py` for the editor: the preview that stays at
+    (`framescan.FramePasses` on a 135i's numbers, `optiscan/plustek/model135i/driver135i.py` for the editor: the preview that stays at
     the far end, the frames on the way back; steps `preview` and `frames` of the gate). Step 5
-    was written that day too, as the vendor's Mac program made it (`optiscan/toggle.py`, `scan --infrared`, step
+    was written that day too, as the vendor's Mac program made it (`optiscan/plustek/model135i/toggle.py`, `scan --infrared`, step
     `infrared` of the gate), and so were the two ways an owner tries all of it: Scanner Tester 0.6.0 with the
     driver's commands one at a time (`tools/tester/drive.py`) and a trial build of the app
     (`TRIAL=... zsh packaging/macos/build.sh`; `packaging/build.py --trial ...` on Linux and Windows).
     Order for an owner: the tester first, the app after its archive is read. The trial build `trial-4` (2026-12-22, for the 135i
     and the 8200i) has what was written up to that day. The app of `trial-3` previewed and scanned on schabert68's 135i on 2026-12-22, but showed nothing: `await` at the top of `prefs.js` on macOS 26 (docs/editor.md). To see: the same with the repaired page.
   - **To write, in this order** (each tried on recordings standing in for the scanner):
-    1. A profile per model in `optiscan/models.py` for the sequence modules (registers, clock and its time limits,
+    1. A profile per model in `optiscan/plustek/models.py` for the sequence modules (registers, clock and its time limits,
        32 shading banks, `MAXWD` and `BUFSEL`, motor curve and ticks, front end, levels, row shift); the model
        check as a set of proven steps, a step entering after an owner's archive; every run on a 135i logged in
        the usbtrace format. The 135's trace tests pass unchanged.
@@ -209,7 +209,7 @@ last two.
   - Stop in the very first frame (nothing is kept, everything as before the fix).
   Written down each time: the time from Stop to the scan on the screen, and whether the message was seen before the
   page opened the scan (it flashes by in the simulation).
-- **A frame joined while the next one is scanned** (`app/ahead.py`, "Join frames during the scan" in the settings; off
+- **A frame joined while the next one is scanned** (`app/scanning/ahead.py`, "Join frames during the scan" in the settings; off
   until this trial). Three frames with OptiScan (two or three exposures each), once with it off and once on, without
   moving the film. Done when: the scan with it on ends without "no data after 1 s" and without a stop of the motor
   that is not heard with it off, the frames show no stripe or step across the film at the lines read while a frame was
@@ -218,7 +218,7 @@ last two.
 - **A failure in a chain** keeps the frames too: the `no data after 1 s` case, if it shows itself; not provoked.
 - **Closing the app during a chain**: the holder comes out as before and nothing is put together (by design: the join
   takes longer than the closing waits). Done when: the holder is out, no process is left after a minute, and the
-  folder of the run is noted (it stays on the disk and is in no list: audit entry `app/scanner.py:1665`).
+  folder of the run is noted (it stays on the disk and is in no list: audit entry `app/scanning/scanner.py:1665`).
 - **Frames added to a scan of the same film keep the work** (`carry_settings`, `carry_repair`, `Marks.adopt`). Scan
   frames 1 to 3; in Cut move a window by hand; in Edit correct them; in Dust mark frames 1 and 2 and repair frame 2.
   Then scan frame 4 of the same film. Done when, in the new scan: the hand-set window is the one that was set, the
@@ -229,7 +229,7 @@ last two.
   Then: frame 2 scanned again (its marks and repair are dropped, the others stay), and a frame added after one was
   removed on the Cut table (windows fall back to the planned ones: known limit).
 - **A scan from the home sensor with the holder left in the strip** (never run; audit entry
-  `optiscan/framescan.py:406`, not confirmed): `from_where` from home sends the passes 230 lines early, a correction
+  `optiscan/plustek/sequences/framescan.py:406`, not confirmed): `from_where` from home sends the passes 230 lines early, a correction
   measured only for a strip after its preview. Done when: a frame scanned this way lies where the preview says, or
   the offset is measured and written to `docs/protocol.md`.
 - **Dust on real film**: a frame painted heavily (hundreds of strokes) keeps every mark after the page is opened
@@ -266,7 +266,7 @@ Walked through by the author on a real strip, start to export; each point is "as
 
 - **The 135i** (item 3 has what is written, what ran and what is next): the fixes of this section touch nothing that
   is sent to a scanner, so they ride along with the trial builds of the app for it: a stop keeps the frames
-  read whole on that unit too. The editor's whole round on a 135i (`tests/test_station135i.py`) has run on a made-up
+  read whole on that unit too. The editor's whole round on a 135i (`tests/editor/test_station135i.py`) has run on a made-up
   scanner only; of a real one it asks what the tester asks: `again`, `reload` and `out`. The carrying of marks and repairs
   is tried on a scan with `infrared.raw`: marks put in from the infrared picture stay with their frame when a frame is added.
 - **Another unit of the 135**, when an owner offers one: the whole of 5.1 is not asked of a stranger; one chain of
@@ -294,8 +294,8 @@ Walked through by the author on a real strip, start to export; each point is "as
 
   Not written for it: a way home without the switch, a pass on the way back (both on no log).
 
-- **The OpticFilm 8200i** (banenaa's Ai, issue 15, and AlLaguna's SE, issue 16; no scanner at hand): `optiscan/of8200i.py`,
-  `optiscan/driver8200i.py`; `docs/protocol.md`, "The OpticFilm 8200i Ai". Scanner Tester's trials through 0.7.2 ran on the Ai,
+- **The OpticFilm 8200i** (banenaa's Ai, issue 15, and AlLaguna's SE, issue 16; no scanner at hand): `optiscan/plustek/model8200i/of8200i.py`,
+  `optiscan/plustek/model8200i/driver8200i.py`; `docs/protocol.md`, "The OpticFilm 8200i Ai". Scanner Tester's trials through 0.7.2 ran on the Ai,
   a checkout on Windows on the SE. The trial builds of the app went to banenaa from 2026-12-21 on;
   `trial-3` and Scanner Tester 0.10.0 ran on the Ai on 2026-12-22 (`docs/protocol.md`, "Run by our driver on the Ai").
 
@@ -317,7 +317,7 @@ Walked through by the author on a real strip, start to export; each point is "as
 
   How the editor's side came about (the author, 2026-12-20: "let's make our software support it"):
   - **First version**: a Mac trial build, a frame at a time, no infrared dust. The editor connects to an 8200i
-    through `optiscan/editor8200i.py` (the editor's calls over `driver8200i.Run`); the Scan tab shows Connect, Preview
+    through `optiscan/plustek/model8200i/editor8200i.py` (the editor's calls over `driver8200i.Run`); the Scan tab shows Connect, Preview
     (600 dpi of the frame in the window), Scan (1200, 1800, 3600, 7200) and asks to push the holder to the
     next frame between scans; there is no Load, Eject or strip. Each scan is a frame of the same film, kept in the
     film's scan folder as the 135's frames are, so Cut, Edit, Dust and Export open it unchanged. A frame is put
@@ -325,8 +325,8 @@ Walked through by the author on a real strip, start to export; each point is "as
     green row i - k, k = 24 x dpi / 7200; on banenaa's VueScan passes at 600, 1200 and 3600 and AlLaguna's own
     at 600 to 7200), at 3600 and 7200 the line as it comes. A simulated 8200i for the page. Done when: in the
     simulation a film of three frames goes from Connect to Export, and the trial build runs on banenaa's Mac.
-    **Written 2026-12-20** (`optiscan/editor8200i.py`, `Station.frame`, `/api/scanner/frame`, the Frame section of
-    the Scan tab, `SimulatedDriver8200i` and `--simulate-model 8200i`, `tests/test_editor8200i.py`): in the
+    **Written 2026-12-20** (`optiscan/plustek/model8200i/editor8200i.py`, `Station.frame`, `/api/scanner/frame`, the Frame section of
+    the Scan tab, `SimulatedDriver8200i` and `--simulate-model 8200i`, `tests/models/test_editor8200i.py`): in the
     simulation Connect, Preview and three frames at 3600 open in Cut and Edit and export as TIFFs of 4980 x 3415 at 3600 dpi. A frame is stored as the editor reads a 135's
     pass (`as_pass`: turned so that its lines run along the long side, 3600 dpi across in 5184 pixels, 10368 at
     7200, each colour laid where the 135's row lag puts it), so nothing of Cut, Edit, Dust and Export changed; the
@@ -350,7 +350,7 @@ Walked through by the author on a real strip, start to export; each point is "as
 
 Fixed 2026-12-22 (on the model, not on the scanner): a full disk mid-pass ends the pass as a cancel does and free
 space is checked before it (`driver.room_problem`, `DiskFull`); the files of a scan are written whole or not at all
-(`optiscan/atomic.py`); a frame that reached into the last lines of the pass, where red and green have no lines of
+(`optiscan/core/atomic.py`); a frame that reached into the last lines of the pass, where red and green have no lines of
 their own any more, kept the scan from opening: it now ends where all three colours do (`frames.last_line`), one
 kept in an earlier cut too, and the Cut table lets a frame go no further; `scan --plan --per-channel` joined the
 sensor rows of a backward pass as those of a forward one.

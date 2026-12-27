@@ -79,7 +79,7 @@ the 135i project names it "cold, never homed". **[135i]**
 
 ## Vendor config
 
-`tools/vendor_config.py` decodes the plist: 116 base register pairs, 8 AFE
+`tools/vendor/vendor_config.py` decodes the plist: 116 base register pairs, 8 AFE
 pairs, per-speed and per-mode overrides, motor curve, gains. Against the 135i
 file only one shared setting differs (`StaggeredLine`, -4 vs 4); the 135i adds
 its infrared keys. **[cfg]**
@@ -93,7 +93,7 @@ scan (2026-12-06): **[hw]**
 - Level >= 1: the whole register file (0x001-0x120, 288 registers) is written to
   `~/Documents/RegInfo_MASTER_<stage>.txt` at `Zerooffset`, `MaximizeGain` and
   `StartScan2_Page0` (and at `SetScanParam`, not seen in this run). Copies are in
-  `captures/2026-12-06-vendor-scan/`; compare them with `tools/regdump.py`.
+  `captures/2026-12-06-vendor-scan/`; compare them with `tools/vendor/regdump.py`.
 - Level >= 1 also makes the driver store its calibration results in the plist
   (`Output - Pos_Gain_Front_3600`, `Output - Pos_Offset_Front_3600`,
   `Output - AnalogAutoGain_3600`, ...).
@@ -122,7 +122,7 @@ session was recorded on 2026-12-06: start the app, insert the holder, scan at
 - `captures/2026-12-06-usbtrace-3600/usb.log`: all control transfers and the
   lengths of all bulk transfers
 - `captures/2026-12-06-usbtrace-3600/bulk-out/`: the 17 tables the driver sent
-- `tools/tracelog.py`: prints the log as register writes, reads, polls and moves
+- `tools/vendor/tracelog.py`: prints the log as register writes, reads, polls and moves
 
 The image data itself (1.13 GB) is not in the repository.
 
@@ -212,7 +212,7 @@ driver computes them is in "Motor tables" below.
 
 `CAsic::GetMotorTable` (with `GammaCurve`, `ConvertPPS`, `MotorUnitTime`,
 `PixelClock`; the scan clamp in `SetSTEPNO`) builds every table from
-`Motor/Curve = 30,3000,180`. `optiscan/motor_tables.py` has it as `curve_table`;
+`Motor/Curve = 30,3000,180`. `optiscan/plustek/chip/motor_tables.py` has it as `curve_table`;
 it gives the three captured tables entry for entry. **[mac]**, checked against
 **[trace]**.
 
@@ -251,7 +251,7 @@ Step select and motor current in the driver (`CGL126::STEPSEL`, `FSTPSEL`,
 - With STEPSEL = 2 the driver's own arithmetic would give a scan table cut
   off at 3500 ticks (1.4 ms) and four steps per line: the same holder speed in
   steps half the size.
-- The scanner does quarter steps. Trial of `optiscan/steptest.py` on 2026-12-07
+- The scanner does quarter steps. Trial of `optiscan/plustek/trials/steptest.py` on 2026-12-07
   (not a vendor move): from the state after the load, a feed move of 6.35 mm
   at the speed of the pass, then the second load move back to the home
   sensor. With 0xa0 = 09, 1800 half steps of 2.8 ms: 5.082 s, sensor back
@@ -262,7 +262,7 @@ Step select and motor current in the driver (`CGL126::STEPSEL`, `FSTPSEL`,
   in two places only: the scan table (`GetMotorTable`, cut off in
   `SetSTEPNO`) and the step count of the ramp, which stays 3 (regs 0xa4/0xa5
   and 0xaa/0xab). Every other use is in the sheet-feeder code or converts a
-  feed distance, and the pass has FEEDL = 1. `scan` (`optiscan/scan.py`; the
+  feed distance, and the pass has FEEDL = 1. `scan` (`optiscan/plustek/sequences/scan.py`; the
   vendor's pass with `--half-steps`) is the vendor's scan with 0xa0 = 0a and that table.
 - Run on the scanner 2026-12-07 with the same strip as the half-step scan of
   that day: 36219 lines in 202.8 s, the holder back 15.4 s after the last
@@ -339,7 +339,7 @@ Line format:
   12 lines apart: sample 0 sees a given place 24 lines after sample 2, sample 1
   12 lines after. The vendor config has `LineSpace = -24` at `UnitDPI = 7200`.
   Shifting the samples by 24, 12 and 0 lines removes the colour fringes
-  (`tools/scandata.py`, picture in `scan-head-preview.png`).
+  (`tools/vendor/scandata.py`, picture in `scan-head-preview.png`).
 - Sample 0 is red, sample 1 green, sample 2 blue (`PixelBGR = 0` in the config).
   Checked on a full pass of a colour negative: the orange film base comes out
   orange, and the vendor's pictures match channel for channel.
@@ -379,9 +379,9 @@ The six windows are lines 3545-8661, 8917-14025, 14293-19398, 19672-24764,
 5100 x 3490, with bars of about 260 lines between them. The vendor's pictures
 start 35-80 lines inside these windows. The leading edges of the holder (lines
 about 550, 950, 1810) lie within 9 lines of each other in the two recordings,
-so a loaded holder comes to rest at the same place. `optiscan/frames.py` cuts the
+so a loaded holder comes to rest at the same place. `optiscan/film/frames.py` cuts the
 windows, looking for each edge within 120 lines (60 pixels) of these places,
-and writes them as 16-bit TIFF with the raw values (`optiscan/tiff.py`); no tone
+and writes them as 16-bit TIFF with the raw values (`optiscan/core/tiff.py`); no tone
 curve, no inversion of negatives.
 
 ## Calibration
@@ -409,7 +409,7 @@ formula is the one of Analog Devices' AD9826 family.
 
 ### From levels to codes
 
-`optiscan/afe.py`, `tests/test_afe.py`. Read from the vendor driver decompiled
+`optiscan/plustek/chip/afe.py`, `tests/driver/test_afe.py`. Read from the vendor driver decompiled
 with Ghidra (`tools/ghidra/DecompileByName.java`; the C output is in
 `local/ghidra/c/`, not in git) **[mac]**, and it reproduces every front-end
 code of both scan traces exactly **[trace]**. Not yet run on the scanner by our
@@ -469,7 +469,7 @@ Other things read on the way:
   rounding down.
 - Not read: `CScan::NegativeCalibration`.
 
-Shading table (`optiscan/shading.py`, `tests/test_shading.py`): uploaded to
+Shading table (`optiscan/plustek/chip/shading.py`, `tests/driver/test_shading.py`): uploaded to
 0x10014000 after the dark lines and again after the white lines.
 
 - One entry per sample of the line, in line order: dark, gain, both
@@ -592,10 +592,10 @@ green line. Measured in them and in our passes; nothing sent to the scanner.
   with our levels is 0.2 % rms of the level, the worst pixels about 1 %,
   mostly in blue, and it goes more with the film than with the sensor (the
   streaks of two passes are alike 0.3 to 0.6 with the film the same way up,
-  0 to 0.26 with it turned over). `tools/stripes.py` measures this and
+  0 to 0.26 with it turned over). `tools/passes/stripes.py` measures this and
   gives the factors that take it out; a colour of a pixel more than 5 % off
-  is drawn from its neighbours instead. `tools/positive.py` applies it by
-  default, `tools/cut.py` with `--destripe`.
+  is drawn from its neighbours instead. `tools/passes/positive.py` applies it by
+  default, `tools/passes/cut.py` with `--destripe`.
 
 ### Longer exposure in the vendor driver (read 2026-12-07, not tried)
 
@@ -694,11 +694,11 @@ by frame on the scanner"); 600 to 1800 dpi have not been sent.
   (ENDPIXEL - STRPIXEL) x DPISET / 1200 pixels. How the shading table and the
   calibration scans go with a smaller DPISET has not been read.
 
-`scan --dpi N` (300, 600, 900, 1200, 1800; `optiscan/scan.py`) uses the part
+`scan --dpi N` (300, 600, 900, 1200, 1800; `optiscan/plustek/sequences/scan.py`) uses the part
 along the holder only: scan table, STEPNO/FASTNO, reg 0x2b and LINCNT by the
 arithmetic above, half steps as the vendor has them, everything else the
 recorded pass. A line keeps its 5184 pixels, so calibration, shading table and
-line format are the proven ones; `optiscan/frames.py` and `tools/positive.py`
+line format are the proven ones; `optiscan/film/frames.py` and `tools/passes/positive.py`
 average 3600 / N pixels across to make the pixels square (which also takes the
 noise down). The three sensor rows lie N / 300 lines apart. With the line
 period unchanged a pass takes N / 3600 of the time: 17 s at 300 dpi and
@@ -708,7 +708,7 @@ exposure not yet.
 
 ### Prescan and a second scan (written 2026-12-07, each run once that day)
 
-`optiscan/meter.py`, `python -m optiscan prescan | meter`. `prescan` and a second
+`optiscan/film/meter.py`, `python -m optiscan prescan | meter`. `prescan` and a second
 scan after it (`scan --after-pass --plan`) ran on the scanner once, see "Prescan
 and the scan frame by frame on the scanner".
 
@@ -799,9 +799,9 @@ and the pass at sensor speed 1.
 
 ### Frame by frame (written 2026-12-07, run that day by `frametest` and once by `scan --plan`)
 
-`optiscan/framescan.py`, `scan --plan`; `optiscan/preview.py`. `scan --plan` ran on
+`optiscan/plustek/sequences/framescan.py`, `scan --plan`; `optiscan/film/preview.py`. `scan --plan` ran on
 the scanner once, six frames at exposure 3 (see "Prescan and the scan frame by
-frame on the scanner"); `tests/test_framescan.py` runs it against a model of
+frame on the scanner"); `tests/driver/test_framescan.py` runs it against a model of
 the scanner. The sequence under it (one calibration, then per pass a
 move to the lines, the pass and the holder's return) ran on the scanner once,
 eight passes over the same lines, see "The frame test on the scanner".
@@ -879,9 +879,9 @@ first preview has it (correlation 0.98; the levels 1.03 to 1.04 of the first pre
 made for each exposure): `preview_start` is off by that much at 3.3, and its arithmetic is not corrected, one
 exposure being all that is known (the passes at 5.5 and 12 were not kept). Since then each pass takes 32 lines
 around the window, the editor puts a frame where its picture matches the preview before it
-(`app/scanner.py`, `late_lines`, 24 lines either way) and writes the lines found to `scan.json` as `late_lines`,
+(`app/scanning/scanner.py`, `late_lines`, 24 lines either way) and writes the lines found to `scan.json` as `late_lines`,
 which is where the lag at other exposures can be read. The three passes were not joined in that run: the join
-(`tools/merge.py`) looks for the shift in blocks of 200 lines after 100 skipped, and a pass of 458 lines has one
+(`optiscan/picture/merge.py`) looks for the shift in blocks of 200 lines after 100 skipped, and a pass of 458 lines has one
 such block where three are asked. For passes at 300 dpi the editor now sets blocks of 64 lines, 24 skipped, a
 search of 24 lines (`PREVIEW_JOIN`); on the stored pass of the simulation three passes join, on the scanner this
 has not run.
@@ -979,7 +979,7 @@ time. From `CAsic::AdjustTG`, `CScan::StartScan1`, `CAsic::MinTG`,
 Not known: whether this sensor has a shutter per colour at all and whether
 the board wires it. That the vendor's config leaves it off says nothing
 either way (the trial below found that it has one). The trial that tells,
-`calibrate --channel-exposure R,G,B` (`optiscan/calibrate.py`, run once): right
+`calibrate --channel-exposure R,G,B` (`optiscan/plustek/sequences/calibrate.py`, run once): right
 after the vendor's white line
 (unit gain, motor power off) the registers are set for the given per cent
 with the line period left at 14000, so that nothing can run past full scale,
@@ -1095,7 +1095,7 @@ Colour and noise by what the scanner itself can do:
    their settings files share the register tables; what the 135i adds is
    listed in "The 135i in the vendor driver of 2025" below. Nothing of the
    135i can be tried here: there is no 135i to try it on. Written
-   2026-12-07, the groundwork only (`optiscan/models.py`): the driver finds
+   2026-12-07, the groundwork only (`optiscan/plustek/models.py`): the driver finds
    either model on USB and names it in `status`; on a 135i every other
    command stops before its first transfer and the transport refuses writes,
    with no switch to lift that, since each sequence here is the one recorded
@@ -1104,7 +1104,7 @@ Colour and noise by what the scanner itself can do:
    start-up tables and the scan-mode table of the recordings (but for what
    the driver itself changes: bit 5 of reg 0x0b and the cleared exposure
    registers), and the same reading of the 135i's file is what the
-   differences in `models.py` are checked against (`tests/test_models.py`;
+   differences in `models.py` are checked against (`tests/driver/test_models.py`;
    those tests need the vendor's files, which are not in the repository).
    Left for when there is a 135i and a recording of it: its motor tables
    (`Motor/Curve` 30, 2500, 180), its levels, the start and load of its
@@ -1120,7 +1120,7 @@ next one is worth.
 
 1. `sweep --gains 0,0,0 --gains 27,12,22 --gains 50,50,50`, after `start` and
    `load`; no motor, no film needed, half a minute. Then
-   `python3 tools/sweep.py <directory>`. Read from it:
+   `python3 tools/trials/sweep.py <directory>`. Read from it:
    - the time of a block against 0.72 s x period / 100: does `LPERIOD` hold
      with motor power off. If not, the dark lines of trial 2 are taken at the
      vendor's period whatever is written, and that code has to go;
@@ -1158,7 +1158,7 @@ next one is worth.
    lines at 0.41, 0.60, 0.59 of the vendor's.
 4. `frametest`, after `start` and `load`, film in the holder, about 9
    minutes; only if trial 1 found the sensor linear well past the level a
-   film base reaches at exposure 4. Then `python3 tools/frametest.py
+   film base reaches at exposure 4. Then `python3 tools/trials/frametest.py
    <directory>`. Read from it:
    - cut per pass: the longest exposure of each channel with nothing cut off
      (expected 4, 6, 12);
@@ -1179,7 +1179,7 @@ next one is worth.
    trial 1 shows that the converter adds noise, once more with
    `--gains` that bring the film base of each channel under the top of the
    range at its exposure.
-5. `calibrate --sensor-speed 1` and `python3 tools/sensorline.py`: 7200 per
+5. `calibrate --sensor-speed 1` and `python3 tools/trials/sensorline.py`: 7200 per
    inch across or not ("Sensor settings the vendor does not use"). Run
    2026-12-07 19:30: 10368 pixels at the level of the vendor's line, the
    even ones pixels the vendor's line does not hold ("Sensor speed 1 on the
@@ -1205,7 +1205,7 @@ at 2 to 8 times that, and the dark current of a sensor grows with the
 exposure. All that is measured so far: in the pass at exposure 2 the covered
 pixels read 24 counts (before the table) more than at exposure 1 **[hw]**.
 
-`Scan._dark_lines` in `optiscan/scan.py`, not a vendor sequence. For an exposure
+`Scan._dark_lines` in `optiscan/plustek/sequences/scan.py`, not a vendor sequence. For an exposure
 above 1 the calibration goes:
 
 - lamp off, the vendor's dark lines and the dark table, as always;
@@ -1220,7 +1220,7 @@ above 1 the calibration goes:
 - the table for a pass: dark of its exposure, gain from those white lines.
 
 At exposure 1 nothing is added and the transfers are the vendor's. Tested
-against the model of the scanner in `tests/test_framescan.py` only.
+against the model of the scanner in `tests/driver/test_framescan.py` only.
 
 What a run will show: the commands print what the dark lines of each exposure
 read above the vendor's per channel, and how long each dark scan took. 128
@@ -1276,12 +1276,12 @@ converter does (the sensor is known to be linear up to 0.45 of the range at
 unit gain, no further), and whether a channel far past the range disturbs
 the others.
 
-`optiscan sweep` (`optiscan/sweep.py`), motor power off, no film needed, after the
+`optiscan sweep` (`optiscan/plustek/trials/sweep.py`), motor power off, no film needed, after the
 holder load: for every set of gain codes (default 0, 0, 0 and 27, 12, 22) the
 vendor's front-end calibration with those codes in place of its own, then 128
 dark lines and 128 lit lines of open light at every line period (default 100,
 125, 150, 175, 200, 250 per cent of the vendor's), read without the shading
-table. About half a minute. `python3 tools/sweep.py <directory>` gives per
+table. About half a minute. `python3 tools/trials/sweep.py <directory>` gives per
 block the level, the level per unit of line period (1.00 while everything is
 linear), the noise of a pixel from line to line, lit and dark, and the
 electrons a count stands for. It shows where the sensor or the converter
@@ -1289,12 +1289,12 @@ ends, whether `LPERIOD` holds with motor power off (the time of a block), and
 whether the gain codes change the ratio of signal to noise at the same light.
 Like `calibrate` it ends with reg 0x01 = 02, 0x02 = 00, 0x03 = 20.
 
-`optiscan frametest` (`optiscan/frametest.py`), on film: the scan frame by frame
+`optiscan frametest` (`optiscan/plustek/trials/frametest.py`), on film: the scan frame by frame
 with every pass over the same lines (default 1600 lines from line 3338, the
 start of the first window) at gain codes 0, 0, 0, one pass per exposure of
 `--exposures` (default 2, 2, 4, 4, 6, 6, 12, 12; 1 to 4, 6, 8, 12, 16 are
 there), then the quit move. The passes take 7 minutes with the defaults,
-moves and returns apart. `python3 tools/frametest.py <directory>` gives for
+moves and returns apart. `python3 tools/trials/frametest.py <directory>` gives for
 every pass the share of each channel past the converter's range and the
 level against the first pass, and for two passes with the same exposure the
 shift between them and the noise in thin, middle and dense places of the
@@ -1303,7 +1303,7 @@ exposures 12 and 16 (a quarter step every 16.8 and 22.4 ms); 12 ran on the
 scanner 2026-12-07, 16 never.
 
 Both are tested against the model of the scanner only
-(`tests/test_experiments.py`); the two tools were tried on made-up data with
+(`tests/driver/test_experiments.py`); the two tools were tried on made-up data with
 a known noise, a known full pixel and a pass moved by one line.
 
 ### The sweep with the slot empty (2026-12-11)
@@ -1394,7 +1394,7 @@ softness against them is mostly the film's side, not the vendor's program.
 and `load`, empty holder; first run of this sequence on the scanner. It ran
 to its end, 36 blocks, and left 0x01 = 02, 0x02 = 00, 0x03 = 20, 0x09 = 00,
 0x31 = f7, 0x32 = 9d, 0x33 = 0e, 0x100 = f0, 0x101 = d8. Blocks in
-`local/captures/sweep-20261207-182120`, read with `tools/sweep.py`. **[hw]**
+`local/captures/sweep-20261207-182120`, read with `tools/trials/sweep.py`. **[hw]**
 
 Gain codes 0, 0, 0 (offsets 41, 41, 43), red, green, blue:
 
@@ -1445,7 +1445,7 @@ code 0. `frametest` need not be repeated with other `--gains`.
 
 ### A pass backwards (written 2026-12-07, run once that day)
 
-`optiscan backtest` (`optiscan/backtest.py`), a trial, not a vendor sequence; run once
+`optiscan backtest` (`optiscan/plustek/trials/backtest.py`), a trial, not a vendor sequence; run once
 on the scanner (below).
 
 Known:
@@ -1466,7 +1466,7 @@ own return; pass 1: the fast move to `first_line + lines`, the same pass with
 reg 0x02 = 34 (the pass's 30 plus MTRREV) and nothing else changed, the same
 wait for the return, then `quit`. Exposure 2 for both (`--exposure`), gain
 codes as the frame-by-frame scan has them. On the model of the scanner
-(`tests/test_backtest.py`) the transfers of the two passes differ in the feed
+(`tests/driver/test_backtest.py`) the transfers of the two passes differ in the feed
 length of the move and in reg 0x02 = 34 for 30 in the pass registers; reg
 0x02 is written back to 30 after the pass.
 
@@ -1479,7 +1479,7 @@ Not known: see the end of "The pass backwards on the scanner". If the holder
 is not at the home sensor afterwards the run ends and the owner must switch
 the scanner off and on and run `eject`.
 
-`python3 tools/backtest.py <directory>` reads `frame-1.raw` (forward) and
+`python3 tools/trials/backtest.py <directory>` reads `frame-1.raw` (forward) and
 `frame-2.raw` (backward): per channel the shift along the holder (+-200 lines)
 and across (+-4 pixels) at which the second pass, turned round along the
 holder, best matches the first, the correlation there, and for comparison the
@@ -1515,7 +1515,7 @@ of 93 s.
   during it, and the chip (AGOHOME) goes on to the home sensor afterwards. The
   shorter return (1.7 s against 2.4 s) fits a pass that ended 1600 lines
   nearer the sensor.
-- `tools/backtest.py`: the second pass turned round matches the first at a
+- `tools/trials/backtest.py`: the second pass turned round matches the first at a
   shift of -75 lines, 0 pixels, alike in all three channels (correlation of
   the across-pixel difference 0.54, 0.47, 0.35 red, green, blue over the whole
   strip; unflipped 0.03, 0.02, 0.02). Line j of the turned-round backward pass
@@ -1541,9 +1541,9 @@ and whether the shift repeats within a run.
 
 #### There and back without the return (written 2026-12-07, run once that day)
 
-Not the vendor's sequence. `optiscan/backtest.py` `sweeps`, run with
+Not the vendor's sequence. `optiscan/plustek/trials/backtest.py` `sweeps`, run with
 `optiscan backtest --sweeps 2,2,2,2` (one exposure per pass, at least two, each
-one of the exposures of a pass), `optiscan/framescan.py` keys "stay" and "here".
+one of the exposures of a pass), `optiscan/plustek/sequences/framescan.py` keys "stay" and "here".
 One calibration, then passes over the same lines, forward and backward in
 turn, with no return to the home sensor and no fast move between them.
 
@@ -1592,7 +1592,7 @@ attempt. Gain codes 3, 0, 0; dark lines at exposure 2: +1.8, +2.0, +1.6 counts.
   the holder there; reg 0x101 there is d0 (loader bit clear, feed-finished
   clear, lamp off after 003=20). A pass can start from there in either
   direction with only 003=30 written first.
-- `tools/backtest.py` (shift in lines along the holder, pixels across;
+- `tools/trials/backtest.py` (shift in lines along the holder, pixels across;
   correlation of the across-pixel difference, red green blue):
   - pass 2 against pass 1, turned round: -91, 0; 0.57, 0.50, 0.37. Green in
     blocks of 200 lines from line 300: -91, -93, -91, -86, -85, -86.
@@ -1634,7 +1634,7 @@ different exposures there and back (only 2,2,2,2 run; tried since, see below); m
 whether reg 0x02 = 10 left for long heats the motor (MTRPWR stays on between
 the passes).
 
-What `python3 tools/backtest.py <directory>` is meant to answer, from which
+What `python3 tools/trials/backtest.py <directory>` is meant to answer, from which
 pair:
 
 - forward against forward (pass 3 against pass 1) and backward against
@@ -1674,7 +1674,7 @@ the holder was pushed in, it passed.
   after: 002=30 003=20 101=f8, then `quit` (move 0.915 s).
 - So a pass of 5500 lines works there and back, and the two directions may
   have different exposures (first time both were tried).
-- `tools/backtest.py`: the backward pass turned round against the forward one:
+- `tools/trials/backtest.py`: the backward pass turned round against the forward one:
   shift (-87 lines, -1 pixel) in all three channels, correlation red 0.404,
   green 0.461, blue 0.339 (different exposures, so lower than with equal
   ones); unflipped correlation 0.01-0.02; verdict: ran backwards.
@@ -1733,12 +1733,12 @@ Command `backtest --sweeps 2,2,2 --pause 5`, run once, output
 
 ### Joining a short and a long exposure (written 2026-12-07)
 
-`python3 tools/merge.py <backtest dir> [--out DIR] [--short N --long N]`
+`python3 optiscan/picture/merge.py <backtest dir> [--out DIR] [--short N --long N]`
 joins two stored passes of one stretch, one with a short and one with a long
 line exposure, into `merged.raw` (format of `frame-1.raw`, on the short pass's
 lines) and `merged.json`. Nothing here talks to the scanner. Method: the
 backward pass is turned round; a shift map from green in blocks of 200 lines
-(the search of `tools/backtest.py`, the line shift refined by a parabola
+(the search of `tools/trials/backtest.py`, the line shift refined by a parabola
 through the correlation, bad blocks filled from good neighbours, median of
 three, linear in between; the pixel shift rounded); the long pass resampled
 onto the short one's lines; per channel long = a * short + b fitted on 8 x 8
@@ -1814,7 +1814,7 @@ vendor's sequence. Everything at 3600 dpi in quarter steps: more lines along
    against what ran: several groups in one run; exposures 3, 4, 8, 12 inside a
    group; motor power on through a group of about 10 minutes (longest so far
    62 s + 185 s).
-3. `python3 tools/merge.py <dir> [--sheet] [--passes 1,2,3]`: per frame the
+3. `python3 optiscan/picture/merge.py <dir> [--sheet] [--passes 1,2,3]`: per frame the
    reference is the pass with the shortest exposure; every other pass is turned
    round if backward, aligned, scaled and given its weight as in "Joining a
    short and a long exposure"; merged = sum(w x E x y) / sum(w x E) with the
@@ -1859,7 +1859,7 @@ right; the join does not use the window across.
   After: 002=30 003=20 101=f8; `quit` moved 0.915 s. So exposures 3, 4 and 12
   work inside a there-and-back group, and motor power on for about 10 minutes
   did no harm that the registers show. What the author heard: not asked.
-- Join (`tools/merge.py --sheet`): pass 2 turned round lies 80.0 to 93.2 lines
+- Join (`optiscan/picture/merge.py --sheet`): pass 2 turned round lies 80.0 to 93.2 lines
   off (26 of 27 blocks match), a 1.003, 1.011, 1.013, no channel clipped.
   Pass 3 lies 1.0 to 3.1 lines off; only 16 of 27 blocks match (green, which
   the search uses, is clipped in the thin places); blue a 1.058, not clipped;
@@ -1954,7 +1954,7 @@ before, or not next to each other, the holder comes home and they are passed for
 - The two rows of the sensor: forwards the even pixels are taken from `ROW_LINES` lines earlier
   (`wide.corrected`); for a backward pass `wide.develop(reverse=True)` takes them from as many lines later. Worked
   out from the direction alone, not seen: if it is wrong, a backward pass shows a comb of two lines at edges.
-- The join is `tools/merge.py` as before: a backward pass is turned round and laid on the first by blocks. What is
+- The join is `optiscan/picture/merge.py` as before: a backward pass is turned round and laid on the first by blocks. What is
   lost of the finest detail is in the table above.
 - The live strip shows a backward pass from the far end of the frame down, its lines placed without the shift of
   82 to 93 lines.
@@ -1966,7 +1966,7 @@ grain. Per frame two plain forward passes, each with its fast move and the
 chip's return (`frame_sweeps(..., forward=True)`, as the frame test ran
 passes): the first at the shortest of the frame's exposures per colour (the
 ordinary pass), the second at blue's (`pass.channel_exposures` of the prescan,
-or `--channel-exposures R,G,B`; `--frames` picks frames). `tools/merge.py`
+or `--channel-exposures R,G,B`; `--frames` picks frames). `optiscan/picture/merge.py`
 joins them. Changed in the join with it: Lanczos 3 over six lines along the
 holder instead of two lines, and a pass is used whole only below 0.50 of its
 clip level and not above 0.65 (0.85 / 0.95 before: a channel reads low well
@@ -2148,7 +2148,7 @@ level. Computed by a one-off script, not a tool in the repo.
 
 `optiscan frametest` with the defaults after `start` and `load`, a colour
 negative in the holder; `local/scans/20261207-191509-frametest`, read with
-`tools/frametest.py`. The first run of the frame-by-frame sequence on the
+`tools/trials/frametest.py`. The first run of the frame-by-frame sequence on the
 scanner. **[hw]**
 
 - The sequence ran to its end and the quit move followed (0.918 s, vendor
@@ -2196,7 +2196,7 @@ What it says:
 
 #### Where the sensor stops being linear, from the frame test (read 2026-12-07)
 
-`python3 tools/response.py local/scans/20261207-191509-frametest`: the passes
+`python3 tools/trials/response.py local/scans/20261207-191509-frametest`: the passes
 at 4, 6 and 12 against the two at 2, by the counts above the dark level the
 sensor had collected in the longer pass (value x exposure x white line /
 table level; gain codes 0, 0, 0). Medians over means of 8 x 8 pixels. Columns
@@ -2286,7 +2286,7 @@ in place of film, lying flat where the film lies, turned 2 to 25 degrees off
 the holder's axis, and `scan --open-light --exposure 1` (the pass over an
 empty holder that has been run, 203 s); for the other direction a second
 blade in another window turned a quarter turn, or the end of the first if it
-lies inside a window. Then `python3 tools/edge.py <directory>/pass.raw`: the
+lies inside a window. Then `python3 tools/passes/edge.py <directory>/pass.raw`: the
 slanted edge of ISO 12233, per direction and channel the rise of the step,
 the MTF, the light that reaches under the blade near the edge and the level
 far under it (no light at all: the black level of a pass), and the MTF50
@@ -2302,7 +2302,7 @@ edges 10 to 15 degrees off the direction of the holder, its lower end past
 the bar into window 2; nothing held it but the holder. `scan --open-light
 --exposure 1` after `start` and `load`: 36219 lines, the pass 202.8 s, the
 holder back after 15.4 s, gain codes 27, 12, 22, then the quit move, 0.919 s.
-`local/scans/20261207-201306`; `tools/edge.py` on its `pass.raw`. **[hw]**
+`local/scans/20261207-201306`; `tools/passes/edge.py` on its `pass.raw`. **[hw]**
 
 Edge along the holder, sharpness across (lens and sensor), 64 stretches of
 256 lines, all in window 1:
@@ -2472,7 +2472,7 @@ exposure), offline. **[hw]**
   5 to 60 places a frame, about two of three dust by eye; 389 in a frame full
   of small bright things.
 
-`python3 tools/dust.py <pass.raw>` writes both kinds as a mask per frame
+`python3 tools/passes/dust.py <pass.raw>` writes both kinds as a mask per frame
 (255 sure, 128 likely, the size of frame-N.tif) and a sheet of the places to
 check by eye. It repairs nothing. Scratches scatter light and stay bright:
 not found.
@@ -2532,13 +2532,13 @@ calibration ("Sensor speed 1 on the scanner" below).
   08. The line period stays 14000 ticks of 400 ns; `CAsic::PixelTime` gives
   300 ns a pixel, so 10438 pixels take 3.1 ms of the 5.6.
 
-`calibrate --sensor-speed 1` (`optiscan/calibrate.py`, `session.SPEED1`) is the
+`calibrate --sensor-speed 1` (`optiscan/plustek/sequences/calibrate.py`, `session.SPEED1`) is the
 trial for this: the front-end calibration with the `Speed1` values in the
 register table and the white line read with 10368 pixels; motor power off as
 in every calibration scan, the short black scans unchanged. Reg 0x32 then
 reads 1f after the table instead of 9f: bit 7 is an output the two sets
 differ in, and what it switches on this board is not known.
-`tools/sensorline.py` says of the stored line whether neighbouring pixels are
+`tools/trials/sensorline.py` says of the stored line whether neighbouring pixels are
 each their own or repeat in pairs. If they are their own, a pass needs the
 shading table at twice the length (where the chip keeps it has not been read)
 and the two rows brought together 4 lines apart.
@@ -2580,7 +2580,7 @@ What this does not show: that the even pixels sit half a pixel between the
 odd ones. Over open light there is no picture to tell by; it takes a pass, or
 at least lines over an edge, read at speed 1. It is what a sensor of two rows
 of 3600 per inch would give, and what the driver's unused staggered-line code
-is for. `tools/sensorline.py` takes the file `white-line.bin`, not the
+is for. `tools/trials/sensorline.py` takes the file `white-line.bin`, not the
 directory.
 
 Along the holder: `scan --dpi 7200` (`session.PASS_DPIS`). The motor's quarter
@@ -2591,13 +2591,13 @@ steps, which has been run; the line period stays the vendor's 14000, STEPNO 2,
 reg 0x2b 08, LINCNT 72437 (72000 + 48 + 1 + 388), 2.25 GB, twice the time of
 the vendor's pass. The sensor rows lie 48 and 24 lines apart. A line is as
 wide and as long exposed as at 3600 and the holder moves half as far during
-it; `optiscan/frames.py` averages two lines to a pixel, which gives the light of
+it; `optiscan/film/frames.py` averages two lines to a pixel, which gives the light of
 the pass with twice the exposure without any place running out sooner. Quarter
 steps only. Not the vendor's (`PhysicalDpi` 3600).
 
 #### A pass at sensor speed 1 on the scanner (2026-12-08 10:30)
 
-`speedtest` (`optiscan/speedtest.py`) after `start` and `load`, film in the
+`speedtest` (`optiscan/plustek/trials/speedtest.py`) after `start` and `load`, film in the
 holder: the calibration of `calibrate --sensor-speed 1`, then lines 3338 to
 4937 of the whole pass twice, first at sensor speed 1 (10368 pixels a line,
 62208 bytes), then, with the `Speed2` values written back (regs 0x18, 0x52 to
@@ -2642,7 +2642,7 @@ the vendor's. Data in `local/scans/20261208-speedtest`. **[hw]**
 
 Not done: a shading table for this mode (the unevenness of the columns is
 1.2 to 1.3 % rms and was taken out from the pass itself), a whole pass, the
-colours brought to the same line in the pictures `tools/speedtest.py` writes
+colours brought to the same line in the pictures `tools/trials/speedtest.py` writes
 (they show colour fringes), and any measure of noise. One run on one stretch
 of one frame.
 
@@ -2660,9 +2660,9 @@ about 4.5 % of the level). One stretch of one frame.
 
 #### A whole pass at sensor speed 1 (written 2026-12-08)
 
-`scan --sensor-speed 1` (`optiscan/widescan.py`, `WideScan`) and, frame by
+`scan --sensor-speed 1` (`optiscan/plustek/sequences/widescan.py`, `WideScan`) and, frame by
 frame, `scan --plan <prescan> --sensor-speed 1` (`WideFramePasses`). Not the
-vendor's; `tests/test_widescan.py` runs both on the model of the scanner. The
+vendor's; `tests/driver/test_widescan.py` runs both on the model of the scanner. The
 whole pass and the scan frame by frame each ran on the scanner once (below).
 
 - The set-up and the front-end calibration are those of
@@ -2688,9 +2688,9 @@ whole pass and the scan frame by frame each ran on the scanner once (below).
   beside it that says so: every sample less its dark level at the line
   period of the pass, times the level asked for open light over the open
   light it gave less its dark level, the gain limited to 0xffff / 0x4000 as
-  an entry of the chip's table is (`optiscan/shading.py`); and the pixels with
+  an entry of the chip's table is (`optiscan/plustek/chip/shading.py`); and the pixels with
   an even number taken from two lines earlier (four at 7200 lines per inch).
-  `python3 tools/wide.py <directory>` does it again from the stored files.
+  `python3 tools/passes/wide.py <directory>` does it again from the stored files.
   On the pass of the trial the correlation of the fine detail of even and
   odd neighbours goes from 0.49 to 0.82 by it. The flat field itself has
   only been run on made-up still lines: the trial took none.
@@ -2698,7 +2698,7 @@ whole pass and the scan frame by frame each ran on the scanner once (below).
   number of lines apart at these), only with levels that keep open light
   below full scale, frame by frame only forward passes with the chip's
   return.
-- Frames, pictures, the editor and `tools/cut.py` take lines of either width
+- Frames, pictures, the editor and `tools/passes/cut.py` take lines of either width
   (`frames.pass_width`). A picture has square pixels at the lower of the two
   resolutions: a pass at 3600 lines per inch gives pictures of 3600 with
   pairs of pixels averaged, a pass at 7200 pictures of 7200 with nothing
@@ -2790,9 +2790,9 @@ On the scanner, 2026-12-11 evening, through the editor, the same strip:
 - Frame 3, ultra resolution, exposure 2.8 (the preview's advice; dark lines at
   2.8 taken once): move 4.8 s, pass 86.8 s, return 6.8 s; pass.raw of 10368
   pixels, the window across doubled. The first try was not joined:
-  `tools/merge.py` took `frame-1-sensor.raw` (kept in ultra) for a second pass;
+  `optiscan/picture/merge.py` took `frame-1-sensor.raw` (kept in ultra) for a second pass;
   fixed. The second try joined, but no pass.json was written beside the joined
-  pass.raw, so the editor read it as 72438 lines of 5184; `app/scanner.py`
+  pass.raw, so the editor read it as 72438 lines of 5184; `app/scanning/scanner.py`
   `join_frames` and `join_preview` now write it.
 - Frame 4, normal, the page's Eject 3.5 s after the job began: the pass was
   under way (8 lines of 62208 bytes in `frame-1-sensor.raw`); cancelled, the chip
@@ -2839,7 +2839,7 @@ Frame by frame at 7200 (written and run 2026-12-11): `framescan.chain_sweeps`
 takes the frames' lines at 7200 and sends each fast move to a whole line of
 3600 (a pass after a move begins at an even line); `FramePasses` and
 `WideFramePasses` take dpi 7200 with eighth steps, as the whole pass; the join
-of OptiScan (`tools/merge.py`) reads lines of 10368. On the scanner, through
+of OptiScan (`optiscan/picture/merge.py`) reads lines of 10368. On the scanner, through
 the editor: frames 1 and 2 at exposure 1 in one chain, frame 2 with OptiScan
 (4.9 and 10.9). Passes 61.1 s, 61.0 s (the chain: stop with 0x101 = d0, the
 next from there, return 4.9 s), 299.2 s and 665.5 s (each after a move of
@@ -2870,7 +2870,7 @@ things were tried: a finer step and less motor current. **[hw]**
   value), 2 a quarter, 3 an eighth. Reg 0x3b bits 6-7 are VRSCAN, bits 2-3
   VRMOVE (the motor reference voltage for the pass and for fast moves); the
   vendor writes 3 in both (reg 0x3b = ff).
-- Short moves with `steptest` (`optiscan/steptest.py`: 6.35 mm forward at the
+- Short moves with `steptest` (`optiscan/plustek/trials/steptest.py`: 6.35 mm forward at the
   speed of the pass, then back to the home sensor; it uses the fast-move step
   select and so VRMOVE), each run twice, after `load`:
   - half: forward 5.082 s, home sensor back after 0.442 s.
@@ -2950,7 +2950,7 @@ since (`moves.chosen`).
 
 Every fast move runs the vendor's curve at `MotorBackRatio = 80` %: 2400 full steps a second, 17 mm/s. In a scan
 frame by frame the moves to the frames and the returns take about 1.5 of 12 minutes, with three passes a frame
-more than 4. `movetest --speed PERCENT` (`optiscan/movetest.py`), after `load` with the lamp off: the first load
+more than 4. `movetest --speed PERCENT` (`optiscan/plustek/trials/movetest.py`), after `load` with the lamp off: the first load
 move again with the table of the curve at PERCENT of its top (the whole curve scaled: the ramp as many steps,
 steeper), then the second load move unchanged. `sensor back after` of the second move tells how far the first
 went: sooner than at 80 means steps lost. Planned forward times in eighth steps: 1.64 s at 80, 1.31 at 100, 1.05
@@ -2995,7 +2995,7 @@ into). To the owner's ear the motor crunches badly in whole steps. Not used for 
 #### Every move in eighth steps (2026-12-08)
 
 At the owner's wish every fast holder move is in eighth steps too
-(`optiscan/moves.py`; `--half-step-moves` before a command gives the vendor's):
+(`optiscan/plustek/chip/moves.py`; `--half-step-moves` before a command gives the vendor's):
 the start-up move, both load moves, the move on quit, the move to a frame and
 the chip's own return after a pass. Not the vendor's settings, its arithmetic
 **[mac]**, run on the scanner **[hw]**.
@@ -3077,7 +3077,7 @@ repository). **[hw]**
   cent in this frame. With the vendor's levels ten neighbouring sensor pixels
   (1343-1352) read 2.5-3.5 % darker in green down the whole pass; with ours no
   streak is above 0.8 % but pixel 962 at the edge (+2.6 %), outside the frames
-  (`tools/stripes.py`).
+  (`tools/passes/stripes.py`).
 - Sensor speed 1 against the default pass, frame 1, noise and grain together
   in the quietest fifth of blocks: x 0.87-0.90 in the three colours.
 - Ultra (3 and 12): blue x 0.82-0.94, red and green x 1.00; 9 of 27 blocks
@@ -3285,7 +3285,7 @@ Not known: what `CNT0_EN` and reg 0x15 bit 4 do in the chip; what `EXPB` = 11000
 the scaling factors. The author's way to the scale (2026-12-12): the first calibration holes of the holder are in
 both pictures, so the infrared picture is laid on the visible one by them, across and along, before the frames
 are compared; it is done since by the edges of the holder's window ("An infrared pass of its own"), and so is the pass. The
-picture side is prepared for a file `infrared.raw` beside `pass.raw` (`optiscan/picture/infrared.py`, `tools/irdust.py`:
+picture side is prepared for a file `infrared.raw` beside `pass.raw` (`optiscan/picture/infrared.py`, `tools/passes/irdust.py`:
 the infrared pass laid on the visible one, a mask of the defects and their places), tried on made-up data only.
 
 ### A recording sent again (written 2026-12-13, removed 2026-12-22)
@@ -3315,7 +3315,7 @@ only (`tests/test_replay.py`, the vendor's strip at 3600 from the 135 among the 
   stops and writes nothing more; other bits and all other registers are only counted.
 - What a replay cannot show: whether the vendor's adaptive steps (the gain search of the calibration) would have
   taken another path on this run; the values are those of the recorded run.
-- The model check of `optiscan/usbio.py` was not used by the replay. Every other command refused a 135i then.
+- The model check of `optiscan/plustek/chip/usbio.py` was not used by the replay. Every other command refused a 135i then.
 
 ### The first recordings of a 135i (read 2026-12-17)
 
@@ -3429,7 +3429,7 @@ GL846; no datasheet of the GL126 was found. Its notes: `local/notes/clock/clock.
 - Reg 0x0b bits 7-5 are `CLKSET`: 24, 30, 40, 48, 60 MHz = 0-4, from the 12 MHz crystal by a PLL; bit 3 `ENBDRAM`,
   bits 2-0 the memory size. 4c = 40 MHz (the 135's scan), 6c = 48 MHz (start, idle, moves), 8c = 60 MHz (the
   135i's scan). The driver always sends the clock as three writes: reg 0x0b and the two requests 0x8c at index 0x10
-  (system clock) and 0x13 (AHB clock), 0a-0e for 24-60 MHz. What `optiscan/session.py` calls `_end_access(0x0D)` and
+  (system clock) and 0x13 (AHB clock), 0a-0e for 24-60 MHz. What `optiscan/plustek/chip/session.py` calls `_end_access(0x0D)` and
   `_end_access(0x0C)` is this switch, to 48 and back to 40 MHz, not the end of a buffer access.
 - A pixel is 16 clock cycles in scan mode (reg 0x06 = f8); `LPERIOD`, the motor tick and the pulses of the sensor and
   the converter are counted in pixels or cycles. The vendor rescales nothing for the clock but the motor tables
@@ -3463,7 +3463,7 @@ notes in `local/notes/135i-stageA/`, not in the repository) and checked against 
   slowest_period=P)`, the tick the integer 266 ns (16000 / 60 cut); the fast tables 58823..800 and 55285..751 are
   the same curve with `back_ratio=50` and twice the tick (500, 532). The 55285..751 table is the Mac driver's too.
   Fast moves top out at 5000 half steps a second (the 135: 4800).
-- **Toggle shading**: both tables of 63192 bytes are rebuilt exactly by `optiscan/shading.py` as it is, from the
+- **Toggle shading**: both tables of 63192 bytes are rebuilt exactly by `optiscan/plustek/chip/shading.py` as it is, from the
   even lines (infrared) with targets 0xf000 x 3 into the first table (reg 0xd0) and the odd lines (colour) with
   0x16000 x 3 into the second (0xd1); the other assignment fails. Three calibrations checked. White lines before
   gain: infrared 49649, 35596, 41955, colour 50359, 51519, 50800 (R, G, B) at the same front-end gains.
@@ -3524,7 +3524,7 @@ for the exposures, from the picture data. **[trace]**
   `FASTNO` 23 -> 06 with the scan table cut at 7000 ticks instead of 2333, and `BUFSEL` 0d -> 03; nothing else but the
   port of the front end (0x51, 0x5e), and the gains were not searched again. The pass took 19.0 s for 6.4 s. These are
   byte for byte what `scan.pass_registers`, `scan.channel_period` and `scan.scan_table` make for exposure 3 at 1200 on
-  the 135i's shape (`tests/test_135i.py`, `ALongerExposureOnRecord`, local). So regs 0x90-0x92 stay at 11/14 of the
+  the 135i's shape (`tests/models/test_135i.py`, `ALongerExposureOnRecord`, local). So regs 0x90-0x92 stay at 11/14 of the
   line period, whatever they are, and 0x8a-0x8f stay zero.
 - **The light follows the line period**: over the middle of the frame the median of green went 9053 -> 26280 (x 2.90)
   and of blue 6348 -> 17811 (x 2.81); red, 22408 before, clipped in 53 % of the pixels. It is the only pass of a 135i
@@ -3617,7 +3617,7 @@ No scanner was asked; the one frame of the section above is all the real data. *
   `infrared.shapes` turns each defect into what a brush would paint: a compact one into a point with the radius that
   covers it, a long one into a line of points along it with half its width, a hair that folds back cut in two until
   the pieces are lines. On the frame: 722 places, 26 of them lines, no pixel of the mask left uncovered. The editor
-  (app/dust.py) makes a Dust dot of a point and a Scratch stroke of a line, `"ir": true` on each, in the pixels of
+  (app/scans/dust.py) makes a Dust dot of a point and a Scratch stroke of a line, `"ir": true` on each, in the pixels of
   the exported frame; a checked Area is not made, since it would say that a person looked at everything inside.
   They are put into the record of a frame once, the first time the Dust window asks for it, and are marks like the
   hand ones from then on; "Redo from infrared" finds them anew in the place of the infrared marks that are left.
@@ -3650,7 +3650,7 @@ No scanner was asked; the one frame of the section above is all the real data. *
 - **Settings** (General, shown only with a 135i connected or a scan with `infrared.raw` open; `editor.json`):
   `infrared` (on unless false) and `infrared_mode`, "toggle" (lines alternate in one pass, the only way recorded) or
   "separate" (a pass of its own on the way back, never tried). `scanner.infrared_choice(scans, model)` in
-  app/scanner.py is where a scan of a 135i has to read them; nothing reads the mode yet. Off, the Dust window puts
+  app/scanning/scanner.py is where a scan of a 135i has to read them; nothing reads the mode yet. Off, the Dust window puts
   no marks in by itself.
 - The stand-in scan `local/scans/135i-ir-20261217` (not in the repository) is that frame cut with `write_toggle`.
 - Not done: the repair from these marks judged by eye; a second frame; other resolutions (the lag is of 3600 only).
@@ -3735,9 +3735,9 @@ on a 135i: the stop is taken up when the holder is there.
 
 The vendor's sequences for a 135i, written next to the 135's from the recordings of the first owner (QuickScan Plus
 2.8.8.1 and 2.8.8.2, the same scanner, 2026-12-17 and 2026-12-18) and replayed against them transfer for transfer
-(`tests/test_135i.py`; the logs are in `recordings/135i-schabert68`; what needs their image data is skipped where
+(`tests/models/test_135i.py`; the logs are in `recordings/135i-schabert68`; what needs their image data is skipped where
 `local/owners` is absent). What was added on 2026-12-22 (later scans, the load after an eject, the other resolutions) is in
-`tests/test_135i_second.py`, against all three owners' logs. What has run on a real 135i: "Everything on an owner's 135i"
+`tests/models/test_135i_second.py`, against all three owners' logs. What has run on a real 135i: "Everything on an owner's 135i"
 below, and the table in `docs/plan.md`, item 3. **[trace]**
 
 What a model is sent differently sits in two places: `models.Profile` (start-up table, reg 0x13, the fast table of
@@ -3797,7 +3797,7 @@ its trace tests pass unchanged.
 - **The scan that measures and drives** (`calibrate.FrontEnd` and `scan.Scan` given a 135i, 2026-12-19): the 135's
   classes on `session.shape(model)`, with the levels of the 135i's file (`LINEGAIN` 0xd600, `PIXELGAIN` 0x14000,
   0x14800, 0x15600). Both recordings of a plain scan are replayed with every read and pause, from the first read
-  of the request to the holder at home (`tests/test_135i.py`, `ScanMatchesRecordings`); the logs have no image
+  of the request to the holder at home (`tests/models/test_135i.py`, `ScanMatchesRecordings`); the logs have no image
   data, so the lines are the test's own and the front-end codes are let through. A 135i is given the vendor's scan
   only: half steps, 3600, exposure 1, the vendor's levels; anything else raises before a transfer. What the
   recordings show beyond the table above:
@@ -3873,7 +3873,7 @@ its trace tests pass unchanged.
   first one in two things. The scan-mode table goes in rising order, regs 0x90-0x92, 0x03, 0x31, 0x88 and 0x89 last and regs
   0x8a-0x8f not at all. Reg 0x2b of the shots before the white lines is reckoned for 8 lines where a first scan has 1; an
   earlier reading here took it for what the last scan had left. Reg 0x101 reads f8 before it and dc after the reset of the front end.
-  - Replayed with reads and pauses (`tests/test_135i_second.py`): 1800 and 2400 of the third owner (`171152-ladder`,
+  - Replayed with reads and pauses (`tests/models/test_135i_second.py`): 1800 and 2400 of the third owner (`171152-ladder`,
     requests at 166.3 and 405.7 s), 1800 of the first (`190625-buttons`, 115.5 s), the scan with infrared on 5184 pixels of
     the third (`164515-bw`, 416.3 s, a pass of 270.3 s).
   - **After a scan that was stopped** it is the same from reg 0x101 = e8. One recording has it, VueScan on the second unit
@@ -3893,7 +3893,7 @@ its trace tests pass unchanged.
   - After a scan at 7200 the eject leaves reg 0x32 = 1f, as in a session with no scan. No recording loads from there; it is told
     by regs 0x7d-0x7f (0036b0 where 007530 stands otherwise), and the load is refused: the quit, then a start.
 
-**From the command line** (`optiscan/of135i.py`, written 2026-12-19, first sent to an owner's scanner the same day). With
+**From the command line** (`optiscan/plustek/model135i/of135i.py`, written 2026-12-19, first sent to an owner's scanner the same day). With
 a 135i on USB `python -m optiscan` routes every command but `status` there:
 
 - `stage` reads the gpio and regs 0x37, 0x31, 0x32, 0x100, 0x101 (and writes down regs 0x01, 0x02, 0x03, 0x09,
@@ -3909,12 +3909,12 @@ a 135i on USB `python -m optiscan` routes every command but `status` there:
   step when it is in `models.PROVEN` for the model (after an owner's archive shows it ran) or the build names
   it in the environment (`OPTISCAN_TRIAL=start,load`: a trial build, one new kind of risk a build). `PROVEN` holds
   what ran on an owner's 135i and 8200i since 2026-12-22. The transport refuses every write to a 135i outside a named and allowed step.
-- **The log of a run** (`optiscan/runlog.py`): every transfer of a step, the reads of the state before and after
+- **The log of a run** (`optiscan/core/runlog.py`): every transfer of a step, the reads of the state before and after
   it included, goes to `usb-<time>-<step>.log` in the run's directory in the format of the usbtrace recordings
   (table uploads in `.log.bulk`, image reads by length, interrupt bytes, NOTE lines for the step, the stage and
   a transfer that failed), with `<step>.json` (states, the status trail, times, the reason of a stop) and for a
   scan `pass.raw`, `pass.json` and the calibration lines. That directory is the owner's archive of a trial;
-  `tests/trace_io.py` reads the log as it reads a recording (`tests/test_of135i.py`).
+  `tests/helpers/trace_io.py` reads the log as it reads a recording (`tests/models/test_of135i.py`).
 
 **The 135's mechanics on a 135i** (written 2026-12-19 at the author's word: the two scanners move the holder the
 same way, so the 135i is to make the same moves; ran on the first owner's scanner on 2026-12-21, "Everything on an owner's
@@ -3935,7 +3935,7 @@ brings the holder home) run on a 135i's numbers (`scan.Scan.own`, `session.Shape
 - A 135i's line period is 3.72 ms where the 135's is 5.6. At exposure 1 a line of 300 dpi would want 6450 half
   steps a second, more than the curve's 5000: refused (`scan_table`). The preview is made at exposure 1.5
   (`framescan.preview_exposure`), which gives the 135's step periods to within a tick; 22.5 s.
-- Fast moves in the step of `optiscan/moves.py` (eighth steps in the editor) with a table of 1024 periods by the
+- Fast moves in the step of `optiscan/plustek/chip/moves.py` (eighth steps in the editor) with a table of 1024 periods by the
   vendor's arithmetic at the vendor's speed for a 135i (tick 532, back ratio 50: 5000 half steps a second, the
   135's vendor speed is 4800); `moves.percent` is not applied to a 135i.
 - After a pass that comes home the vendor's writes for a 135i follow (`Scan._return_135i`: reg 0x3a, the shutter
@@ -3944,7 +3944,7 @@ brings the holder home) run on a 135i's numbers (`scan.Scan.own`, `session.Shape
   to 09 after a return: the vendor's quit and eject do not write it and reckon their moves in half steps.
 - One row of the sensor only, 300 and 3600 dpi: the passes over both rows (`widescan.py`) are not written for a 135i; at 7200
   there is the vendor's whole scan only.
-- **In the editor** (`optiscan/driver135i.py`; `driver.Driver.connect` becomes it when the scanner is a 135i):
+- **In the editor** (`optiscan/plustek/model135i/driver135i.py`; `driver.Driver.connect` becomes it when the scanner is a 135i):
   the calls the editor makes on a 135, with the same results and files. Start, load, quit and eject are the
   vendor's steps above with their stage checks; Preview, the frames and the way home are these passes. The data
   goes on as lines of the 135's two rows (the first 5184 pixels, each twice) and is stored as 5184 pixels a line.
@@ -3962,10 +3962,10 @@ brings the holder home) run on a 135i's numbers (`scan.Scan.own`, `session.Shape
 
 #### The scan with infrared (Toggle), written 2026-12-19
 
-`optiscan/toggle.py` (`ToggleScan`, a `scan.Scan` on `session.shape(model, toggle=True)`), `scan --infrared`
+`optiscan/plustek/model135i/toggle.py` (`ToggleScan`, a `scan.Scan` on `session.shape(model, toggle=True)`), `scan --infrared`
 on a 135i, step `infrared` of the gate. Sends every transfer of the one recording of the Mac program that has it
 (`usb-20261218-185333-infrared.log`), from the scan request to the holder at home, with its pauses
-(`tests/test_135i.py`: `test_the_scan_with_infrared`); the quit that follows is the one after a plain scan. Ran on
+(`tests/models/test_135i.py`: `test_the_scan_with_infrared`); the quit that follows is the one after a plain scan. Ran on
 the first owner's scanner on 2026-12-21: 72398 lines, 291 s with the way home. What differs from the plain scan at 3600:
 
 - Mode table `0x0c = 01`, `0x19 = 08`, `0x32 = bf`; clock block of 64 buffers, `0xd0 = 0a`, `0xd1 = 1a`, no `0xd2`.
@@ -3992,7 +3992,7 @@ The author's word of 2026-12-19: infrared as a channel of its own, as fast as th
 at the colour's own speed and exposure, and the marks need no such resolution. No program on record makes the
 vendor's separate pass (`NegativeIR`); what is here follows the reading of the Mac driver ("How the 135i scans
 infrared": lamp off, reg 0x32 bit 5 set) and our own passes. Tested on the model of the scanner
-(`tests/test_driver135i.py`, `AnInfraredPassOfItsOwn`); at 1800 it ran once on the first owner's scanner (2026-12-21, one
+(`tests/models/test_driver135i.py`, `AnInfraredPassOfItsOwn`); at 1800 it ran once on the first owner's scanner (2026-12-21, one
 frame, forward; the round with its preview took 80.8 s). The other resolutions have not run. **[mac, hw]**
 
 - **The pass** (`framescan.FramePasses`, a pass with `"infrared": True`, a 135i only): the lamp off (reg 0x03 = 20,
@@ -4037,7 +4037,7 @@ frame, forward; the round with its preview took 80.8 s). The other resolutions h
   and none was ever sent, so a shorter exposure could save a quarter of the time at most and pays for it in false
   marks. **The infrared pass is made at exposure 1**, the vendor's line, whatever the colour's exposure; its time is
   set by its lines along alone.
-- **In the editor** (`app/scanner.py`; Settings, General: "Infrared is taken in: Separate pass" and "Infrared
+- **In the editor** (`app/scanning/scanner.py`; Settings, General: "Infrared is taken in: Separate pass" and "Infrared
   resolution", `infrared_mode` and `infrared_dpi` of `editor.json`, `scanner.infrared_choice`): the resolutions offered
   are those of a scan, 3600 and 1800 (the author, 2026-12-19: no others; 7200 when both rows are written for a 135i);
   3600 is the default. `Station._infrared_dpi` tells the driver before the preview and before a run from the home
@@ -4089,7 +4089,7 @@ frame, forward; the round with its preview took 80.8 s). The other resolutions h
     0.1 to 0.75 s, whatever its size, the log's 90 bytes as well as the 1 MB of lines: 14 gaps of up to 0.31 s in one pass with
     nothing else done on purpose, up to 1.16 s with another program writing without a pause. That is the picture of pass 13 above; that
     it was the cause there is a conclusion, not a measurement. Crops asked for by the page without a pause held nothing up.
-  - **The lines are written behind the reading** (2026-12-27, `optiscan/behind.py`; run on models only, on no scanner): one more
+  - **The lines are written behind the reading** (2026-12-27, `optiscan/core/behind.py`; run on models only, on no scanner): one more
     thread writes the files, counts, tells the page, and writes the log's lines of the pass. The reading waits 20 ms at the most
     for it, and not at all while it is behind. The longest gap with the same measurements: 26 ms with another program writing (1157
     before), 84 ms with every tenth write 0.5 s late (680 before). One gap of 0.37 s was left in another run, by the times of
@@ -4202,7 +4202,7 @@ exposure 1.5 and the frames at 1 and 2 read the same levels of the same film (th
 the shading table brings each pass to one level whatever its exposure, so the preview's exposure does not matter. But
 `meter.channel_limits` took that level to be the 135's (`scan.FLAT[1]`), where a 135i's is 22 to 25 % lower
 (`scan.flat`): its strip got 4.8 for red where 3.9 keeps the thinnest place below `HEADROOM`. The preview's `pass.json`
-now has its `table_level`, which `app/scanner.py` plan hands on. The 135i's own exposure limits are still the 135's
+now has its `table_level`, which `app/scanning/scanner.py` plan hands on. The 135i's own exposure limits are still the 135's
 (the pixel's well, `WELL`); the frame at exposures 1, 2 and 4 of Scanner Tester 0.9.0 shows where red runs full.
 
 **The light and the line of a 135i in the editor** (2026-12-22, read off the same run): a line at exposure 1 takes 3.735 ms
@@ -4265,7 +4265,7 @@ bit 0 and reg 0x31 bits 0 and 3, the 135i's checks (`start.start_kind_135i`, `Co
 writes what was read. Bit 3 of reg 0x31 therefore no longer tells a holder from none; the status (reg 0x101) and reg 0x32
 still do. With the readings taken so, the third unit's start (no holder, and with the holder at the slot), load, scan
 at 3600 and 1200, scan with infrared (Toggle), stop in a pass and quit are the recorded ones
-(`tests/test_135i_units.py` replays the starts, the loads and the quits; the scans were replayed in scratch, with
+(`tests/models/test_135i_units.py` replays the starts, the loads and the quits; the scans were replayed in scratch, with
 the program's polls and its one extra red gain write after the white lines left out; the modes top, ladder, bw and
 slides are not ours and part where the owner's settings do).
 
@@ -4311,16 +4311,16 @@ ours did twice on the first unit.
 #### Trials by owners, written 2026-12-19
 
 - **Scanner Tester 0.6.0** (`tools/tester/drive.py`, program "OptiScan's own driver (trial)", a 135i on a Mac):
-  the commands of `optiscan/of135i.py` one at a time, each on the owner's press: read the state; start, load,
+  the commands of `optiscan/plustek/model135i/of135i.py` one at a time, each on the owner's press: read the state; start, load,
   quit; scan at 1200; scan at 3600 and eject; scan with infrared. The gate is opened for the one step of the
   command and closed again. A command sends nothing unless the stage read is one it starts from
-  (`of135i.STARTS_FROM`). The file to send holds each command's log (`optiscan/runlog.py`), its `<step>.json`,
+  (`of135i.STARTS_FROM`). The file to send holds each command's log (`optiscan/core/runlog.py`), its `<step>.json`,
   the calibration lines and a copy of the scan with every twelfth line and pixel; the scans stay on the owner's
   disk.
 - **Scanner Tester 0.8.0** (written 2026-12-21, run only on the model of the scanner): what was still not known. The
   start, the load and the quit three times without switching off, and two strips in a row at 1200: a start from reg
   0x101 = f8 as our own quit leaves it, and the warm load after it, have not run on a scanner. The quit after a start with
-  the holder at the slot. The editor's own passes as one command each (`optiscan/strip135i.py`): the preview at 300 dpi
+  the holder at the slot. The editor's own passes as one command each (`optiscan/plustek/model135i/strip135i.py`): the preview at 300 dpi
   to the far end and home; frame 5 at exposure 2 and frame 2 at 1 and 2 on the way back; a frame in colour and by the
   infrared light alone at 1800; the preview stopped after a quarter. They leave the scanner as a whole pass does, so the
   quit follows. The first owner ran them all on 2026-12-21 ("Everything on an owner's 135i").
@@ -4336,7 +4336,7 @@ ours did twice on the first unit.
 - **Trial build of the app** (`TRIAL=<steps> zsh packaging/macos/build.sh`, into `local/appbuild/dist-trial`
   or `dist-x86_64-trial`): the steps are in `trial.txt` inside the application and
   `packaging/optiscan_app.py` puts them into `OPTISCAN_TRIAL` at the start. In it the editor drives a 135i
-  through `optiscan/driver135i.py` (Connect, the holder in, Preview to the far end, frames on the way back).
+  through `optiscan/plustek/model135i/driver135i.py` (Connect, the holder in, Preview to the far end, frames on the way back).
 
 Not written: the load with the lamp on; a pass again with no new calibration; a load after a scan at 7200 and its eject; the
 scan with infrared below 3600; the vendor's own separate infrared pass (`NegativeIR`, on no recording); 7200 and passes over
@@ -4347,7 +4347,7 @@ owners' recordings and the vendor's driver stay the only sources.
 
 ## Cold start, step by step
 
-`optiscan/start.py` is the vendor's start as code; `tests/test_start.py` runs it
+`optiscan/plustek/sequences/start.py` is the vendor's start as code; `tests/driver/test_start.py` runs it
 against four recordings of the vendor application (three with a holder, one
 without) with the recording standing in for the scanner. Every transfer the
 code makes is the next one in the recording, reads included, and every pause of
@@ -4629,7 +4629,7 @@ calibration, a fast move or the chip's return the press is not seen. From a
 state no sequence starts from (a pass that stopped with a fault) there is
 still no move out: the scanner off and on, then Eject.
 
-Checked on the model of the scanner only (`tests/test_driver.py`). Whether a
+Checked on the model of the scanner only (`tests/driver/test_driver.py`). Whether a
 1 ms read of the interrupt endpoint between the bulk reads disturbs a pass,
 and whether a held button sends byte 44 once or again and again, is not known.
 
@@ -4664,7 +4664,7 @@ scanner.
 
 ### The eject without the standby, and the next holder loaded (written 2026-12-10; the eject ran on the scanner 2026-12-10, the load after it stopped once and its change has not run)
 
-The editor's Eject used the quit of `optiscan/quit.py`, which is what the
+The editor's Eject used the quit of `optiscan/plustek/sequences/quit.py`, which is what the
 vendor driver does when the application quits: the half inch out, and the
 chip put in standby (reg 0x31 bit 7 clear, 77). From there nothing of ours
 starts: the scanner had to be switched off and on before the next holder
@@ -4766,7 +4766,7 @@ the load. The start had sent no move; state left: 0x01 = 22, 0x31 = f7,
 
 The vendor driver does not look at that read (`CScanApi::Register`: the
 loader sensor is the only condition for the start-up move) **[mac]**.
-`optiscan/start.py` now goes on as well; the one transfer that differs is the
+`optiscan/plustek/sequences/start.py` now goes on as well; the one transfer that differs is the
 write that selects the loader sensor again, 0x32 = 9b for 9f (9b is what the
 vendor writes there with no holder). `python -m optiscan eject` is that start
 under another name.
@@ -4784,7 +4784,7 @@ run so once after `calibrate --sensor-speed 1` (the holder came out).
 
 ### Motor stop (tested 2026-12-07)
 
-`tools/stop_test.py`: cold start with a holder, and 0.5 s into the start-up
+`tools/trials/stop_test.py`: cold start with a holder, and 0.5 s into the start-up
 move the stop this project had taken from SANE's genesys backend: `0f = 00`,
 then `02 = 48`. **[hw]**
 
@@ -4810,7 +4810,7 @@ the motor bit (`WaitMotorStop(1500)`). It does not write reg 0x0F. None of the
 recordings has a write of `0f = 00`. **[mac]** The config's `RegStop = 0x3a,0`
 is used by the scan stop and status functions, not by this.
 
-`optiscan/sequence.py` now stops that way (reg 0x02 read, written back without
+`optiscan/plustek/chip/sequence.py` now stops that way (reg 0x02 read, written back without
 bit 4; FEEDL = 1). Tested the same way on 2026-12-07, 0.5 s into the start-up
 move: reg 0x101 read f9 (feed finished) 1 ms after the stop and f8 (motor bit
 clear) after 0.14 s, steady for 3 s, no second count. After: 0x02 = 08,
@@ -4818,11 +4818,11 @@ clear) after 0.14 s, steady for 3 s, no second count. After: 0x02 = 08,
 
 ## Whole session
 
-`optiscan/session.py` holds every transfer of a vendor session after the holder
+`optiscan/plustek/chip/session.py` holds every transfer of a vendor session after the holder
 load as functions: scan set-up, the seven calibration scans, the two shading
-uploads, the pass, the return of the holder, quit. `tests/test_session.py`
-builds the session from the start (`optiscan/start.py`), the holder load
-(`optiscan/load.py`) and the measured values of
+uploads, the pass, the return of the holder, quit. `tests/driver/test_session.py`
+builds the session from the start (`optiscan/plustek/sequences/start.py`), the holder load
+(`optiscan/plustek/sequences/load.py`) and the measured values of
 each trace (front-end codes, shading tables) and compares it with the trace: all control-OUT transfers, all
 bulk OUT payloads and the size of every image read are equal in both traces,
 4847 and 4851 items.
@@ -4842,10 +4842,10 @@ The offset codes for the dark lines are the second offset result plus 14, 19,
 the config's `LINEDARK` and `PIXELDARK` levels turned into offset steps (see
 "From levels to codes").
 
-`optiscan/calibrate.py` and `optiscan/scan.py` run that session as sequences: they
+`optiscan/plustek/sequences/calibrate.py` and `optiscan/plustek/sequences/scan.py` run that session as sequences: they
 read what the vendor read, wait as it waited, and work the codes and tables
-out from the data they get (`optiscan/afe.py`, `optiscan/shading.py`).
-`tests/test_calibrate.py` and `tests/test_scan.py` play both recordings back
+out from the data they get (`optiscan/plustek/chip/afe.py`, `optiscan/plustek/chip/shading.py`).
+`tests/driver/test_calibrate.py` and `tests/driver/test_scan.py` play both recordings back
 to them: every transfer equals the recorded one, and the codes they compute
 from the recorded levels are the recorded codes.
 
@@ -4876,7 +4876,7 @@ afterwards.
 A scan with motor power off (the seven calibration scans) is refused unless
 the run itself wrote reg 0x02 = 00 last. If the image data stops during the
 pass or the holder is not back 25 s after the last data, the motor stop of
-"Motor stop" is sent. `optiscan/frames.py` cuts the stored pass into pictures
+"Motor stop" is sent. `optiscan/film/frames.py` cuts the stored pass into pictures
 (see "Image data").
 
 End of the pass: `0x8d` (index 0, data 00), `03 = 20`, `01 = 22`; the chip then
@@ -4886,14 +4886,14 @@ follow every move (`36 = fc`, `3a = 00`, `36 = fc`, `33 = 0e`).
 
 ### Quit after a scan
 
-`optiscan/quit.py` (`python -m optiscan quit`) is the end of both recordings as a
+`optiscan/plustek/sequences/quit.py` (`python -m optiscan quit`) is the end of both recordings as a
 sequence: `03 = 00` twice, 0x31 f7 written back as 77, the sensor block
 (`32 = 9d`, `36 = fc`, `33 = 8e`, `32 = 9f`) with reg 0x101 reading f8
 throughout, `09 = 08`, `02 = 18` with 3090 steps, the fast table of the scan
 to both addresses, the start; reg 0x101 d9 for 0.77 s, f9 for 0.14 s, f8;
 11 ms later `09 = 00`, 0x31 reads 77 and is written as 77. The vendor then
 sends clear halt to the three endpoints; this code does not.
-`tests/test_quit.py` replays both recordings. It starts only from the state a
+`tests/driver/test_quit.py` replays both recordings. It starts only from the state a
 whole scan leaves and stops the motor if the move takes more than 2 s or the
 loader sensor bit drops.
 
@@ -4915,7 +4915,7 @@ in, and no load follows that one. **[hw] [cfg]**
 Pushed in with the scanner initialised and no application running, the holder
 is not moved by the scanner itself (see "On the scanner, no holder"). **[hw]**
 
-`optiscan/load.py` is the load as code; `tests/test_load.py` runs it against the
+`optiscan/plustek/sequences/load.py` is the load as code; `tests/driver/test_load.py` runs it against the
 two recordings of a scan the same way as the start, reads and pauses included.
 **[trace]**
 
@@ -5032,7 +5032,7 @@ scanner's state again after the signal and before its first write.
 `python -m optiscan init` sends the vendor's first block (soft reset `0x0e = 00`,
 base table, 0x114/0x115, two `0x8c` requests, 0x0b/0x13/0x0b, 0x0a, eight AFE
 writes), then `0x03 = 00` and `0x02 = 58`, the values the vendor keeps while
-idle. `tests/test_init.py` checks the block against the trace byte for byte.
+idle. `tests/driver/test_init.py` checks the block against the trace byte for byte.
 The vendor's SPI flash requests (`wValue 0x8b`) are not sent. **[hw]**
 
 Result on the scanner, started from a cold state (reg 0x01 = 00, 0x101 = 48):
@@ -5051,11 +5051,11 @@ Result on the scanner, started from a cold state (reg 0x01 = 00, 0x101 = 48):
 The scanner reports no holder position; the driver counts motor steps from a
 known start. A wrong move can drive the holder against the end of its travel.
 **[135i]** This project sends register writes only through a guard
-(`optiscan/usbio.py`, `check_no_motion`) that refuses a motor start (reg 0x0F), a
+(`optiscan/plustek/chip/usbio.py`, `check_no_motion`) that refuses a motor start (reg 0x0F), a
 scan start (reg 0x01 bit 0) and the SPI flash and reset requests unless the
 caller names the write as a start. The sequences that do: the start-up move of
-`optiscan/start.py`, the two moves of `optiscan/load.py`, and the scans of
-`optiscan/calibrate.py` and `optiscan/scan.py` (only the pass has motor power on).
+`optiscan/plustek/sequences/start.py`, the two moves of `optiscan/plustek/sequences/load.py`, and the scans of
+`optiscan/plustek/sequences/calibrate.py` and `optiscan/plustek/sequences/scan.py` (only the pass has motor power on).
 
 ### Unwanted motor run, 2026-12-07
 
@@ -5125,7 +5125,7 @@ holder still in.
 
 Rule since then: no register is written unless the scanner is in its power-on
 state (gpio 00, 0x01 = 00, 0x03 = 8f, 0x101 = 48 or 40). `start` checks this
-before its first write (`cold_state_problem` in `optiscan/start.py`), and the
+before its first write (`cold_state_problem` in `optiscan/plustek/sequences/start.py`), and the
 sequence itself stops before any write if reg 0x03 does not read 8f; run
 against the recording of the vendor's faulty restart it sends nothing. `init`
 also wants the loader sensor bit set (`why_not_writable`), the only state it
@@ -5243,7 +5243,7 @@ Three runs of `oneway`, each from the state a pass leaves (`--after-pass`), film
 - `--frames 6 --single` (`20261212-192409-oneway`): frame 6 backward from the far end, 6013 lines at exposure 3 in
   101.0 s, no move before it, a pause of 0.5 s before the turn; the chip's return 10.4 s.
 - `--frames 6` (`20261212-192711-oneway`): exposures 2, 4, 8 backward, forward, backward over the same lines: 67.4,
-  134.7 and 269.4 s, 0.5 s of pause before each, return 10.8 s. `tools/merge.py`: the second backward pass lies on the
+  134.7 and 269.4 s, 0.5 s of pause before each, return 10.8 s. `optiscan/picture/merge.py`: the second backward pass lies on the
   first to -1.3..0.0 lines; the forward pass 78.6..90.6 lines off them (26 of 29 blocks match in both).
 
 Found on the way: the check of the passes refused the real preview (3019 lines at 300 dpi are 36228 lines of 3600,
@@ -5252,12 +5252,12 @@ pass. A pause of `TURN_PAUSE` = 0.5 s with the motor stopped comes before every 
 the pass before it (the author's wish).
 
 Where the picture lies: the frame scanned backward right after the preview has its picture 108 and 120 lines (two
-runs) later than the lines it was sent over, measured against the preview (`late_by_preview` in `app/scanner.py`;
+runs) later than the lines it was sent over, measured against the preview (`late_by_preview` in `app/scanning/scanner.py`;
 the far edge of the film agrees: line 35297 by the arithmetic, 35400 in the preview). `from_far_end` therefore sends
 the bounds between the frames `FAR_END_EARLY` = 110 lines earlier, and the editor lays each frame where its picture
 is in the preview.
 
-The editor (`app/scanner.py`, `Station.one_way`): Preview is `Driver.strip_preview` (the picture of the strip comes
+The editor (`app/scanning/scanner.py`, `Station.one_way`): Preview is `Driver.strip_preview` (the picture of the strip comes
 when the rows are joined, not line by line); Scan at 3600 or 1800 dpi with the holder waiting is
 `Driver.strip_frames` over `framescan.from_far_end`; a single backward pass of a frame is turned round in
 `join_passes`. Anything else that starts at the home sensor (Eject, a new preview, an Ultra scan, a preview of
@@ -5454,7 +5454,7 @@ the sensor, past the end of the frame. The single passes were not kept, so the l
 this is concluded from the joined data, not seen. Not known: whether the same charge also falls inside the frame,
 on pixels after a clipped run that are not clipped themselves.
 
-What the join does about it (`tools/merge.py`, `after_overflow`): in a longer pass, from the first run of 32
+What the join does about it (`optiscan/picture/merge.py`, `after_overflow`): in a longer pass, from the first run of 32
 clipped pixels of a channel in a line to the end of that line, that channel is not used. Frames joined before
 this keep their patches until they are scanned again. Not done: keeping the exposure of the extra passes, or of
 the red channel alone (the shutter per channel, `TGMODE`), below the point where a channel overflows.
@@ -5506,7 +5506,7 @@ What NegPy calls, in order:
   scan, 7200 = `ultra`, 1800 = `half`; NegPy's Adaptive Multi-Exposure = `colours` (not with `ultra`).
 - `POST eject` after the batch.
 
-`GET /api/scanner/negative` (`app/handover.py`) is the frame as an uncompressed 16-bit RGB TIFF: the samples cut as the
+`GET /api/scanner/negative` (`app/scans/handover.py`) is the frame as an uncompressed 16-bit RGB TIFF: the samples cut as the
 DNG export cuts them (`negative.window` with the streak factors and bad columns of the open scan, mirrored for the
 side, not turned), nothing developed. A frame of a 300 dpi preview is cut from the plan's window without the streak
 factors. 409 while a job still writes into that folder.
@@ -5533,9 +5533,9 @@ its frame.
 ## The OpticFilm 8200i Ai
 
 `07b3:1825`, version 0702. Read from one owner's recordings of VueScan 9.8.60 on Windows and on a Mac (issue 15,
-2026-12-20; Scanner Tester 0.6.1; `recordings/8200i-banenaa`). `optiscan/driver8200i.py` is the driver, run by the owners
-of two units (below); `optiscan/of8200i.py` holds the Windows program's scan as functions of the measured values;
-`tests/test_of8200i.py` rebuilds all 21 whole scans of the Windows recordings from it, transfer for transfer (600 to
+2026-12-20; Scanner Tester 0.6.1; `recordings/8200i-banenaa`). `optiscan/plustek/model8200i/driver8200i.py` is the driver, run by the owners
+of two units (below); `optiscan/plustek/model8200i/of8200i.py` holds the Windows program's scan as functions of the measured values;
+`tests/models/test_of8200i.py` rebuilds all 21 whole scans of the Windows recordings from it, transfer for transfer (600 to
 7200 dpi, infrared, two exposures, a crop), and the end of the cancelled one.
 
 **The same as the 135**: the requests, the register names, status in 0x101, the front end through 0x51/0x5d/0x5e, the
@@ -5567,7 +5567,7 @@ calibration.
   count in 0x25-0x27 and reads two rows a line: 6866 rows of 4980 pixels at 3600 in 28.8 s, against 3439 in 19.3 s.
   Its second exposure is 56000, the Windows one's 28000.
 
-**The driver** (`optiscan/driver8200i.py`, written 2026-12-20; every step has since run on owners' scanners, below) sends those lists, works the
+**The driver** (`optiscan/plustek/model8200i/driver8200i.py`, written 2026-12-20; every step has since run on owners' scanners, below) sends those lists, works the
 calibration out on the way and starts only from a scanner at rest at home. Its limits: the reference has to report
 between 0.6 and 1.6 s (recorded: 0.93 to 1.00), a feed may take half as long again as recorded, the way home 8 s. A pass
 that goes wrong ends as the cancelled one and the chip brings the carriage home; any other move is stopped with the
@@ -5575,7 +5575,7 @@ program's own motor stop, and the carriage then stands away from home. From ther
 the step `8200i-home` brings it back ("The way home" below). Since 2026-12-22 (made-up scanner only): a clear home bit (reg 0x101
 bit 08) reads as "away" whatever the other registers say; Ctrl-C or one read that fails while the chip brings the carriage home is
 waited out, and only a carriage that does not come within the limit has its motor stopped; a scan that stops puts the infrared
-light out (reg 0x37 bit 2); a scanner whose lamp another program left on is started again before a scan. On the made-up scanner of `tests/test_driver8200i.py`, given
+light out (reg 0x37 bit 2); a scanner whose lamp another program left on is started again before a scan. On the made-up scanner of `tests/models/test_driver8200i.py`, given
 the lines of a recorded colour and a recorded infrared scan, it sends what the program sent, but for the smoothed dark
 levels. The scanner tester offers it to an owner on a Mac, a command at a time. Its windows are the recorded ones at 600, 1200, 1800,
 2400, 3600 and 7200 (6881 lines of the owner's frame); `exposure=2` doubles
@@ -5655,7 +5655,7 @@ the exposure and the scale of the file ends first: before the converter's (1.07 
   brings a pass back to exposure 1 with light x (1 + 0.07 x light / 65535) above the black (`GROWS`, 2026-12-22): within 1.5 % of the
   pass at 1 from 2000 counts up, where a straight line was up to 4.8 % off. The calibration's own black (what it adds for the
   white lines times the mean gain of the shading table) is 340, 310, 305 and fits the two passes worse, blue most.
-- The two joined by `tools/merge.py` lie 0 to 0.2 lines and no pixel apart; noise with the grain in it in the dense places
+- The two joined by `optiscan/picture/merge.py` lie 0 to 0.2 lines and no pixel apart; noise with the grain in it in the dense places
   0.97, 0.88, 0.91 of the pass at 1 alone.
 
 `editor8200i.advise` gives the exposures, `Station._hand_passes` makes the passes: Auto takes the preview's, or makes a
@@ -5731,7 +5731,7 @@ beside the sensor, eighth steps. Unknown: the travel outside the recorded window
 `07b3:181f`, bcdDevice 0702, firmware string 20241113. Read from the logs of one owner's 8300i SE (issue 2, 2026-12-20; attached there, not in the repository, here in
 `local/owners/8300i-frivility`), worked through on 2026-12-21 and 2026-12-22. They are of pyopticfilm driving the scanner, not
 of the vendor's program: what the chip answers is certain, which of the writes it needs is not. pyopticfilm is under the GPL:
-its logs and notes were read for facts, nothing of its code is in ours. The driver is the 8200i's (`optiscan/driver8200i.py`) on
+its logs and notes were read for facts, nothing of its code is in ours. The driver is the 8200i's (`optiscan/plustek/model8200i/driver8200i.py`) on
 another profile (`of8200i.OF8300I`, steps `8300i-start`, `8300i-scan`, `8300i-infrared`; written 2026-12-22). It ran on a real one on
 2026-12-26: "Run by our driver" below.
 

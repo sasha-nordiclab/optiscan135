@@ -76,7 +76,7 @@ the program is not signed: choose More info, then Run anyway.
 
 The usual build scans with the 135, and as an experiment with the 135i, the
 8200i and the 8300i: it sends them what has run on an owner's scanner
-(`optiscan/models.py`, `PROVEN`). For an owner who agreed to try a step that
+(`optiscan/plustek/models.py`, `PROVEN`). For an owner who agreed to try a step that
 has not run yet, a trial build is made on that system with the names of the
 steps it may send:
 

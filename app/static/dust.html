@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="color-scheme" content="dark">
 <title>Dust and scratches</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="shared/style.css">
 <style>
   #app { grid-template-columns: 280px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   #controls { grid-row: 1; }
@@ -40,7 +40,7 @@
   #bar { height: 4px; margin: 6px 0 4px; background: var(--ctl2); border-radius: 2px; overflow: hidden; }
   #bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s linear; }
 </style>
-<link rel="stylesheet" href="look.css">
+<link rel="stylesheet" href="shared/look.css">
 </head>
 <body>
 <div id="app" class="v-whole">
@@ -104,7 +104,7 @@
     <div id="state"></div>
   </main>
 </div>
-<script src="actions.js"></script>
+<script src="shared/actions.js"></script>
 <script type="module">
 import './icons.js';
 const c = document.getElementById('c'), over = document.createElement('canvas'), $ = id => document.getElementById(id), app = $('app');

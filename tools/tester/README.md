@@ -108,9 +108,9 @@ paper scanner; such a device is tested as unknown.
 ## Files
 
 `plan.py` models, programs and the texts of the steps; `run.py` the state of a test, the check of a recording, the archive;
-`infrared.py` whether a 135i's recording holds infrared; `drive.py` the trials of OptiScan's own driver on a 135i (`optiscan/of135i.py`, `optiscan/strip135i.py`), an 8200i and an 8300i (`optiscan/driver8200i.py`);
+`infrared.py` whether a 135i's recording holds infrared; `drive.py` the trials of OptiScan's own driver on a 135i (`optiscan/plustek/model135i/of135i.py`, `optiscan/plustek/model135i/strip135i.py`), an 8200i and an 8300i (`optiscan/plustek/model8200i/driver8200i.py`);
 `mac.py` USB list, program copy and start; `windows.py` and `pcap.py` the same for Windows; `server.py` requests; `static/` the page; `entry.py` the window.
-Tests: `tests/test_tester.py`.
+Tests: `tests/tooling/test_tester.py`.
 
 ## Not tried
 
@@ -161,7 +161,7 @@ the start. VueScan may refuse to run as a copy too, or ask for its licence again
 - **0.8.0** (2026-12-21). What is still not known of the 135i, in thirteen steps; about 45 minutes with all of them, and
   they can be made in several sittings. New: the start, the load and the way out three times without switching off
   (the load stopped in two of five tries on one scanner); a start with the holder in the slot and closed again; two
-  strips in a row at 1200; and OptiScan's own passes (`optiscan/strip135i.py`, the calls the editor makes): a
+  strips in a row at 1200; and OptiScan's own passes (`optiscan/plustek/model135i/strip135i.py`, the calls the editor makes): a
   preview to the far end and home, a preview and two frames on the way back at exposures 1 and 2, a frame and its
   infrared alone at 1800, a preview stopped early. The driver inside has the repairs of 2026-12-20 and 21: the scan with
   infrared waits for the chip after its white lines; quit, eject and load take the states real scanners were found in; the
@@ -180,7 +180,7 @@ the start. VueScan may refuse to run as a copy too, or ask for its licence again
   is on record. Mac: the recorder is a new file every time: macOS killed VueScan when an older tester's had been written over.
 - **0.7.0** (2026-12-20). The OpticFilm 8200i with USB id 1825, after its first owner's recordings. On a Mac
   "OptiScan's own driver (trial)" can be chosen: read the state, the dark lines with the carriage at home, a preview,
-  1200 dpi, a scan ended early, 3600 dpi, infrared, no holder (`optiscan/driver8200i.py`). A scan can be ended with Stop
+  1200 dpi, a scan ended early, 3600 dpi, infrared, no holder (`optiscan/plustek/model8200i/driver8200i.py`). A scan can be ended with Stop
   the scan. With VueScan the steps ticked are what the first recordings lack: the state right after switching on, a scan
   with no holder, VueScan ended in the middle of a scan, the state after that and how VueScan recovers. Run only on a
   made-up scanner and against the recordings: no real 8200i has had these commands. The 135i's trials are unchanged.
@@ -190,7 +190,7 @@ the start. VueScan may refuse to run as a copy too, or ask for its licence again
   off and on, because a start with the holder taken out after "Bring the holder out" is on no recording and is
   refused.
 - **0.6.0** (2026-12-19). A 135i on a Mac: besides the scanning programs, "OptiScan's own driver (trial)" can be
-  chosen. Nothing is recorded then: the commands of our driver (`optiscan/of135i.py`) are sent one at a time, each
+  chosen. Nothing is recorded then: the commands of our driver (`optiscan/plustek/model135i/of135i.py`) are sent one at a time, each
   when the owner presses its button: read the state (no write), start, take the holder in, bring it out, scan at
   1200 and at 3600, eject, scan with infrared. A command writes only when the scanner reads as in the recordings
   it was written from; one that stops half-way sends nothing more and asks what the owner saw. The file holds the

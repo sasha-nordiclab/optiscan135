@@ -30,7 +30,7 @@ LIBUSB=${LIBUSB:-$($PY -c "import libusb_package; print(libusb_package.get_libra
 [[ " $(/usr/bin/lipo -archs "$LIBUSB") " == *" $ARCH "* ]] || { echo "libusb is of the wrong kind for $ARCH: $LIBUSB" >&2; exit 1; }
 cp "$LIBUSB" "$B/libusb-1.0.dylib"
 $PY packaging/notices.py "$B/THIRD-PARTY-NOTICES.txt"
-# the commit it is built from, "+" after it when files were changed since, for the logs of our own driver (optiscan/runlog.py)
+# the commit it is built from, "+" after it when files were changed since, for the logs of our own driver (optiscan/core/runlog.py)
 git describe --always --exclude '*' --abbrev=7 --dirty=+ > "$B/commit.txt" 2>/dev/null || true
 $PY -m PyInstaller --noconfirm --clean --windowed --target-arch "$ARCH" --name "$NAME" \
     --icon "$ROOT/packaging/macos/OptiScan.icns" --osx-bundle-identifier com.nordiclab.optiscan.tester \

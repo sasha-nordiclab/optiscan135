@@ -5,10 +5,10 @@
 <meta name="color-scheme" content="dark">
 <title>NordicLab OptiScan 135: film editor</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="live.css">
-<link rel="stylesheet" href="scanview.css">
-<link rel="stylesheet" href="look.css">
+<link rel="stylesheet" href="shared/style.css">
+<link rel="stylesheet" href="scan/live.css">
+<link rel="stylesheet" href="scan/scanview.css">
+<link rel="stylesheet" href="shared/look.css">
 <script type="application/json" id="prefs">{}</script>
 </head>
 <body>
@@ -237,21 +237,21 @@
   window.addEventListener("unhandledrejection", (e) => tell((e.reason && e.reason.message) || e.reason, "promise", e.reason && e.reason.stack));
 })();
 </script>
-<script src="actions.js"></script>
-<script type="module" src="main.js"></script>
-<script type="module" src="keys.js"></script>
-<script type="module" src="scanner.js"></script>
-<script type="module" src="fold.js"></script>
-<script type="module" src="quality.js"></script>
-<script type="module" src="calibration.js"></script>
-<script type="module" src="cut.js"></script>
-<script type="module" src="icons.js"></script>
-<script type="module" src="tips.js"></script>
-<script type="module" src="tabs.js"></script>
-<script type="module" src="cutview.js"></script>
-<script type="module" src="scanview.js"></script>
-<script type="module" src="export.js"></script>
-<script type="module" src="room.js"></script>
+<script src="shared/actions.js"></script>
+<script type="module" src="edit/main.js"></script>
+<script type="module" src="shared/keys.js"></script>
+<script type="module" src="scan/scanner.js"></script>
+<script type="module" src="shared/fold.js"></script>
+<script type="module" src="scan/quality.js"></script>
+<script type="module" src="scan/calibration.js"></script>
+<script type="module" src="cut/cut.js"></script>
+<script type="module" src="shared/icons.js"></script>
+<script type="module" src="shared/tips.js"></script>
+<script type="module" src="shared/tabs.js"></script>
+<script type="module" src="cut/cutview.js"></script>
+<script type="module" src="scan/scanview.js"></script>
+<script type="module" src="export/export.js"></script>
+<script type="module" src="scan/room.js"></script>
 <dialog id="project-ask" aria-labelledby="project-ask-title">
   <h3 id="project-ask-title">Delete project?</h3>
   <div id="project-ask-text" class="note"></div>

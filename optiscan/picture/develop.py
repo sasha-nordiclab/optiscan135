@@ -15,7 +15,8 @@ from pathlib import Path
 
 import numpy as np
 
-from optiscan import atomic, frames, tiff
+from optiscan.core import atomic, tiff
+from optiscan.film import frames
 
 from . import chain, colour, detail, negative
 from .threads import in_order
@@ -29,7 +30,7 @@ _code = None
 def code() -> str:
     """What stands for the code a frame is developed with, as a short text: another text, and whatever was kept of a
     developed frame (the editor's dust repair) is made again. DEVELOPED and the sources of this package and of
-    optiscan/frames.py as they are now; in a built app, which has no sources, the program file's size and time."""
+    optiscan/film/frames.py as they are now; in a built app, which has no sources, the program file's size and time."""
     global _code
     if _code is None:
         h = hashlib.sha1(str(DEVELOPED).encode())
@@ -493,7 +494,7 @@ def save_jpeg(rgb8: np.ndarray, path, quality: int, dpi: int | None = None, scan
     exif = Image.Exif()
     exif[0x0131] = "NordicLab OptiScan 135"  # Software
     if scanner:
-        exif[0x010F], exif[0x0110] = "Plustek", scanner  # Make, Model: as in a DNG (optiscan/dng.py)
+        exif[0x010F], exif[0x0110] = "Plustek", scanner  # Make, Model: as in a DNG (optiscan/core/dng.py)
     if dpi:
         exif[0x011A] = exif[0x011B] = float(dpi)  # XResolution, YResolution, which some programs read and not the JFIF ones
         exif[0x0128] = 2  # in inches

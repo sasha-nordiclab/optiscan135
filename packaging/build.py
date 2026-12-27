@@ -7,11 +7,11 @@ the program, the page, libusb (from the Python package libusb-package), the lice
 OptiScan-135-<version>-linux-x86_64.tar.gz or OptiScan-135-<version>-windows-x64.zip. --fetch-models downloads the
 LaMa and orientation models from Hugging Face into local/models (each checked by its sha256) when they are not there;
 without them the application has no dust repair and no turning upright. The LaMa model goes
-into the application as tools/lean_lama.py rewrites it (needs onnx). --smoke starts the built program without a
+into the application as packaging/lean_lama.py rewrites it (needs onnx). --smoke starts the built program without a
 window (OPTISCAN_SMOKE) and fails when it does not answer. Used by .github/workflows/release.yml.
 
 --trial (or TRIAL in the environment, as packaging/macos/build.sh has it) makes a trial build for owners of a scanner
-the driver is not proven on (optiscan/models.py: PROVEN): it names the steps the program may send to such a scanner, as
+the driver is not proven on (optiscan/plustek/models.py: PROVEN): it names the steps the program may send to such a scanner, as
 OPTISCAN_TRIAL does for a run. It is built beside the usual one, into dist-trial, and its archive has "trial" in its
 name. Only on the author's word, for a build that goes to an owner; no workflow makes one.
 """
@@ -88,7 +88,7 @@ def trial_steps(named: str) -> str:
     """The steps of a trial build as they go into trial.txt, "" for a usual build. A name that models.STEPS does not
     have ends the build: the program would leave it out without a word, and the owner would test nothing."""
     sys.path.insert(0, str(ROOT))
-    from optiscan import models
+    from optiscan.plustek import models
 
     steps = [name.strip() for name in named.split(",") if name.strip()]
     unknown = [name for name in steps if name not in models.STEPS]
@@ -109,11 +109,10 @@ def build(trial: str = "") -> Path:
     BUILD.mkdir(parents=True, exist_ok=True)
     notices = BUILD / "THIRD-PARTY-NOTICES.txt"
     subprocess.run([sys.executable, str(ROOT / "packaging" / "notices.py"), str(notices)], check=True)
-    (BUILD / "commit.txt").write_text(commit() + "\n")  # what the logs and reports of the program say (optiscan/runlog.py)
+    (BUILD / "commit.txt").write_text(commit() + "\n")  # what the logs and reports of the program say (optiscan/core/runlog.py)
     args = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--windowed", "--name", NAME,
             "--icon", str(ROOT / "packaging" / "icons" / ("optiscan.ico" if WINDOWS else "optiscan.png")),
-            "--paths", str(ROOT), "--paths", str(ROOT / "app"), "--paths", str(ROOT / "tools"),
-            "--hidden-import", "merge", "--hidden-import", "backtest",
+            "--paths", str(ROOT),
             "--add-data", f"{ROOT / 'app' / 'static'}{sep}static",
             "--add-binary", f"{libusb}{sep}.",
             "--add-data", f"{notices}{sep}.", "--add-data", f"{BUILD / 'commit.txt'}{sep}.",
@@ -129,7 +128,7 @@ def build(trial: str = "") -> Path:
         args += ["--hidden-import", "qtpy", "--collect-submodules", "qtpy"]
     lama = MODELS / "lama_fp32.onnx"
     if lama.is_file() and not (MODELS / "lama_lean.onnx").is_file():
-        subprocess.run([sys.executable, str(ROOT / "tools" / "lean_lama.py"), str(lama)], check=True)
+        subprocess.run([sys.executable, str(ROOT / "packaging" / "lean_lama.py"), str(lama)], check=True)
     for model in sorted([*MODELS.glob("lama_lean.onnx"), *MODELS.glob("orientation_model_*.onnx")]):
         args += ["--add-data", f"{model}{sep}models"]
     args.append(str(ROOT / "packaging" / "optiscan_app.py"))

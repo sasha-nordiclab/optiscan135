@@ -47,7 +47,8 @@ def smoke(url: str) -> int:
     good = good and (sys.platform == "win32" or (BUNDLE / "libusbtrace-universal.dylib").is_file())
     if sys.platform == "darwin":   # OptiScan's own driver and its libusb, for the trials of its commands
         import numpy  # noqa: F401  (the passes of a strip on a 135i are written with it)
-        from optiscan import driver8200i, of135i, strip135i, toggle  # noqa: F401
+        from optiscan.plustek.model135i import of135i, strip135i, toggle  # noqa: F401
+        from optiscan.plustek.model8200i import driver8200i  # noqa: F401
         from tools.tester import drive
         why = drive.Real().available()
         if why and sys.stdout:
@@ -68,7 +69,7 @@ def main() -> int:
     if frozen and sys.platform == "win32":
         unblock(BUNDLE)
     if frozen and (BUNDLE / "libusb-1.0.dylib").is_file():   # for the trials of OptiScan's own driver: the copy inside the application
-        from optiscan import usbio
+        from optiscan.plustek.chip import usbio
         usbio._LIBUSB_CANDIDATES = (str(BUNDLE / "libusb-1.0.dylib"), *usbio._LIBUSB_CANDIDATES)
     run = server.here(BUNDLE / "libusbtrace-universal.dylib" if frozen else server.RECORDER)
     httpd = server.make(run, static=BUNDLE / "static" if frozen else server.STATIC)

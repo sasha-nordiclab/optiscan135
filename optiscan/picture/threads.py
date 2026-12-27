@@ -1,5 +1,5 @@
 """Work in numpy done in parts on a few threads that everyone shares: the blocks of a developed frame (develop.py),
-the rows of the sensor brought together (wide.py), the passes of a frame joined (tools/merge.py)."""
+the rows of the sensor brought together (wide.py), the passes of a frame joined (optiscan/picture/merge.py)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor, wait
 
 WORKERS = min(4, os.cpu_count() or 2)  # beyond 4 nothing was gained (memory traffic), and the page needs a core
-tight = lambda: False  # noqa: E731  (the program says here whether memory is short: app/memory.py)
+tight = lambda: False  # noqa: E731  (the program says here whether memory is short: app/system/memory.py)
 _pool = None
 _pool_lock = threading.Lock()
 

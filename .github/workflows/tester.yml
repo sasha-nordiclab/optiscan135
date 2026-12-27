@@ -5,7 +5,7 @@ name: tester
 on:
   push:
     branches: [scanner-tester, main]
-    paths: ["tools/tester/**", "tools/usbtrace/**", "tests/test_tester.py", "packaging/notices.py", ".github/workflows/tester.yml"]
+    paths: ["tools/tester/**", "tools/usbtrace/**", "tests/tooling/test_tester.py", "packaging/notices.py", ".github/workflows/tester.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -19,7 +19,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -m pip install pyinstaller pywebview pythonnet
-      - run: python -m unittest discover -s tests -p test_tester.py
+      - run: python -m unittest discover -s tests -t . -p test_tester.py
       - run: python tools/tester/build_windows.py
       - uses: actions/upload-artifact@v4
         with:

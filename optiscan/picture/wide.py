@@ -1,10 +1,10 @@
-"""pass.raw from the sensor.raw of a pass at sensor speed 1 (optiscan/widescan.py).
+"""pass.raw from the sensor.raw of a pass at sensor speed 1 (optiscan/plustek/sequences/widescan.py).
 
 Nothing here talks to the scanner. Two things are done, in this order of
 thought though in one go:
 
 - what the chip's shading table does in the vendor's scan, with the same
-  arithmetic (optiscan/shading.py): every sample less its dark level, times the
+  arithmetic (optiscan/plustek/chip/shading.py): every sample less its dark level, times the
   level asked for open light over the open light it gave. The levels come from
   the lines taken without the motor before the pass;
 - the two rows of the sensor are brought to the same line. The pixels with an
@@ -15,7 +15,7 @@ thought though in one go:
   inch). The first lines, which have no such line, take them from line 0.
 
 pass.raw has as many lines as sensor.raw, each of 10368 pixels, and pass.json
-beside it says so (optiscan/frames.py reads it).
+beside it says so (optiscan/film/frames.py reads it).
 
 `average` (the normal scan; without it the "ultra resolution" scan): after
 that, every aligned pair of pixels (2i, 2i+1) becomes one, the rounded mean of
@@ -33,7 +33,9 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import atomic, shading, stored
+from optiscan.core import atomic, stored
+from optiscan.plustek.chip import shading
+
 from .threads import in_order
 
 GAIN_MOST = 0xFFFF / shading.UNITY_GAIN  # the most an entry of the chip's table can hold
@@ -42,7 +44,7 @@ CHUNK = 256
 
 
 def file_name(block: str) -> str:
-    """The file optiscan/driver.py keeps a block of calibration lines in."""
+    """The file optiscan/plustek/driver.py keeps a block of calibration lines in."""
     return block.replace(",", "").replace(" ", "-") + ".bin"
 
 
@@ -94,7 +96,7 @@ def corrected(sensor: np.ndarray, y0: int, y1: int, dark: np.ndarray, gain: np.n
 
 def exposure_key(by_exposure: dict, exposure) -> str:
     """The key of `by_exposure` for `exposure` (keys are str(n) of what
-    optiscan/widescan.py info() was given: "2", "2.8", perhaps "2.0")."""
+    optiscan/plustek/sequences/widescan.py info() was given: "2", "2.8", perhaps "2.0")."""
     want = float(exposure)
     for key in by_exposure:
         if float(key) == want:
