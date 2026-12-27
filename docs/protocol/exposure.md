@@ -649,7 +649,7 @@ What follows for several passes of a frame:
 
 ## Joining a short and a long exposure (written 2026-12-07)
 
-`python3 optiscan/picture/merge.py <backtest dir> [--out DIR] [--short N --long N]`
+`python3 -m optiscan.picture.merge <backtest dir> [--out DIR] [--short N --long N]`
 joins two stored passes of one stretch, one with a short and one with a long
 line exposure, into `merged.raw` (format of `frame-1.raw`, on the short pass's
 lines) and `merged.json`. Nothing here talks to the scanner. Method: the

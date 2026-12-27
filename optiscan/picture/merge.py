@@ -4,8 +4,8 @@ light of every pass where that pass does not clip; report how the result
 compares with the baseline (the shortest pass alone, which is what a single
 exposure for all three colours gives).
 
-    python3 optiscan/picture/merge.py local/scans/<time>-backtest [--out DIR] [--sheet]
-                           [--passes 1,2,3 | --short N --long N]
+    python3 -m optiscan.picture.merge local/scans/<time>-backtest [--out DIR] [--sheet]
+                            [--passes 1,2,3 | --short N --long N]
 
 Needs numpy (the system python3 has it; --sheet also Pillow). Nothing here
 talks to the scanner.
@@ -26,7 +26,7 @@ Per group, one at a time (a frame pass is about 180 MB):
    baseline, and the lines and scale of the result. Every other pass is turned
    round along the holder if it ran backwards.
 2. Shift map against the reference: green, across-pixel difference of the
-   centre strip (as tools/trials/backtest.py), blocks of 200 lines searched around the
+   centre strip (shifts.py), blocks of 200 lines searched around the
    global shift; the line shift refined to a fraction by a parabola through the
    correlation at the neighbouring lines. Blocks whose correlation is below
    0.25 take the shift from their good neighbours; median of three over the

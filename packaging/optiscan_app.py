@@ -274,7 +274,7 @@ def menu() -> list:
 
 
 def licences() -> None:
-    """The licences of OptiScan and of what the application carries (packaging/macos/notices.py), in TextEdit."""
+    """The licences of OptiScan and of what the application carries (packaging/notices.py), in TextEdit."""
     notices = BUNDLE / "THIRD-PARTY-NOTICES.txt"
     if notices.is_file():
         desktop.open_text(notices)

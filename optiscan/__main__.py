@@ -432,7 +432,7 @@ def run_scan_per_channel(io: UsbIo, out: Path, passes: list, after_pass: bool = 
     make = lambda io, sink, **more: kind(io, sink, passes, **more)
     code = run_scan_frames(io, out, passes, after_pass, make, mirror, sensor_speed, average)
     if code == 0:
-        print(f"next: python3 optiscan/picture/merge.py {out}")
+        print(f"next: python3 -m optiscan.picture.merge {out}")
     return code or (0 if keep else run_quit(io))
 
 
@@ -762,7 +762,7 @@ def _oneway(io: UsbIo, driver: Driver, out: Path, only, single: bool, after_pass
         print("  pass %d: %.1f s, %s" % (n, d["pass_seconds"], "stopped in %.2f s, reg 0x101 = %02x" % (d["stop_seconds"], d["status_after"])
                                         if "stop_seconds" in d else "home in %.1f s" % d["return_seconds"]))
     print("after:  " + _hx(s["after"]))
-    print(f"{out}: frame-N.raw per pass and passes.json; next: python3 optiscan/picture/merge.py {out}")
+    print(f"{out}: frame-N.raw per pass and passes.json; next: python3 -m optiscan.picture.merge {out}")
     return 0 if keep else run_quit(io)
 
 

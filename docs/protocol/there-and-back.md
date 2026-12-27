@@ -325,7 +325,7 @@ vendor's sequence. Everything at 3600 dpi in quarter steps: more lines along
    against what ran: several groups in one run; exposures 3, 4, 8, 12 inside a
    group; motor power on through a group of about 10 minutes (longest so far
    62 s + 185 s).
-3. `python3 optiscan/picture/merge.py <dir> [--sheet] [--passes 1,2,3]`: per frame the
+3. `python3 -m optiscan.picture.merge <dir> [--sheet] [--passes 1,2,3]`: per frame the
    reference is the pass with the shortest exposure; every other pass is turned
    round if backward, aligned, scaled and given its weight as in ["Joining a
    short and a long exposure"](exposure.md#joining-a-short-and-a-long-exposure-written-2026-12-07); merged = sum(w x E x y) / sum(w x E) with the

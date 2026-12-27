@@ -3,6 +3,7 @@ import contextlib
 import importlib.util
 import io
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -131,6 +132,25 @@ class BuildTests(unittest.TestCase):
         src = (ROOT / "packaging" / "optiscan_app.py").read_text(encoding="utf-8")
         self.assertIn("asleep = desktop.on_sleep(server.Handler.station.falls_asleep)", src)  # a Mac put to sleep in the middle of a pass
         self.assertIn('BUNDLE / "trial.txt"', src)
+
+
+class NamedInTheBuilds(unittest.TestCase):
+    """What the build scripts name is there: a module PyInstaller does not find is only a warning in its log."""
+
+    SCRIPTS = ("packaging/build.py", "packaging/macos/build.sh", "tools/tester/build.sh", "tools/tester/build_windows.py")
+
+    def test_the_modules(self):
+        named = {m for s in self.SCRIPTS for m in re.findall(r"""--hidden-import[",\s]+((?:app|optiscan|tools)[\w.]*)""", (ROOT / s).read_text())}
+        self.assertIn("optiscan.plustek.model135i.of135i", named)
+        for module in named:
+            with self.subTest(module):
+                self.assertIsNotNone(importlib.util.find_spec(module))
+
+    def test_the_files(self):
+        for script in self.SCRIPTS:
+            for name in re.findall(r"(?<![\w/.])(?:app|packaging|tools)/[\w./-]*[\w]", (ROOT / script).read_text()):
+                with self.subTest(f"{script}: {name}"):
+                    self.assertTrue((ROOT / name).exists())
 
 
 class ListsOfScanners(unittest.TestCase):

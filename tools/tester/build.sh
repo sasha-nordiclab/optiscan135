@@ -36,8 +36,8 @@ $PY -m PyInstaller --noconfirm --clean --windowed --target-arch "$ARCH" --name "
     --icon "$ROOT/packaging/macos/OptiScan.icns" --osx-bundle-identifier com.nordiclab.optiscan.tester \
     --paths "$ROOT" --add-data "$ROOT/tools/tester/static:static" --add-data "$B/THIRD-PARTY-NOTICES.txt:." --add-data "$B/commit.txt:." \
     --add-data "$B/libusbtrace-universal.dylib:." --add-binary "$B/libusb-1.0.dylib:." \
-    --hidden-import usb.backend.libusb1 --hidden-import optiscan.of135i --hidden-import optiscan.driver8200i --hidden-import optiscan.toggle \
-    --hidden-import optiscan.strip135i --hidden-import optiscan.picture.wide --hidden-import numpy \
+    --hidden-import usb.backend.libusb1 --hidden-import optiscan.plustek.model135i.of135i --hidden-import optiscan.plustek.model8200i.driver8200i --hidden-import optiscan.plustek.model135i.toggle \
+    --hidden-import optiscan.plustek.model135i.strip135i --hidden-import optiscan.picture.wide --hidden-import numpy \
     --exclude-module PIL --exclude-module onnxruntime --exclude-module tkinter \
     --distpath "$B/dist" --workpath "$B/work" --specpath "$B" tools/tester/entry.py >"$B/build.log" 2>&1 ||
     { tail -20 "$B/build.log"; exit 1; }

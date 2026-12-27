@@ -2,7 +2,7 @@
 the recordings, the motor start with its limits, the motor stop.
 
 `io` needs control_out, control_in, read_gpio and bulk_out as in
-optiscan.usbio.UsbIo; `sleep` and `clock` are replaceable for tests.
+optiscan.plustek.chip.usbio.UsbIo; `sleep` and `clock` are replaceable for tests.
 """
 
 from __future__ import annotations

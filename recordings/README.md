@@ -2,7 +2,7 @@
 
 USB traffic of OpticFilm scanners that their owners recorded with Scanner Tester (`tools/tester/`) or the 135i kit
 (`tools/collect135i/`), published with their agreement. The drivers for these models were written from them, and the
-tests replay them (`tests/owners.py`).
+tests replay them (`tests/helpers/owners.py`).
 
 | Folder | Scanner | Owner | Programs recorded |
 |---|---|---|---|

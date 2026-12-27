@@ -30,27 +30,12 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from app.scanning import (
-    scanner,  # noqa: E402
-    simulated,  # noqa: E402
-)
-from app.scans import (
-    dust,  # noqa: E402
-    exports,  # noqa: E402
-    handover,  # noqa: E402
-    learn,  # noqa: E402
-    room,  # noqa: E402
-)
+from app.scanning import scanner, simulated  # noqa: E402
+from app.scans import dust, exports, handover, learn, room  # noqa: E402
 from app.scans.exports import PREVIEW, export_options  # noqa: E402
 from app.scans.openscan import FILMS, Scan, Superseded, colours_aligned, crop_window, jpeg  # noqa: E402
 from app.scans.projects import delete_project, link_inside, linked, project_info, scan_list  # noqa: E402
-from app.system import (
-    actions,  # noqa: E402
-    desktop,  # noqa: E402
-    jsonfile,  # noqa: E402
-    memory,  # noqa: E402
-    support,  # noqa: E402
-)
+from app.system import actions, desktop, jsonfile, memory, support  # noqa: E402
 from app.system.desktop import folder_text  # noqa: E402
 from optiscan.core import atomic  # noqa: E402
 from optiscan.film import frames  # noqa: E402

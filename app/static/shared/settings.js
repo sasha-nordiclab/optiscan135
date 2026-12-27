@@ -298,7 +298,7 @@ async function makeReport() {
 $("set-report").onclick = reportProblem;
 if (pref("updates", true) !== false) checkUpdate(false);
 
-// What the items of the Mac app's Settings and Help menus do (packaging/macos/optiscan_app.py).
+// What the items of the Mac app's Settings and Help menus do (packaging/optiscan_app.py).
 window.optiscanMenu = (what) => {
   if (["keys", "panels", "general"].includes(what)) { if (!dialog.open) openSettings(); showPage(what); }
   else if (what === "look-mac" || what === "look-contrast") setLook(what.slice(5));
