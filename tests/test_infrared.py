@@ -238,6 +238,137 @@ class Stored(unittest.TestCase):
         self.assertLess((mask > 0).sum(), 3 * dust[300:900, 100:500].sum() + 200)
 
 
+class SecondLook(unittest.TestCase):
+    """Small dust, too pale in the soft infrared for the levels, is asked after where the colours show a small dark spot."""
+
+    LINES, WIDTH = 900, 500
+
+    @staticmethod
+    def soft(held, ky=1.0, kx=1.0):
+        """Light held back as the infrared picture draws it: about 8 lines by 10 pixels wide at half its height, at 3600."""
+        for axis, wide in ((0, 8 * ky), (1, 10 * kx)):
+            x = np.arange(-int(2 * wide), int(2 * wide) + 1)
+            bell = np.exp(-4 * np.log(2) * (x / wide) ** 2)
+            held = np.apply_along_axis(np.convolve, axis, held, bell / bell.sum(), "same")
+        return held
+
+    def film(self, ky=1.0, kx=1.0, seed=7, show=0.8):
+        """(colour, infrared, places of small dust, places of small dark spots of the picture)."""
+        h, w = int(self.LINES * ky), int(self.WIDTH * kx)
+        rng = np.random.default_rng(seed)
+        yy, xx = np.mgrid[0:h, 0:w]
+        held, drawn, dust, spots = np.zeros((h, w)), np.zeros((h, w)), [], []
+        cells = [(y, x) for y in range(60, self.LINES - 50, 60) for x in range(60, self.WIDTH - 50, 60)]
+        for k, i in enumerate(rng.permutation(len(cells))[:60]):
+            y, x = int(cells[i][0] * ky), int(cells[i][1] * kx)
+            (dust if k % 2 else spots).append((y, x))
+            to = held if k % 2 else drawn
+            to[((yy - y) / ky) ** 2 + ((xx - x) / kx) ** 2 <= 2.2 ** 2] = 0.55
+        rgb = 20000 * (1 + 0.3 * np.sin(yy / 90 / ky)[..., None]) * np.array([1, 0.6, 0.4]) * ((1 - held) * (1 - drawn))[..., None]
+        rgb = rgb * rng.normal(1, 0.03, rgb.shape)
+        ir = 46000 * (1 - show * self.soft(held, ky, kx)) * rng.normal(1, 0.008, (h, w))
+        return rgb.astype("<u2"), ir.astype("<u2"), dust, spots
+
+    @staticmethod
+    def hit(mask, places, by=3):
+        return sum(bool(mask[y - by:y + by + 1, x - by:x + by + 1].any()) for y, x in places)
+
+    def look(self, rgb, ir, faint, **more):
+        return infrared.mask_in_bands(ir, [rgb[..., c] for c in range(3)], faint=faint, **more)
+
+    def test_small_dust_is_found_and_a_small_spot_of_the_picture_is_not(self):
+        for ky, kx in ((1.0, 1.0), (0.5, 1.0), (2.0, 2.0)):  # scans at 3600, 1800 and 7200
+            with self.subTest(lines=ky, pixels=kx):
+                rgb, ir, dust, spots = self.film(ky, kx)
+                self.assertLess(self.hit(self.look(rgb, ir, None), dust), 0.3 * len(dust))
+                mask = self.look(rgb, ir, (ky, kx))
+                self.assertGreaterEqual(self.hit(mask, dust), 0.9 * len(dust))
+                self.assertEqual(self.hit(mask, spots), 0)
+                self.assertLessEqual(len(infrared.places(mask)), len(dust) + 1)
+
+    def test_the_mark_covers_the_speck_and_not_the_wide_shadow_it_has_in_the_infrared(self):
+        rgb, ir, dust, _ = self.film()
+        found = infrared.shapes(self.look(rgb, ir, (1.0, 1.0)) == 64)
+        self.assertGreater(len(found), 0.7 * len(dust))
+        self.assertTrue(all(len(s["points"]) == 1 and 4 < s["r"] < 9 for s in found), found)
+
+    def test_the_same_in_bands_and_with_the_first_look_unchanged(self):
+        rgb, ir, _, _ = self.film()
+        ir[300:306, 200:207] = 9000  # a large speck for the first look
+        rgb[300:306, 200:207] = 900
+        whole, first = self.look(rgb, ir, (1.0, 1.0)), self.look(rgb, ir, None)
+        for band in (64, 200, 1000):
+            np.testing.assert_array_equal(self.look(rgb, ir, (1.0, 1.0), band=band), whole, str(band))
+        self.assertTrue(first[303, 203])
+        np.testing.assert_array_equal(whole[first > 0], first[first > 0])
+        self.assertEqual(set(np.unique(whole[first == 0])), {0, 64})
+
+    def test_a_film_whose_picture_shows_in_the_infrared_gets_no_marks_of_it(self):
+        """Silver, or a dye that holds the infrared back: every detail is dark in both, and only as dark as the picture."""
+        rgb, _, dust, spots = self.film(show=0)
+        shown = np.log(rgb[..., 1].astype(float) + 1)
+        shown = self.soft(shown - shown.mean())[20:-20, 20:-20]
+        noise = np.random.default_rng(1).normal(1, 0.008, shown.shape)
+        for share in (0.05, 0.1, 0.2):
+            ir = (46000 * np.exp(share * shown) * noise).astype("<u2")
+            mask = self.look(rgb[20:-20, 20:-20], ir, (1.0, 1.0)) == 64
+            self.assertLessEqual(self.hit(mask, [(y - 20, x - 20) for y, x in dust + spots]), 3, share)
+
+    def test_the_first_look_is_the_same_where_its_level_hangs_on_far_lines(self):
+        """The bright rim of a film and a wide dark band: the level of the first look reaches further than a band is read."""
+        rgb, ir, _, _ = self.film()
+        ir = ir.astype(float)
+        ir[200:212] *= 1.25
+        ir[212:240] *= 0.3
+        ir *= (1 - 0.12 * np.abs(np.sin(np.arange(len(ir)) / 45.0)))[:, None]
+        ir = np.clip(ir, 0, 65535).astype("<u2")
+        for band in (96, 192):
+            first, both = (self.look(rgb, ir, f, band=band) for f in (None, (1.0, 1.0)))
+            np.testing.assert_array_equal(np.where(both == 64, 0, both), first, str(band))
+
+    def spot(self, dark, pale, long=1, shape=None):
+        """The mask values around one spot on grainless even film: `dark` of the colours held back over 4 x 4*`long` pixels, and
+        `pale` times what a speck there would show in the infrared, or a picture `shape` of its own."""
+        held = np.zeros((400, 400))
+        held[198:202, 200 - 2 * long:200 + 2 * long] = dark
+        rng = np.random.default_rng(3)
+        rgb = 20000 * (1 - held)[..., None] * rng.normal(1, 0.01, (400, 400, 3))
+        ir = 46000 * (1 - (pale * self.soft(held) if shape is None else shape)) * rng.normal(1, 0.002, (400, 400))
+        return set(np.unique(self.look(rgb.astype("<u2"), ir.astype("<u2"), (1.0, 1.0))[185:216, 170:231]))
+
+    def test_each_condition_by_itself(self):
+        self.assertIn(64, self.spot(0.4, 0.9))
+        self.assertNotIn(64, self.spot(0.4, 0.3))            # of the right form, but too little of it
+        self.assertNotIn(64, self.spot(0.12, 0.9))           # hardly darker than the film
+        beside = np.zeros((400, 400))
+        beside[198:202, 206:210] = 0.4
+        with mock.patch.object(infrared, "FAINT_FOUND", 0.05):
+            self.assertIn(64, self.spot(0.4, 0.3))
+            self.assertNotIn(64, self.spot(0.4, 0.3, long=7))  # a line, not a speck
+            self.assertNotIn(64, self.spot(0.4, 0, shape=0.6 * self.soft(beside)))  # something pale there, of another form
+
+    def test_a_spot_beside_a_mark_of_the_first_look_is_left_to_it(self):
+        mask = np.zeros((60, 60), np.uint8)
+        mask[20:24, 20:24] = 255
+        run = lambda y, x: (y, x, np.array([y]), np.array([x - 1]), np.array([x + 2]))  # noqa: E731
+        got = infrared._with_faint(mask, [run(22, 27), run(22, 40), run(22, 44)], (1.0, 1.0))
+        self.assertEqual([int(got[22, x]) for x in (27, 40, 44)], [0, 64, 64])  # and two specks side by side are both kept
+
+    def test_nothing_to_ask_after(self):
+        rgb, ir, _, _ = self.film()
+        flat = np.full_like(rgb, 20000)
+        self.assertFalse((self.look(flat, ir, (1.0, 1.0)) == 64).any())             # no speck in the colours
+        np.testing.assert_array_equal(infrared.mask_in_bands(ir, faint=(1.0, 1.0)), infrared.mask_in_bands(ir))  # no colours
+        self.look(rgb[:20], ir[:20], (1.0, 1.0))                                      # a piece smaller than what is looked at around a speck
+
+    def test_a_window_of_a_scan_asks_for_it(self):
+        rgb, ir, dust, _ = self.film()
+        window = (40, 860, 40, 460)
+        plain, both = (infrared.window_mask(rgb, ir, window, shift=(0, 0, 0), faint=f) for f in (None, (1.0, 1.0)))
+        at = [(y - 40, x - 40) for y, x in dust if 50 <= y < 850 and 50 <= x < 450]
+        self.assertGreater(self.hit(both, at), self.hit(plain, at) + 0.7 * len(at))
+
+
 class SensorColumns(unittest.TestCase):
     """What a fault of the sensor draws along the infrared of a frame is no scratch of the film (infrared.sensor_columns)."""
 

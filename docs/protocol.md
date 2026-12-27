@@ -3655,6 +3655,57 @@ No scanner was asked; the one frame of the section above is all the real data. *
 - The stand-in scan `local/scans/135i-ir-20261217` (not in the repository) is that frame cut with `write_toggle`.
 - Not done: the repair from these marks judged by eye; a second frame; other resolutions (the lag is of 3600 only).
 
+#### A second look for small dust (2026-12-27)
+
+No scanner was asked: stored scans of two owners' 135i and an 8200i, 13 frames. **[trace]**
+
+- **What is missed.** The infrared picture is soft by itself. A speck of 4.5 x 4.5 pixels in the colour (3600 dpi) is about 9 lines by
+  11 pixels wide in the infrared, and as much paler; the vendor's Toggle at true 3600 is no sharper across (11.3) and little along (7.3
+  to 8.3). So most specks under 30 um stay above the levels 0.93 and 0.97, and an infrared pass at 3600 in place of 1800 brings
+  only 4 to 19 % more places. Lower levels alone mark the noise.
+- **What is asked instead** (`infrared._faint_specks`). The colour picture says where a small spot is dark in all three colours, more than
+  0.15 in the logarithm, 3 to 120 pixels large. Dust and grain and fine detail all look so. Then the infrared is asked at that place
+  only: the light the spots hold back, blurred as the infrared is, foretells what a speck would show there, and the
+  infrared over 31 x 31 pixels is compared with it. Taken is what shows more than 0.8 of what is foretold, alike by more than 0.55.
+  Dust answers 1 to 2.5 times what is foretold, everything else about 0, with a gap at 0.5 to 0.8.
+- **How many, and how many false**:
+
+  | Frame | Places before | Places now | Added, counted for the check | Of them false |
+  |---|---|---|---|---|
+  | A1 | 551 | 840 | 292 | 14 |
+  | A2 | 441 | 717 | 279 | 1 |
+  | A3 | 411 | 899 | 495 | 4 |
+  | A4 | 793 | 1836 | 1063 | 20 |
+  | B1 | 741 | 1372 | 631 | 4 |
+  | C1 | 144 | 232 | 89 | 0 |
+  | C2 | 1118 | 1931 | 824 | 10 |
+  | C3 | 927 | 1528 | 601 | 12 |
+  | D1 | 737 | 1110 | 349 | 7 |
+  | D2 | 209 | 461 | 246 | 2 |
+  | D3 | 95 | 173 | 77 | 0 |
+  | D4 | 143 | 247 | 100 | 2 |
+  | E1 | 508 | 712 | 208 | 7 |
+
+  A, D, E: a 135i, infrared at 1800 (D: colour at 1800, its infrared first laid on the dust as the program does for new scans); B: the
+  vendor's Toggle of another 135i at 3600; C: an 8200i, infrared at 1200 with `LOW_LEVELS`.
+
+  False marks were counted two ways: by chance, with the infrared moved 60 lines or pixels aside (four ways), and by a control
+  that dust cannot pass, spots *lighter* than the film in the colours and in the infrared. Of all 13 frames 1.6 % (83 of 5254). A second
+  reckoning, the colour against its own infrared mirrored or turned, gave 0.9 to 1.2 %; of 120 added marks looked at none was clearly
+  false and about 6 were doubtful. The settings were
+  first chosen on frames A to C and tried on D and E; the last of them (the window, the likeness) on all 13.
+- **The first look is as it was.** A spot within 5 pixels of one of its marks is left to it, and what the second adds has a value of its own in
+  the mask (64). It reads the same
+  lines, so the first look's mask is that of 0.3.5 to the last pixel on all 13 frames.
+- **What it costs**, on an M3: a frame's marks are found in 1.0 to 1.2 s, before in 0.6 to 0.8; the repair of three
+  frames took 8.6, 14.7 and 17.6 s, before 8.0, 12.7 and 15.8, with 792, 2036 and 1907 marks for 516, 989 and 1109. No more memory.
+- **Where it is not used**: a colour picture coarser than 1800 dpi, which does not show such specks.
+- An infrared picture that does not lie on the colour (scans of the first versions, up to 140 lines off) gets next to nothing from it.
+- **Found on the way, older than this and left as it is**: `CELL` is named twice in `infrared.py`, 8 for the level of the film and 24 for
+  `_borne`, and since 0.3.0 the level is worked with 24. It then reaches 351 lines and a band is read with 168, so the marks hang a
+  little on the bands (0 to 2600 pixels of a frame). With 8 they do not, but a band of film under the edge of two frames is marked wrongly.
+- Not known: other films than colour negatives; a scan at 7200 and one whose infrared is at 600 (only made-up film at 7200).
+
 ### The 135i's own sequences (written 2026-12-19)
 
 **On an owner's scanner** (2026-12-20, Scanner Tester 0.6.1; `recordings/135i-schabert68/run4`): whole scans at 1200

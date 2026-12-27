@@ -1386,7 +1386,9 @@ class Marks:
         listed = self.scan._listed() if hasattr(self.scan, "_listed") else []
         own = next((f for f in listed if isinstance(f, dict) and f.get("number") == self.label(n)), {})
         levels = {"levels": infrared.LOW_LEVELS} if own.get("infrared_dpi") == 1200 else {}  # an 8200i's quick infrared pass
-        mask = self.scan.with_pass(lambda _, data: infrared.window_mask(data, ir, window, frames.shift(dpi), **levels))
+        # the second look, for the small dust that is pale in the infrared: a scan coarser than 1800 does not show such specks
+        faint = (dpi / frames.DPI, self.scan.width / frames.WIDTH) if dpi >= 1800 else None
+        mask = self.scan.with_pass(lambda _, data: infrared.window_mask(data, ir, window, frames.shift(dpi), faint=faint, **levels))
         del ir
         return infrared_marks(infrared.shapes(mask), window, dpi, self.scan.width, now["mirror"], now["rotation"])
 

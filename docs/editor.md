@@ -375,6 +375,10 @@ and their mean probability is at least `SURE`.
   is compared in 8 pieces; a fault is at least 2.5 % dark, or twice as noisy as its neighbours, in the same pixels in each of
   them. Ten real frames (135i, 8200i) have none, their scratch along the strip stays marked, and of 420 faults put into
   them 412 were found. Before, 5 % of dark made a scratch of the whole length.
+- Small dust, too pale in the soft infrared for its levels, gets a second look (`picture.infrared._faint_specks`, since 2026-12-27): a small
+  spot dark in all three colours is marked when the infrared shows there what a speck would. On 13 real frames it added 40 to 130 %
+  to the marks, about 1.6 % of them false. Not on scans coarser than 1800 dpi. Marks put in before stay as they are: Redo from infrared asks
+  again. See "A second look for small dust" in `docs/protocol.md`.
 - Black and white film gets no infrared pass (`scanner.infrared_wanted`, since 2026-12-26), after an 8200i's preview neither, and
   a 135i's calibration takes no white lines for it. Colour chosen after such a preview: the scan says that the preview is to be
   made again.

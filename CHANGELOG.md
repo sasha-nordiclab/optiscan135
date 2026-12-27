@@ -3,6 +3,13 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
+## Not released yet
+
+- **Dust: small specks are found in the infrared too.** The infrared picture is soft, and most specks under 30 um were too pale in it to be
+  marked. They are now looked for where the colour picture has a small dark spot. On 13 frames of a 135i and an 8200i this adds 40 to 130 %
+  to the marks, with one or two in a hundred of them wrong. Frames whose infrared marks are there already keep them:
+  press Redo from infrared in Dust to look again. Reported by alfonscarpio.
+
 ## 0.3.5 (2026-12-26)
 
 - **OpticFilm 8300i, as an experiment**: the application scans with it as with an 8200i, a frame at a time, at 1200, 3600 and 7200 dpi,

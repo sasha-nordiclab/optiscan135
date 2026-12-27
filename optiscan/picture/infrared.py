@@ -44,6 +44,19 @@ TOGGLE_LATE = 1
 # (sure, maybe) of dust_mask for an infrared pass at 1200 dpi under a finer picture: averaged over three pixels each way a
 # speck of 70 um is paler by half. Set on one frame of an 8200i (docs/protocol.md, "Infrared at a lower resolution").
 LOW_LEVELS = (0.95, 0.98)
+# The second look, for small dust (_faint_specks). The infrared picture is soft by itself: a speck of 4.5 pixels in the colour is
+# about 9 lines by 11 pixels wide there, and so pale that the levels above miss most specks under 30 um. So a small spot that is dark in all
+# three colours is asked after by itself: does the infrared hold back there what such a speck would, blurred as that picture is? Dust
+# answers 1 to 2.5 times that, grain and detail of the picture 0, with a gap at 0.5 to 0.8 between them. On 13 frames of a 135i and an 8200i it
+# added 5254 marks, some 1.6 % of them false (docs/protocol.md, "A second look for small dust"). Sizes in lines and pixels of a scan at 3600, 5184 pixels wide.
+FAINT_DARK = 0.15        # how much darker than the film around, in the logarithm, in every colour (grain there: 0.025 to 0.035)
+FAINT_PIXELS = (3, 120)  # the area of a spot darker than that
+FAINT_LONG = 24          # ... and its longest side
+FAINT_FOUND = 0.8        # the share of what is foretold that the infrared must show
+FAINT_LIKE = 0.55        # ... and how alike the two must be over the pixels around the spot (a correlation)
+FAINT_AROUND = 15        # ... which are this many to either side
+FAINT_APART = 5          # a spot this near to a mark of the first look is left to that
+FAINT_REACH = 40         # lines beyond a band a spot of it needs, out of its LEVEL_REACH: what is compared around it, and the blur
 FLOOR = 1.0  # linear counts added before a logarithm, so black does not give minus infinity
 
 
@@ -305,7 +318,75 @@ def _local_level(t, inside, n=31, wide=127):
     return level
 
 
-def mask_in_bands(ir, channels=None, sure=0.93, maybe=0.97, grow=1, local=31, wide=127, band=None):
+def _odd(n, scale) -> int:
+    return max(3, int(n * scale) // 2 * 2 + 1)
+
+
+def _faint_specks(t, channels, film, scale, first, after, local=31) -> list:
+    """The small specks of the colour picture that the infrared shows too faintly for the levels: [(line, pixel, lines,
+    first pixels, pixels after)], the middle of each and its runs, for those whose middle lies on the lines `first`
+    to `after` of this piece. `t`: the transmission of the piece, `channels`: its three colours, `film`: its film area, `scale`: its lines and
+    pixels to one of a scan at 3600, 5184 pixels wide, `local`: the box of its level (transmission). The piece must go on FAINT_REACH * `scale` lines beyond both."""
+    ky, kx = scale
+    dark = None
+    for c in channels:
+        log = np.log(np.maximum(np.asarray(c, np.float32), np.float32(FLOOR)))
+        d = _box(_box(log, _odd(15, ky), 0), _odd(15, kx), 1)
+        d -= _box(_box(log, _odd(3, ky), 0), _odd(3, kx), 1)
+        dark = d if dark is None else np.minimum(dark, d, out=dark)
+    del log, d
+    dark[~film] = 0
+    ys, x0, x1, lab = _runs(dark > FAINT_DARK)
+    if not len(ys):
+        return []
+    n = x1 - x0
+    area = np.bincount(lab, n)
+    y = np.rint(np.bincount(lab, n * ys) / area).astype(int)
+    x = np.rint(np.bincount(lab, n * (x0 + x1 - 1) / 2) / area).astype(int)
+    ends = np.full((4, len(area)), -1 << 30)
+    for row, v in zip(ends, (ys, -ys, x1 - 1, -x0)):
+        np.maximum.at(row, lab, v)
+    ry, rx = max(4, round(FAINT_AROUND * ky)), round(FAINT_AROUND * kx)
+    good = ((area >= max(2, FAINT_PIXELS[0] * ky * kx)) & (area <= FAINT_PIXELS[1] * ky * kx) & (y >= first) & (y < after)
+            & (ends[0] + ends[1] < FAINT_LONG * ky) & (ends[2] + ends[3] < FAINT_LONG * kx)
+            & (y >= ry) & (y < len(t) - ry) & (x >= rx) & (x < t.shape[1] - rx))
+    ids = np.flatnonzero(good)
+    if not len(ids):
+        return []
+    # what the infrared would show of these spots: the light they hold back, blurred
+    held = np.where(dark > 0.1, 1 - np.exp(-dark), np.float32(0)).astype(np.float32)
+    del dark
+    for _ in range(3):  # three boxes: near enough a bell 8 lines by 10 pixels wide at half its height
+        held = _box(_box(held, _odd(7, ky), 0), _odd(9, kx), 1)
+    if local:  # and a speck pales the level it is held against
+        held -= _box(_box(held, local, 0), local, 1)
+    dy, dx = np.meshgrid(np.arange(-ry, ry + 1, max(1, int(ky))), np.arange(-rx, rx + 1, max(1, int(kx))), indexing="ij")
+    kept = []
+    for some in np.array_split(ids, len(ids) // 2000 + 1):
+        at = y[some, None, None] + dy, x[some, None, None] + dx
+        want, have = held[at].astype(np.float64), 1 - t[at].astype(np.float64)
+        want -= want.mean(axis=(1, 2), keepdims=True)
+        have -= have.mean(axis=(1, 2), keepdims=True)
+        both, own = (want * have).sum(axis=(1, 2)), (want * want).sum(axis=(1, 2))
+        kept.append(some[(both > FAINT_FOUND * own) & (both > FAINT_LIKE * np.sqrt(own * (have * have).sum(axis=(1, 2))))])
+    kept = np.concatenate(kept)
+    order = np.argsort(lab, kind="stable")
+    runs = np.searchsorted(lab[order], np.stack([kept, kept + 1]))
+    return [(int(y[i]), int(x[i]), *(v[order[a:b]] for v in (ys, x0, x1))) for i, a, b in zip(kept, *runs)]
+
+
+def _with_faint(mask, specks, scale):
+    """`mask` (dust_mask before it is grown) with the specks of the second look put in as 64, in place: those that no mark
+    of the first look is near."""
+    ry, rx = (max(2, round(FAINT_APART * k)) for k in scale)
+    free = [s for s in specks if not mask[max(0, s[0] - ry):s[0] + ry + 1, max(0, s[1] - rx):s[1] + rx + 1].any()]  # all are asked before one is put in
+    for _, _, ys, x0, x1 in free:
+        for y, a, b in zip(ys, x0, x1):
+            np.maximum(mask[y, a:b], 64, out=mask[y, a:b])
+    return mask
+
+
+def mask_in_bands(ir, channels=None, sure=0.93, maybe=0.97, grow=1, local=31, wide=127, band=None, faint=None):
     """dust_mask(transmission(ir, rgb, area=film_area(ir))) of a large picture in little memory: `ir` (lines x
     width) and `channels` (the three colours of the same lines and pixels, each lines x width; None: no colour)
     may be views of mapped files, and are read `band` lines at a time (None: about six million pixels with the
@@ -315,7 +396,9 @@ def mask_in_bands(ir, channels=None, sure=0.93, maybe=0.97, grow=1, local=31, wi
     defects, and the holes of the film area, are joined across the bands: they are worked as runs of the whole picture. The mask
     is that of the whole picture worked at once, to the last bit of a mean (tests/test_infrared.py). The bands are
     worked on the shared threads (threads.py): each writes only its own lines, and as many are in memory at a time as
-    there are threads."""
+    there are threads.
+    `faint`: (lines, pixels) of this picture to one of a scan at 3600, 5184 pixels wide, asks for the second look too (_faint_specks,
+    with the colours only); what it adds is 64 in the mask."""
     h, w = ir.shape
     if band is None:
         band = 6_000_000 // max(w, 1) - 2 * LEVEL_REACH
@@ -355,16 +438,26 @@ def mask_in_bands(ir, channels=None, sure=0.93, maybe=0.97, grow=1, local=31, wi
         del rgb, on
     # the transmission, band by band, kept only as 0 clean, 1 maybe, 2 sure
     level = np.zeros((h, w), np.uint8)
+    faint = None if channels is None else faint
+    more = FAINT_REACH * max(1, int(np.ceil(faint[0]))) if faint else 0
 
     def level_of(a):
-        r0, r1 = max(0, a - LEVEL_REACH), min(h, a + band + LEVEL_REACH)
-        t = _transmission(ir[r0:r1], clear, inside(slice(r0, r1)),
-                          None if channels is None else [c[r0:r1] for c in channels], coef, local, wide)[a - r0:a - r0 + band]
-        level[a:a + band] = (t < maybe).view(np.uint8) + (t < sure).view(np.uint8)
+        r0, r1 = max(0, a - LEVEL_REACH), min(h, a + band + LEVEL_REACH)  # the same with and without the second look: so is the first
+        film = inside(slice(r0, r1))
+        t = _transmission(ir[r0:r1], clear, film, None if channels is None else [c[r0:r1] for c in channels], coef, local, wide)
+        own = t[a - r0:a - r0 + band]
+        level[a:a + band] = (own < maybe).view(np.uint8) + (own < sure).view(np.uint8)
+        if not faint:
+            return []
+        q0, q1 = max(0, a - more), min(h, a + band + more)
+        part = slice(q0 - r0, q1 - r0)
+        return [(y + q0, x, ys + q0, x0, x1) for y, x, ys, x0, x1 in _faint_specks(
+            t[part], [c[q0:q1] for c in channels], film[part], faint, a - q0, min(h, a + band) - q0, local)]
 
-    _on_threads(level_of, range(0, h, band))
+    specks = [s for some in _on_threads(level_of, range(0, h, band)) for s in some]
     del area
-    return _dilate_rows(_hysteresis(level), grow)
+    _hysteresis(level)
+    return _dilate_rows(_with_faint(level, specks, faint) if specks else level, grow)
 
 
 def aligned(ir, rgb, reach=(12, 3), block=400):
@@ -902,7 +995,7 @@ def without_columns(ir, spans: list) -> np.ndarray:
     return ir
 
 
-def window_mask(data, ir, window, shift=SHIFT, margin=64, band=None, levels=(0.93, 0.97)):
+def window_mask(data, ir, window, shift=SHIFT, margin=64, band=None, levels=(0.93, 0.97), faint=None):
     """The dust mask (dust_mask) of one frame window of a stored scan: `data` the pass (lines x width x 3), `ir` its
     infrared.raw (lines x width), `window` = (first line, line after, first pixel, pixel after) as the frames are
     cut. Only the window and `margin` lines and pixels around it are read (the local levels need film around a place).
@@ -910,8 +1003,8 @@ def window_mask(data, ir, window, shift=SHIFT, margin=64, band=None, levels=(0.9
     search wandered by several pixels along a hair. `data` and `ir` may be mapped files: they are read a band of
     lines at a time (mask_in_bands; `band` as there), so a frame of any size takes little memory. `levels`: (sure,
     maybe) of dust_mask, LOW_LEVELS for a pass of a lower resolution. What a fault of the sensor drew along the frame
-    (sensor_columns) is taken out first, in a copy of the window. Returns the mask
-    of the window (lines x pixels)."""
+    (sensor_columns) is taken out first, in a copy of the window. `faint`: the second look for small dust, as in
+    mask_in_bands. Returns the mask of the window (lines x pixels)."""
     l0, l1, p0, p1 = (int(v) for v in window)
     size = (max(0, l1 - l0), max(0, p1 - p0))
     la, lb = max(0, l0 - margin), min(data.shape[0] - max(shift), ir.shape[0], l1 + margin)
@@ -922,7 +1015,7 @@ def window_mask(data, ir, window, shift=SHIFT, margin=64, band=None, levels=(0.9
     if faults := sensor_columns(ir[max(0, l0):min(lb, l1), pa:pb]):
         infra = without_columns(infra, faults)
     mask = mask_in_bands(infra, [data[la + s:lb + s, pa:pb, c] for c, s in enumerate(shift)],
-                         *levels, band=band)
+                         *levels, band=band, faint=faint)
     part = mask[l0 - la:l1 - la, p0 - pa:p1 - pa]
     if part.shape == size:
         return part  # a view: no second mask

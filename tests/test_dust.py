@@ -752,6 +752,17 @@ class InfraredMarks(unittest.TestCase):
                 scan._listed = lambda entry=entry: [entry]
                 self.assertEqual(len(dust.Marks(scan).infrared_found(1)), found)
 
+    def test_the_second_look_is_asked_for_with_the_scale_of_the_scan(self):
+        with tempfile.TemporaryDirectory() as t:
+            scan = self.Scan(self.folder(t))
+            marks, asked = dust.Marks(scan), []
+            real = dust.infrared.window_mask
+            with mock.patch.object(dust.infrared, "window_mask", lambda *a, **k: asked.append(k["faint"]) or real(*a, **k)):
+                for dpi in (3600, 1800, 1200):
+                    scan.dpi = dpi
+                    marks.infrared_found(1)
+            self.assertEqual(asked, [(1.0, 1.0), (0.5, 1.0), None])  # a scan coarser than 1800 does not show such specks
+
     def test_the_marks_are_there_when_the_frame_is_first_asked_for_and_never_put_in_again(self):
         with tempfile.TemporaryDirectory() as t:
             marks = dust.Marks(self.Scan(self.folder(t)))
