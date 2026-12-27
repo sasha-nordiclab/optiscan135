@@ -290,6 +290,21 @@ class Live(Folder):
         self.assertIs(station._hist.scale, fill.OF135)
         self.assertTrue(np.array_equal(station._columns, livepicture.FILM_COLUMNS))
 
+    def test_a_crop_asked_for_while_the_levels_are_read_has_them_too(self):
+        _, bare, station = self.crop(models.OF135)  # asked before the still lines were on the disk: once they are, they count
+        second = []
+
+        def levels(folder, exposure):
+            if not second:
+                second.append(None)
+                second[0] = station.raw_window(1000, 50)[0]  # the page asks for three crops at a time
+            return 0, 0.5, {}
+
+        with mock.patch.object(livepicture.wide, "levels", levels):
+            first = station.raw_window(1000, 50)[0]
+        self.assertFalse(np.array_equal(first, bare))
+        self.assertTrue(np.array_equal(second[0], first))
+
 
 def negative_frame(seed, dense=1.0, base=(30000, 14000, 8000), size=(560, 840)):
     """A frame of colour negative as the 8200i's lines come (lines, pixels, 3): soft shapes from clear film to `dense`."""

@@ -240,17 +240,16 @@ class LivePicture:
     @staticmethod
     def _levels(raw: dict, exposure: float) -> tuple:
         """(dark, gain) of optiscan/picture/wide.py for a pass at `exposure` from the first folder of raw["levels_in"] that
-        has the still lines, or (None, None); found once for an exposure of a job."""
-        known = raw["levels"]  # the job's own dict: shared by the copies raw_window takes
+        has the still lines, or (None, None) as long as none has; found once for an exposure of a job."""
+        known = raw["levels"]  # the job's own dict: shared by the copies raw_window takes, and by the crops asked for at one time
         if exposure not in known:
-            known[exposure] = (None, None)
             for folder in raw["levels_in"]:
                 try:
                     known[exposure] = wide.levels(folder, exposure)[:2]
                     break
                 except (OSError, KeyError, ValueError):
                     continue
-        return known[exposure]
+        return known.get(exposure, (None, None))
 
     def strip_rows(self, since: int = 0, fine: bool = False) -> tuple:
         """(first_row, rows) with rows of shape (n, STRIP_WIDTH, 3), uint16; `fine`: of the fine picture,
