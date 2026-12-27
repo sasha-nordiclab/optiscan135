@@ -22,6 +22,9 @@ def runner():
 
 
 class TheRunner(unittest.TestCase):
+    def setUp(self):
+        self.env = {}  # more of the environment for the run of `run_on`
+
     def run_on(self, *names, **files):
         with tempfile.TemporaryDirectory() as folder:
             tests = Path(folder) / "tests"
@@ -31,7 +34,7 @@ class TheRunner(unittest.TestCase):
             for name, text in files.items():
                 (tests / f"test_{name}.py").write_text(text)
             r = subprocess.run([sys.executable, str(tests / "run.py"), "-j", "2", *names], capture_output=True, text=True, timeout=120,
-                               env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+                               env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", **self.env})
             return r.returncode, r.stdout + (r.stderr if names else "")
 
     def test_little_memory_means_two_processes(self):
@@ -69,6 +72,29 @@ class TheRunner(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("test_bad.Bad.test_it", said)
         self.assertEqual(self.run_on()[0], 1)
+
+    def test_what_tests_leave_in_the_temporary_folder_goes_with_the_run(self):
+        """A test that never removes its folder, and one whose process is ended holding one: neither stays. Nor does the
+        folder of a run that was stopped from outside, once the next run begins."""
+        leaves = ("import os, tempfile, unittest\nfrom pathlib import Path\nclass Leaves(unittest.TestCase):\n    def test_it(self):\n"
+                  "        with open(os.environ['SAID'], 'a') as f:\n            f.write(tempfile.mkdtemp() + '\\n')\n")
+        with tempfile.TemporaryDirectory() as temp:
+            temp = Path(temp).resolve()
+            ended = subprocess.Popen([sys.executable, "-c", ""])
+            ended.wait()
+            stopped, running = temp / f"optiscan-tests-{ended.pid}", temp / f"optiscan-tests-{os.getpid()}"
+            for run in (stopped, running):
+                (run / "tmpabc").mkdir(parents=True)
+            self.env = {"TMPDIR": str(temp), "TEMP": str(temp), "TMP": str(temp), "SAID": str(temp / "said.txt")}
+            for end, code in (("", 0), ("        os._exit(0)\n", 1)):  # a run that ends well, a run with a process that dies
+                self.assertEqual(self.run_on(leaves=leaves + end)[0], code)
+            made = [Path(line) for line in (temp / "said.txt").read_text().splitlines()]
+            self.assertEqual(len(made), 2)
+            for folder in made:
+                self.assertEqual(folder.parent.parent, temp)  # in the folder of the run, not beside it
+                self.assertTrue(folder.parent.name.startswith("optiscan-tests-"), folder)
+            left = sorted(p.name for p in temp.iterdir())
+            self.assertEqual(left, sorted(["said.txt", running.name] + ([] if os.name == "posix" else [stopped.name])))
 
 
 if __name__ == "__main__":

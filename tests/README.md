@@ -17,7 +17,9 @@ Mac: `brew install libusb`):
 `run.py` takes about 3 to 5 minutes with six processes on a Mac. Plain `unittest` runs the same tests and takes three to
 four times as long. `run.py -j N` sets the number of processes (without it: one a core, from 2 to 6, and 2 with less
 than 12 GB of memory). It fails when a test fails, when a file does not load, when a process dies, and when fewer tests
-ran than there are.
+ran than there are. A run keeps its temporary files in a folder of its own, `optiscan-tests-<its process number>` in the
+system's temporary folder, and removes it when it is over; a run that was stopped from outside leaves the folder, and
+the next run removes it. Plain `unittest` has no such folder: a test process that is ended there leaves its folders.
 
 The page's scripts can be checked for syntax on their own: `node --input-type=module --check < FILE.js`.
 
