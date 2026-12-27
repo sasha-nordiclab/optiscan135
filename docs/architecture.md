@@ -248,7 +248,7 @@ places `app/desktop.py` names for each system.
 | the colour of a negative | `optiscan/picture/develop.py`, `negative.py`, `chain.py`; the shader `app/static/gl.js` must give the same |
 | a control of Edit | `app/static/main.js`, `ring.js`, `curves.js`; the layout is described by `tests/test_page.py` |
 | the Cut table | `app/static/cut.js`, `cutview.js` → `Handler.cut_route` → `Scan.put_cut` (`app/openscan.py`) |
-| how the passes of a frame become one, where a frame lies in the scan | `app/framesjob.py`, `app/joins.py`; `tools/merge.py` |
+| how the passes of a frame become one, where a frame lies in the scan | `app/framesjob.py`, `app/joins.py`; `tools/merge.py`, `tools/place.py` |
 | dust | `app/static/dust.html`, `app/dust.py` |
 | an export format | `app/static/export.js` → `Exports.export_many` (`app/exports.py`); `optiscan/tiff.py`, `optiscan/dng.py`, `optiscan/picture/colour.py` |
 | settings and keys | `app/static/settings.js`, `prefs.js` → `Handler.prefs` |

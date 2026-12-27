@@ -25,14 +25,18 @@ Per group, one at a time (a frame pass is about 180 MB):
 1. Reference = the pass with the smallest exposure (the first if equal): the
    baseline, and the lines and scale of the result. Every other pass is turned
    round along the holder if it ran backwards.
-2. Shift map against the reference: green, across-pixel difference of the
+2. The pass is put on the reference's place to a fraction both ways, with its
+   tilt, by tiles over the whole width (tools/place.py). Where that finds too
+   little to go by, or the picture is too short for it, the plain way of steps
+   2a and 3 is taken.
+2a. Shift map against the reference: green, across-pixel difference of the
    centre strip (as tools/backtest.py), blocks of 200 lines searched around the
    global shift; the line shift refined to a fraction by a parabola through the
    correlation at the neighbouring lines. Blocks whose correlation is below
    0.25 take the shift from their good neighbours; median of three over the
    blocks; linear in between. Fewer than three good blocks (MIN_BLOCKS): the
    pass is dropped with a message, the rest goes on.
-3. The pass is resampled onto the reference's lines (linear between two lines
+3. The pass is resampled onto the reference's lines (Lanczos 3
    along, the rounded shift across). Lines or pixels without data get weight 0.
 4. Per channel pass = a * reference + b fitted on block means (8 x 8 pixels)
    where both are inside the range, dropping outliers; the scale between the
@@ -513,6 +517,8 @@ def report(entry: dict) -> None:
         if not p["used"]:
             continue
         matching, of, what = (p["tiles_matching"], p["tiles"], "tiles") if p.get("placed") == "fine" else (p["blocks_matching"], len(p["blocks"]), "blocks")
+        if what == "tiles":
+            what = "tiles in %d of %d rows" % (p["rows"], p["rows_of"])
         print("  pass %d (exposure %s%s): %d of %d %s match, lines %.1f..%.1f, %d lines without data"
               % (p["pass"], p["exposure"], ", backward" if p["backward"] else "", matching, of, what,
                  p["shift_lines"][0], p["shift_lines"][1], p["lines_without_data"]))
@@ -559,7 +565,7 @@ def join_group(frame, recs: list, log=print) -> tuple:
                 otherr, valid = resample(other, dy, dx, n)
             del other
             fits = [fit_scale(ref, otherr, valid, c) for c in range(3)]
-        except MergeError as e:
+        except (MergeError, np.linalg.LinAlgError) as e:  # the second: no scale to be found, half of the frame is nothing but zeros
             log("merge: frame %s pass %d dropped: %s" % (frame if frame is not None else "-", r["number"], e))
             entry["dropped"].append({"pass": r["number"], "reason": str(e)})
             entry["passes"].append(info)

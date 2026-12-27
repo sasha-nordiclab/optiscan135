@@ -241,9 +241,7 @@ def _join_passes(out: Path, passes: list, count: int, merge, recs: list, made: d
             continue
         merged, entry = merge.join_group(frame, mine, log=lambda text: None)[:2]  # the third holds the first pass open: Windows would not remove it
         merged.astype("<u2").tofile(out / f"part-{frame}.raw")
-        noise = entry["stats"].get("noise", {})
-        said.append({"joined": 1 + sum(1 for p in entry["passes"] if p["used"]),
-                     "noise": {c: round(v["ratio"], 3) for c, v in noise.items() if isinstance(v, dict) and v.get("ratio") is not None}})
+        said.append(_said(entry))
         for r in mine:
             atomic.remove(r["path"])
     for r in recs:
@@ -251,6 +249,15 @@ def _join_passes(out: Path, passes: list, count: int, merge, recs: list, made: d
             atomic.remove(r["path"], missing_ok=True)  # the holder only passed there
             atomic.remove(out / f"frame-{r['number']}-sensor.raw", missing_ok=True)  # kept by an ultra scan, not of a frame
     return said
+
+
+def _said(entry: dict) -> dict:
+    """What scan.json keeps of a joined frame. "placed", for each pass put on the first: "fine" (tools/place.py), "blocks" (the
+    plain way) or "dropped"."""
+    noise = entry["stats"].get("noise", {})
+    return {"joined": 1 + sum(1 for p in entry["passes"] if p["used"]),
+            "placed": [p.get("placed", "blocks") if p["used"] else "dropped" for p in entry["passes"]],
+            "noise": {c: round(v["ratio"], 3) for c, v in noise.items() if isinstance(v, dict) and v.get("ratio") is not None}}
 
 
 def join_hand(made: list, dpi: int) -> tuple:
@@ -272,10 +279,7 @@ def join_hand(made: list, dpi: int) -> tuple:
         merged, entry, _ = merge.join_group(1, recs, log=lambda text: None)
     finally:
         bt.STRIP, bt.SKIP_LINES, bt.BLOCK, bt.BLOCK_REACH = made_for
-    noise = entry["stats"].get("noise", {})
-    return merged.astype("<u2"), {
-        "joined": 1 + sum(1 for p in entry["passes"] if p["used"]), **({"dropped": len(entry["dropped"])} if entry["dropped"] else {}),
-        "noise": {c: round(v["ratio"], 3) for c, v in noise.items() if isinstance(v, dict) and v.get("ratio") is not None}}
+    return merged.astype("<u2"), {**_said(entry), **({"dropped": len(entry["dropped"])} if entry["dropped"] else {})}
 
 
 INFRARED_PART = "infrared-part-%d.raw"  # of a frame: its infrared lines on the lines of its part-F.raw, until laid

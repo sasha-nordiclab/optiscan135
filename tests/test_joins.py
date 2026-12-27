@@ -47,7 +47,7 @@ class FilesLetGo(unittest.TestCase):
             (d / "passes.json").write_text(json.dumps({"passes": passes}))
             with mock.patch.object(merge.bt, "load", loading), mock.patch.object(joins.atomic, "remove", removing):
                 said = joins.join_passes(d, passes, 1)
-            self.assertEqual((said[0]["joined"], sorted(p.name for p in d.iterdir())), (2, ["part-1.raw", "passes.json"]))
+            self.assertEqual((said[0]["joined"], said[0]["placed"], sorted(p.name for p in d.iterdir())), (2, ["fine"], ["part-1.raw", "passes.json"]))
         self.assertEqual((sorted(opened), still), (["frame-1.raw", "frame-2.raw"], []))
 
 

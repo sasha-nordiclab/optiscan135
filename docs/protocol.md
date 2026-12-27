@@ -1733,6 +1733,36 @@ Command `backtest --sweeps 2,2,2 --pause 5`, run once, output
 
 ### Joining a short and a long exposure (written 2026-12-07)
 
+Since 2026-12-27 the passes are placed by `tools/place.py` first (pull request 45, by sipkewoudstra), and by the blocks described
+here only when it finds too little to go by. Tiles of 256 x 256 over the whole width, a row every 64 lines, give for each row the
+shift along, the tilt, the shift across and the width; the pass is resampled with Lanczos 3. Measured with an estimator of its own,
+what is left of the shift along in rms lines, middle of the frame / its last 328 lines:
+
+| passes | blocks | as sent (a row every 128 lines, none in the last 200) | a row every 64 lines, to the end |
+|---|---|---|---|
+| 135i, frame 3, forward against backward | 1.40 / 1.35 | 0.49 / 2.80 | 0.28 / 0.28 |
+| 135, two scans of one strip, frame 1 | 1.19 / 0.33 | 0.58 / 3.06 | 0.36 / 0.25 |
+| frame 2 | 1.01 / 0.53 | 0.60 / 1.89 | 0.37 / 0.29 |
+| frame 3 | 1.19 / 1.02 | 0.67 / 1.07 | 0.39 / 0.39 |
+| frame 4 | 1.50 / 0.50 | 0.71 / 0.85 | 0.44 / 0.34 |
+| frame 5 | 1.28 / 1.43 | 0.76 / 2.46 | 0.48 / 0.19 |
+| frame 6 | 1.41 / 1.64 | 0.73 / 2.84 | 0.40 / 1.43 |
+
+The shift swings by a line or two within some 400 lines and goes on doing so to the last line. No scan has been made with it yet.
+Two strips are left where it is about as far off as the blocks, both to be looked at again with the single passes of one scan of a 135:
+
+- The last 100 lines or so of a pass that ends with the film: past the middle of the last row of tiles the shift is held. On the 135
+  rows above, cut where the film ends, 0.4 to 1.7 lines rms over the last 230 lines (blocks 0.5 to 4.0); the table has 17 to 98 lines of bar
+  behind the film there. A last row of tiles of 128 x 128 brought it to 0.4 to 0.9.
+- The start when the first pass of the frame ran backwards: the picture then begins before the first row (`SKIP`). On the 135i pair
+  with the roles changed 1.15 lines rms over some 180 lines (blocks 1.39); with `SKIP` 128 it was 0.35. Two scans of a strip cannot judge that,
+  their bar lies some 70 lines elsewhere against the film, and there it pulled the start off by 8 to 49 lines.
+
+Neither way compares the placed pass with the reference: a pass whose motor slips by more than some 120 lines would be averaged in
+off its place, as before. A check by cells of 32 x 32 was tried and left out: on a 135 it threw away 64-line bands that lay right, as
+one or two cells decided for the whole width. scan.json says of each pass whether it was placed "fine", by the "blocks", or "dropped".
+The rest of this section is of 2026-12-07.
+
 `python3 tools/merge.py <backtest dir> [--out DIR] [--short N --long N]`
 joins two stored passes of one stretch, one with a short and one with a long
 line exposure, into `merged.raw` (format of `frame-1.raw`, on the short pass's
