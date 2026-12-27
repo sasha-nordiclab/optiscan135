@@ -5,6 +5,11 @@ Settings › General › About and in `optiscan --version`.
 
 ## Not released yet
 
+- **Learn from my exports, being tried.** Off until you switch it on in Settings › General. The program then notes with what corrections
+  you export each frame and offers them for other frames: Edit has a button Learned under the number of the frame, which applies
+  them on top of Auto, and Auto beside it, which takes them off. Only what you did alike on one strip after another counts, so
+  there is nothing to apply before the second strip. No frame changes until you press the button. What is learned stays in your
+  scans folder and is sent nowhere; Forget removes it. There were too few real edits to show how much it helps.
 - **Dust: small specks are found in the infrared too.** The infrared picture is soft, and most specks under 30 um were too pale in it to be
   marked. They are now looked for where the colour picture has a small dark spot. On 13 frames of a 135i and an 8200i this adds 40 to 130 %
   to the marks, with one or two in a hundred of them wrong. Frames whose infrared marks are there already keep them:

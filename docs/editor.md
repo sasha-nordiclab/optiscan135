@@ -314,6 +314,62 @@ and their mean probability is at least `SURE`.
   and so does the picture pressed in the plain look (Space). A look only: no setting is changed (`setBefore`, 2026-12-24).
 - The shader is checked against `optiscan/picture/chain.py` in all three layouts (`/?check`, or `await selfCheck()`).
 
+## Edit: what is learned from the exports
+
+Written on 2026-12-27 (`app/learn.py`, `tests/test_learn.py`). Small corrections on top of Auto, reckoned from the frames the person
+exported before and offered for other frames. Auto itself (`develop.measure_auto`) is not changed.
+
+What the person sees:
+
+- Settings › General › Being tried: "Learn from my exports" (`learn` in `editor.json`), **off until it is switched on**, with how much
+  there is, and Forget. Off: nothing is noted at an export and nothing shows in Edit. Forget removes the examples, no picture changes.
+- Switched on, Edit has a row under the number of the frame: "Corrections: Auto | Learned", and what Learned would set, as the
+  sliders show it, from how many frames and strips. **Nothing is applied before Learned is pressed**: every frame opens with Auto, as
+  ever. Learned takes the place of the corrections the frame has, Auto takes them all off, Reset takes either step back. With nothing
+  to apply the button is grey and the line under it says why.
+- Applied, they are the person's corrections like any other: they stay when the setting is switched off, and an export of them
+  is an example again.
+
+What is kept, all of it on this computer:
+
+- `learned.jsonl` in the scans folder, a line for each exported frame, the last export of a frame in place of the earlier: three
+  numbers of how its Auto picture looked, what Auto measured and the settings it was exported with. No picture. It goes along to
+  another scans folder that has none (`server.carry_choices`), and not into a report of a problem.
+- Only exports are examples (the author's choice): a frame corrected and left is not. One exported as Auto gave it is an example
+  too, of no correction; a DNG alone is none unless the frame was corrected, because it holds the negative. A scan opened from
+  outside the scans folder may be someone else's and is not learned from.
+- Each kind of film and each model of scanner learns for itself. The examples carry the version of Auto (`learn.AUTO`): corrections
+  of another Auto say nothing of this one's. A test holds what Auto gives to numbers and fails when it changes: raise `AUTO` then.
+- The page asks for the frame on the screen (`GET /api/frame/N/learned`, `Scan.learned`) when it is chosen, and again when Edit is
+  shown after another window.
+
+How they are reckoned (`learn.Model`; a model of 360 examples takes 0.12 s once, a frame a few ms):
+
+- Brightness, contrast, the brightness of the tones and the master curve go by likeness: a ridge regression on the three numbers
+  (how far Auto moved the frame against its strip, the middle and the spread of its brightness), each example weighted by how
+  like it is, drawn to no correction by the weight of three frames.
+- Colour, saturation, sharpness, grain, microcontrast and the colour curves are one mean for all frames, drawn to none in the
+  same way. They never go by what is in the picture: a balance taken from the subject turned warm and green strips blue and violet
+  until 2026-12-13, and learned corrections must not bring that back.
+- Every kind of correction has to prove itself: each strip is foretold from the others and held against what the person did there. Only
+  the share that came nearer than Auto is used, less when some strips disagree, and (n - 1) / n of it for n strips. So one strip
+  teaches nothing, strips corrected in opposite ways teach nothing, and the corrections grow as strips agree.
+- They are capped whatever was done (`learn.PARTS`): brightness 25, contrast 0.6, saturation 0.3, colour 12 and so on.
+
+What it was compared with, on the author's own edits (read only):
+
+- There are few: under the present Auto, nine corrected frames of two strips, corrected in opposite ways. Edits made before
+  2026-12-13 were made on another Auto and cannot be compared.
+- Mean difference (dE) of the whole picture from the author's own version, a strip foretold from the other only: Auto 11.9;
+  weighted means 13.1 to 13.9; ridge regressions 12.5 to 16.8; a small neural network 18.8 to 20.4. Nothing came nearer than
+  Auto, the network was the worst and is not used. The way chosen, without its proof, gives 13.3; with it no correction at
+  all, 11.9, the same as Auto.
+- So **it is not shown on real edits that Learned comes nearer to what a person wants**, and it stays off until switched on.
+  Shown is, on made-up people (not evidence for real ones): with a steady taste the difference left is 1.00 of Auto's after one
+  strip, 0.79 after two, 0.53 after five, 0.41 after ten; without a steady taste it stays 1.00, and with a whim of its own for
+  every strip it is at most 1.02 (the network:
+  1.16 to 1.38). To be looked at again when some ten strips are exported.
+
 ## Export
 
 - A strip of the frames on the left, the frame clicked large on the right. A click only shows a frame; its box

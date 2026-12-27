@@ -159,7 +159,8 @@ class Exports:
             def work(samples, data):
                 pitch = develop.pitch_dpi(self.dpi, data.shape[1])
                 for i, n in enumerate(numbers, 1):
-                    s = self.look(self.settings(n))  # read once: an edit made while the frame is written does not part the picture from its key
+                    own = self.settings(n)  # read once: an edit made while the frame is written does not part the picture from its key
+                    s = self.look(own)
                     label = self.labels[n - 1] if n <= len(self.labels) else n  # the number on the film
                     window = self.windows[n - 1]
                     path = {id(j): self.unused(j["folder"] / f"{j['stem']}-{label}.{j['ext']}") for j in jobs}
@@ -231,6 +232,7 @@ class Exports:
                                     put(job, words)
                             del words
                     self.export_ends.append(time.time())
+                    self.exported(n, own, bool(dev))
 
             self.with_pass(work)
             for kind, said in self.export_dust.items():  # once for a frame, whatever the number of its spaces

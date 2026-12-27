@@ -36,6 +36,7 @@ import desktop  # noqa: E402  (app/desktop.py)
 import dust  # noqa: E402  (app/dust.py)
 import handover  # noqa: E402  (app/handover.py)
 import jsonfile  # noqa: E402  (app/jsonfile.py)
+import learn  # noqa: E402  (app/learn.py)
 import memory  # noqa: E402  (app/memory.py)
 import scanner  # noqa: E402  (app/scanner.py)
 import simulated  # noqa: E402  (app/simulated.py)
@@ -89,11 +90,12 @@ PREFS_LIMIT = 65536
 
 
 def carry_choices(old: Path, new: Path, late=()) -> list:
-    """The page's choices and the scanner's calibration copied from one scans folder to another that has none of its own.
+    """The page's choices, the scanner's calibration and what was learned from the exports (app/learn.py) copied from one
+    scans folder to another that has none of its own.
     Returns the names that could not be copied. `late`: the names an earlier call returned. Choices that come late are
     put under those made in the new folder since."""
     missed = []
-    for name in (scanner.PREFS_FILE, scanner.CALIBRATION_FILE):
+    for name in (scanner.PREFS_FILE, scanner.CALIBRATION_FILE, learn.FILE):
         has = (new / name).exists()
         if not (old / name).is_file() or has and not (name in late and name == scanner.PREFS_FILE):
             continue
@@ -272,7 +274,7 @@ class Handler(BaseHTTPRequestHandler):
         moved = isinstance(before, str) and before and scanner.SCANS.resolve() == DEFAULT_SCANS.resolve()
         return self.json({"path": folder_text(scanner.SCANS), "full": str(scanner.SCANS), "reveal": True,
                           "before": folder_text(Path(before)) if moved else None,
-                          "not_carried": [n for n in (scanner.PREFS_FILE, scanner.CALIBRATION_FILE) if n in missed] if moved and isinstance(missed, list) else [],
+                          "not_carried": [n for n in (scanner.PREFS_FILE, scanner.CALIBRATION_FILE, learn.FILE) if n in missed] if moved and isinstance(missed, list) else [],
                           "manager": desktop.FILE_MANAGER,
                           "problem": scan_list(scanner.SCANS)[1], "cloud": desktop.cloud_of(scanner.SCANS),
                           "default": folder_text(DEFAULT_SCANS) if DEFAULT_SCANS else None, "kept": SETTINGS_FILE is not None})
@@ -378,6 +380,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(scan.sharpness(n))
         if what == "optisave":  # how large OptiSave would write the frame
             return self.json(scan.optisave(n))
+        if what == "learned" and method == "GET":  # what the person's exports say of the frame (app/learn.py)
+            return self.json(scan.learned(n))
         if what == "noise":
             return self.json(scan.noise(n))
         if what == "thumb.jpg":
@@ -679,6 +683,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({"ok": True})
         return self.json(jsonfile.read(path))
 
+    @staticmethod
+    def forget_learned() -> dict:
+        """The examples learned from removed (app/learn.py); no frame changes."""
+        learn.forget(scanner.SCANS)
+        return learn.told(scanner.SCANS)
+
     def scans_folder(self, body: dict):
         """Another folder for the scans: body["path"], or "default" (DEFAULT_SCANS), or the folder the person picks in
         the dialog of macOS. The editor's choices and the scanner's calibration go along when the new folder has none
@@ -962,6 +972,8 @@ PROGRAM = {
     ("GET", "work"): lambda h, query: h.json(h.work()),
     ("GET", "prefs"): lambda h, query: h.prefs("GET"),
     ("PUT", "prefs"): lambda h, query: h.prefs("PUT"),
+    ("GET", "learned"): lambda h, query: h.json(learn.told(scanner.SCANS)),
+    ("DELETE", "learned"): lambda h, query: h.json(h.forget_learned()),
     ("GET", "infrared"): Handler.infrared,
     ("GET", "memory"): lambda h, query: h.json(memory_now()),
     ("GET", "graphics"): lambda h, query: h.json({"offered": dust.graphics_offered()}),

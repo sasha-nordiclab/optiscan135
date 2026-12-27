@@ -470,6 +470,26 @@ class EditAndExportControlsTests(unittest.TestCase):
         self.assertIn('setPref("autoturn"', SCRIPTS["settings.js"])
         self.assertNotIn("/api/upright", SCRIPTS["tabs.js"])
 
+    def test_what_was_learned_is_applied_by_a_button_and_switched_on_in_the_settings(self):
+        """Learned from the exports: off when nothing is said, here as in app/learn.py; switched on, Edit has a button that applies
+        it to the frame and one that goes back to Auto. Nothing but the press applies it."""
+        row = need(self, "learned")
+        self.assertTrue(row.inside(need(self, "frame-section")))
+        self.assertIn("hidden", row.attrs)
+        for i in ("learned-seg", "learned-note"):
+            self.assertTrue(need(self, i).inside(row))
+        js, settings = SCRIPTS["main.js"], SCRIPTS["settings.js"]
+        self.assertIn('$("learned").hidden = pref("learn", false) !== true', js)
+        self.assertEqual(js.count("offer.settings"), 1)  # applied in one place only, by the button
+        self.assertEqual(need(self, "set-learn").attrs.get("type"), "checkbox")
+        self.assertIn('pref("learn", false) === true', settings)
+        self.assertIn('await setPref("learn"', settings)  # written before the frames are asked for again
+        self.assertIn("/api/learned", settings)
+        self.assertIn('"optiscan:learn"', settings)
+        self.assertIn('"optiscan:learn"', js)
+        self.assertEqual(need(self, "set-learn-forget").tag, "button")
+        self.assertFalse(need(self, "set-learn-forget").inside(need(self, "set-learn-row")))  # a click on the words of a label presses its first button
+
     def test_parts_being_tried_are_off_until_the_settings_switch_them_on(self):
         """Grain softening (noise reduction): a checkbox in the settings, off when not said, and the style sheet
         hides the slider by the class settings.js sets."""

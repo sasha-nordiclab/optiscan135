@@ -75,6 +75,7 @@ function filmTaken(to) {
   if (!state.scan?.ready) return;
   state.hover = -1;
   updateUi(); requestRedraw();
+  askLearned();
   if (detailView) detailView.request(0);
 }
 const frameInfo = () => state.scan.frames[state.frame - 1];
@@ -335,6 +336,7 @@ async function show(n) {
   updateUi();
   if ($("app").classList.contains("tab-edit")) document.querySelector("#strip-box .win.on")?.scrollIntoView({ block: "nearest" });  // a strip longer than the window
   window.dispatchEvent(new CustomEvent("optiscan:frame", { detail: { frame: n } }));
+  askLearned();
   await bring(n);
 }
 // A film fed by hand: a new frame that shows more of the film's base changes how the ones before it look. Said once, in
@@ -467,6 +469,7 @@ function updateUi() {
     $(id).style.boxShadow = on ? "inset 0 -2px 0 var(--accent)" : "";  // lit while the next click takes the step back
   }
   $("frame-title").textContent = `Frame ${label(state.frame)}`;
+  drawLearned();
   for (const k of ["brightness", "contrast", "saturation", ...DETAIL]) {
     $(k).value = s[k];
     $(k).nextElementSibling.textContent = k === "brightness" ? String(Math.round(s[k])) : DETAIL.includes(k) ? String(Math.round(s[k])) : s[k].toFixed(2);
@@ -485,6 +488,51 @@ function updateUi() {
   updateNavigator();
 }
 
+// What was learned from the frames exported before (app/learn.py), offered for the frame on the screen: small corrections
+// on top of Auto, said as the sliders show them. Only a press of Learned applies them. There when switched on in the settings.
+let offer = null;  // the server's answer for frame `offer.n` of the open scan (Scan.learned)
+const alike = (a, b) => JSON.stringify(clean(a)) === JSON.stringify(clean(b));
+const inPlace = (s) => ({ ...s, patch: cur().patch, rotation: cur().rotation });  // which way up it lies is no correction
+function learnedText(s) {
+  const none = clean({}), out = [];
+  for (const [k, name, digits] of [["brightness", "brightness", 0], ["contrast", "contrast", 2], ["saturation", "saturation", 2], ["sharpen", "sharpness", 0], ["grain", "grain", 0], ["microcontrast", "microcontrast", 0]])
+    if (s[k] !== none[k] && !(bw && k === "saturation")) out.push(`${name} ${s[k].toFixed(digits).replace("-", "−")}`);
+  if (!bw) ["cyan", "magenta", "yellow"].forEach((name, i) => { if (s.cmy[i]) out.push(`${name} ${+s.cmy[i].toFixed(2)}`); });
+  for (const r of RANGES) if (s.ranges[r].brightness || (!bw && s.ranges[r].cmy.some(Boolean))) out.push(r);
+  if (CURVES.some((c) => !(bw && c !== "master") && !isIdentity(s.curves[c]))) out.push("curves");
+  return out.join(", ");
+}
+function drawLearned() {
+  $("learned").hidden = pref("learn", false) !== true;
+  if ($("learned").hidden) return;
+  const mine = offer?.n === state.frame ? offer : null, [auto, learned] = $("learned-seg").children;
+  auto.classList.toggle("on", alike(cur(), inPlace({})));
+  learned.classList.toggle("on", !!mine?.settings && alike(cur(), inPlace(mine.settings)));
+  learned.disabled = !mine?.settings;
+  if (!mine) return;  // the words of the frame before stay for the moment the answer takes
+  const many = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`, from = `${many(mine.frames, "exported frame")} of ${many(mine.strips, "strip")}`;
+  $("learned-note").textContent = mine.settings ? `From ${from}: ${learnedText(clean(mine.settings))}`
+    : mine.strips > 1 ? `Nothing to apply: ${from}, and nothing done alike on them` : `Nothing to apply yet: export frames of ${mine.strips ? "one more strip" : "two strips"}`;
+}
+async function askLearned() {
+  const n = state.frame, name = state.scan?.name;
+  if (!name || pref("learn", false) !== true) { offer = null; if (name) drawLearned(); return; }
+  let said;
+  try { said = await json(`/api/frame/${n}/learned`); } catch { return; }
+  if (n !== state.frame || name !== state.scan.name || said.error) return;  // another frame or scan meanwhile: it asks for itself
+  offer = { ...said, n };
+  drawLearned();
+}
+window.addEventListener("optiscan:learn", askLearned);  // settings.js: switched on or off, or forgotten
+// The frame with `settings` in place of its corrections; the button Reset takes the step back.
+function resetTo(settings) {
+  const before = structuredClone(state.settings);
+  state.settings[state.frame] = clean(inPlace(settings));
+  changed(true);
+  undo = { kind: "reset", before, frame: state.frame };
+  updateUi();
+}
+let away = false;  // another window of the editor is shown
 function buildControls() {
   document.querySelectorAll("#dprev button").forEach((b) => (b.onclick = () => { state.dprev = b.dataset.v; updateUi(); requestRedraw(); detailView.request(0); }));
   $("preview").onclick = () => { state.preview = state.preview === "proof" ? "display" : "proof"; updateUi(); requestRedraw(); };
@@ -529,13 +577,9 @@ function buildControls() {
   $("rot-left").onclick = () => { cur().rotation = (cur().rotation + 270) % 360; changed(true); };
   $("rot-right").onclick = () => { cur().rotation = (cur().rotation + 90) % 360; changed(true); };
   $("reset").onclick = () => {
-    if (undo?.kind === "reset") { undoLast(); return; }
-    const before = structuredClone(state.settings);
-    state.settings[state.frame] = clean({ patch: cur().patch, rotation: cur().rotation });  // which way up it lies is no correction
-    changed(true);
-    undo = { kind: "reset", before, frame: state.frame };
-    updateUi();
+    if (undo?.kind === "reset") undoLast(); else resetTo({});
   };
+  document.querySelectorAll("#learned-seg button").forEach((b) => (b.onclick = () => { if (!b.classList.contains("on")) resetTo(b.dataset.v === "learned" ? offer.settings : {}); }));
   $("copy").onclick = () => {
     if (undo?.kind === "copy") { undoLast(); return; }
     const before = structuredClone(state.settings);
@@ -553,7 +597,8 @@ function buildControls() {
   window.addEventListener("blur", () => { held = null; setBefore(false); });
   window.addEventListener("resize", () => {  // tabs.js sends it too, when a window of the editor is shown
     resize();
-    if (hidden()) { state.scene = ""; return; }  // shown again: no fade from the picture of before
+    if (hidden()) { state.scene = ""; away = true; return; }  // shown again: no fade from the picture of before
+    if (away) { away = false; askLearned(); }  // frames may have been exported meanwhile
     updateNavigator();
     detailView.request();
     if (state.scan?.ready && !textures.get(state.frame)?.tex) bring(state.frame).catch((e) => { $("message").textContent = String(e); });
@@ -843,7 +888,7 @@ async function start() {
 // the Scan window shows (scanner.js, "optiscan:opened"): the pass stays on the screen and the new scan takes its
 // place, where loading the whole page anew made everything vanish and come back.
 async function openScan(want = 1) {  // want: the frame to show first
-  undo = null;  // what was kept belongs to the scan that was open
+  undo = offer = null;  // what was kept belongs to the scan that was open
   const mine = ++opening;
   if (state.scan) apart(true);
   let scan = await json("/api/scan");

@@ -27,6 +27,7 @@ from optiscan import atomic, editor8200i, framefind, frames, meter, models, stor
 from optiscan.picture import chain, colour, crop, defects, detail, develop, fill, negative, noise, sharpness, stripes  # noqa: E402
 import joins  # noqa: E402  (app/joins.py)
 import jsonfile  # noqa: E402  (app/jsonfile.py)
+import learn  # noqa: E402  (app/learn.py)
 import memory  # noqa: E402  (app/memory.py)
 import orient  # noqa: E402  (app/orient.py)
 import scanner  # noqa: E402  (app/scanner.py)
@@ -1308,6 +1309,37 @@ class Scan(Exports):
         picture = self.with_pass(lambda samples, data: negative.window(
             data, x0 + c0 * along, x0 + c1 * along, y0 + p0 * across, y0 + p1 * across, self.dpi, self.mirror, self.gains))
         return develop.density(picture, self.numbers, n), (c0 / cols, r0 / rows, c1 / cols, r1 / rows)
+
+    # ---- what is learned from the exports (app/learn.py) ----
+    def _tone(self, n: int) -> list:
+        return learn.tone(learn.sample(self.density[n]), self.numbers, n, self.look)
+
+    def learned(self, n: int) -> dict:
+        """What the person's exports say of frame `n`, for the button in Edit: {"on": whether the learning is switched on, "settings":
+        corrections on top of Auto or None, "frames" and "strips" they come from}. Nothing is changed by asking."""
+        if not learn.chosen(scanner.SCANS, scanner.PREFS_FILE):
+            return {"on": False, "settings": None, "frames": 0, "strips": 0}
+        known = learn.model(scanner.SCANS, self.film, self.model.key)
+        grain = jsonfile.read(scanner.SCANS / scanner.PREFS_FILE).get("grain") is True  # its slider is on the page
+        return {"on": True, "settings": known.start(self._tone(n), grain), "frames": len(known.examples), "strips": known.strips}
+
+    def exported(self, n: int, settings: dict, developed: bool) -> None:
+        """Frame `n` was written with `settings` (cleaned, before look()): an example to learn from, when the learning is on and
+        the scan lies in the scans folder (one opened from elsewhere may be someone else's). `developed`: as a picture. A DNG
+        alone holds the negative, for another program to develop: it says nothing of a frame nobody has corrected. Never a
+        reason for an export to fail."""
+        try:
+            if (self.dir.resolve().parent != scanner.SCANS.resolve() or not learn.chosen(scanner.SCANS, scanner.PREFS_FILE)
+                    or (not developed and learn.corrections(settings) == learn.NONE)):
+                return
+            strip = jsonfile.read(self.dir / "scan.json").get("of")
+            strip = strip if isinstance(strip, str) and strip else self.dir.name
+            label = self.labels[n - 1] if n <= len(self.labels) else n
+            auto = {"exposure": self.exposure, **self.numbers["frames"][n - 1]}
+            learn.add(scanner.SCANS, learn.example(f"{strip}/{label}", strip, self.film, self.model.key, self._tone(n), auto, settings))
+        except Exception:
+            import traceback
+            traceback.print_exc()
 
     def settings(self, n: int) -> dict:
         return chain.clean(self.edits.get(str(n)))

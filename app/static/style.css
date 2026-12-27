@@ -79,6 +79,10 @@ footer { display: flex; justify-content: space-between; align-items: center; pad
 .q-tick { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed var(--dim); }
 .q-num { width: 38px; text-align: right; color: #fff; }
 #histogram { display: block; width: 100%; height: 64px; margin: 6px 0 2px; border-radius: 4px; }
+#learned .field { margin-bottom: 2px; }
+#learned .note { margin: 0 0 4px; }
+#set-learn-now { margin: 0; }
+#set-learn-row-now[hidden] { display: none; }
 #histogram-note { height: 2.7em; overflow: hidden; margin: 0 0 4px; }  /* two lines, there or not: the sliders under it do not move while one of them is dragged */
 #curves-box { margin: 6px 0; }
 #curves-box canvas { display: block; margin: 6px auto; }

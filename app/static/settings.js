@@ -189,7 +189,7 @@ function drawFolder() {
 }
 // What the move could not read in the former folder (packaging/optiscan_app.py leave_documents): the next start tries again.
 function notCarried(f) {
-  const names = { "editor.json": "your settings", "scanner-calibration.json": "the scanner's calibration" };
+  const names = { "editor.json": "your settings", "scanner-calibration.json": "the scanner's calibration", "learned.jsonl": "what was learned from your exports" };
   const missed = (f.not_carried || []).map((n) => names[n]).filter(Boolean).join(" and ");
   return missed ? ` Not copied from there, because the files could not be read: ${missed}. If a cloud service keeps that folder, download it; the next start of the program tries again.` : "";
 }
@@ -295,6 +295,7 @@ export function openSettings() {
   $("set-passorder").value = pref("passorder", "both") === "forward" ? "forward" : "both";
   $("set-motorstep").value = pref("motorstep", "vendor") === "fine" ? "fine" : "vendor";
   $("set-updates").checked = pref("updates", true) !== false;
+  drawLearning();
   drawInfrared();
   drawMemory();
   drawGraphics();
@@ -328,6 +329,29 @@ function showInfrared() {
   $("set-infrared-mode-row").hidden = !on || !infrared.modes.length || (infrared.modes.length === 1 && infrared.modes[0] === mode);  // one way, and that is the one: nothing to choose
   $("set-infrared-dpi-row").hidden = !on || !infrared.modes.includes("separate") || mode !== "separate";  // of the separate pass only
 }
+// What is learned from the exports (General, "Being tried"; app/learn.py): the switch, off when not said, how much there is, and
+// Forget, asked for twice. main.js shows the button that applies it.
+async function drawLearning(method = "GET") {
+  const forget = $("set-learn-forget"), on = pref("learn", false) === true;
+  $("set-learn").checked = on;
+  let now = { frames: 0, strips: 0 };
+  try { now = await (await fetch("/api/learned", { method })).json(); } catch (e) { /* no answer: nothing to forget */ }
+  const many = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+  forget.textContent = "Forget";
+  forget.hidden = !now.frames;
+  $("set-learn-row-now").hidden = !on && !now.frames;
+  $("set-learn-now").textContent = !now.frames ? "Nothing learned yet: export some frames." : `Learned from ${many(now.frames, "exported frame")} of ${many(now.strips, "strip")}${now.strips < 2 ? ": of use from the second strip on." : "."}`;
+}
+$("set-learn").onchange = async () => {
+  await setPref("learn", $("set-learn").checked);
+  drawLearning();
+  window.dispatchEvent(new Event("optiscan:learn"));
+};
+$("set-learn-forget").onclick = async () => {
+  if ($("set-learn-forget").textContent === "Forget") { $("set-learn-forget").textContent = "Click again to forget"; return; }
+  await drawLearning("DELETE");
+  window.dispatchEvent(new Event("optiscan:learn"));
+};
 // The graphics card (General): shown where the dust repair can use one; "graphics" is read by app/dust.py before a repair.
 async function drawGraphics() {
   $("set-graphics").checked = pref("graphics", true) !== false;
