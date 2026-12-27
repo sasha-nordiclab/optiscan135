@@ -2,10 +2,17 @@
 scanner moves, lights or starts.
 
 `python -m optiscan.sp500 session --record Luke_U_idfile.bin`: from the switch to the switch, a step for every word typed
-(session.py). `--simulate` takes a scanner made of code (simulated.py) for either.
+(session.py). `--record` also takes the folder that Fujifilm's program keeps of the unit, `PARAM\\SCAN\\Luke<number>`. `--simulate`
+takes a scanner made of code (simulated.py) for either.
+
+`python -m optiscan.sp500 record PATH`: whose record that is, and what `session` would hand the scanner out of it. No scanner is
+touched.
 
 `python -m optiscan.sp500 read RECORDING` and `compare RECORDING RECORDING`: what Fujifilm's program said to a scanner, from a file of
-Wireshark's (capture.py). No scanner is touched."""
+Wireshark's (capture.py). No scanner is touched.
+
+`python -m optiscan.sp500 watch`: a page that shows a session while it goes on, and the earlier ones (watch.py). It only reads their
+folder."""
 
 from __future__ import annotations
 
@@ -71,6 +78,16 @@ def interruptible(session: Session):
         signal.signal(signal.SIGINT, before)
 
 
+def show_record(path: Path, out) -> int:
+    try:
+        record = find_record(path)
+    except (OSError, ValueError) as e:
+        print(f"The record cannot be read: {e}", file=out)
+        return 1
+    print(f"Unit {record.number}, set up {record.set_up}, counters {record.counters}", file=out)
+    return 0
+
+
 def run_session(args, open_pipes, faults: tuple, out, ask=input) -> int:
     def say(words):
         print(words, file=out, flush=True)
@@ -82,10 +99,10 @@ def run_session(args, open_pipes, faults: tuple, out, ask=input) -> int:
         return 1
     more, held = {}, awake()
     if args.simulate:
-        from .simulated import COUNTERS, SET_UP, Paced, Scanner
+        from .simulated import COUNTERS, NUMBER, SET_UP, Paced, Scanner
         scanner = Scanner()
         open_pipes, held = Paced(scanner, args.speed).open, contextlib.nullcontext()
-        record, more, typed = record or UnitRecord(COUNTERS, SET_UP), {"sleep": lambda seconds: None}, ask
+        record, more, typed = record or UnitRecord(COUNTERS, SET_UP, NUMBER), {"sleep": lambda seconds: None}, ask
 
         def ask(prompt):
             line = typed(prompt)
@@ -99,10 +116,10 @@ def run_session(args, open_pipes, faults: tuple, out, ask=input) -> int:
     session = Session(open_pipes, args.folder / f"{datetime.now():%Y%m%d-%H%M%S-%f}", say, record, **more)
     say(f"Everything is kept in {session.folder}")
     if args.simulate:
-        say(f"A scanner made of code, its time {args.speed:g} times as fast. `insert` puts a strip of six frames into it")
+        session.say(f"A scanner made of code, its time {args.speed:g} times as fast. `insert` puts a strip of six frames into it")
     try:
         with held, interruptible(session):
-            session.begin()
+            session.begin(args.resume)
             return converse(session, ask)
     except faults as e:
         say(str(e))
@@ -117,13 +134,23 @@ def main(argv: list[str] | None = None, out=sys.stdout, ask=input) -> int:
         from .capture import main as recording
         return recording(argv, out)
     parser = argparse.ArgumentParser(prog="python -m optiscan.sp500", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["status", "session"])
+    parser.add_argument("command", choices=["status", "session", "record", "watch"])
+    parser.add_argument("path", type=Path, nargs="?", help="record: the unit's file or folder")
     parser.add_argument("--simulate", action="store_true", help="a scanner made of code, not the one on USB")
     parser.add_argument("--speed", type=float, default=20.0, help="of the time of that scanner in a session")
     parser.add_argument("--log", action="store_true", help="status: print every message")
-    parser.add_argument("--record", type=Path, help="session: the unit's own Luke_U_idfile.bin, for the step init")
-    parser.add_argument("--folder", type=Path, default=Path("local/sp500"), help="session: where its folder goes (local/sp500)")
+    parser.add_argument("--record", type=Path, help="session: the unit's own Luke_U_idfile.bin or its folder of Fujifilm's program, for the step init")
+    parser.add_argument("--resume", type=Path, help="session: the folder of an earlier one that left the scanner on and calibrated, to go on from there")
+    parser.add_argument("--folder", type=Path, default=Path("local/sp500"), help="session: where its folder goes; watch: where the sessions are (local/sp500)")
+    parser.add_argument("--port", type=int, default=8157, help="watch: of the page, on this computer only")
     args = parser.parse_args(argv)
+    if (args.command == "record") != (args.path is not None):
+        parser.error("`record` takes the unit's file or folder, and nothing else does")
+    if args.command == "record":
+        return show_record(args.path, out)
+    if args.command == "watch":
+        from .watch import watch
+        return watch(args.folder, args.port, out)
     faults = (LinkError, ScannerError, BlockError, OSError)
     if args.command == "session" and args.simulate:
         return run_session(args, None, faults, out, ask)
@@ -133,6 +160,7 @@ def main(argv: list[str] | None = None, out=sys.stdout, ask=input) -> int:
         scanner = Scanner()
         return status(Client(Link(scanner, scanner.clock), log=log), out)
     from optiscan.core.libusb import LibusbNotFound
+
     from .usb import NotFound, Usb
     if args.command == "session":
         return run_session(args, lambda: (Usb.open(), time.monotonic), (*faults, NotFound, LibusbNotFound), out, ask)

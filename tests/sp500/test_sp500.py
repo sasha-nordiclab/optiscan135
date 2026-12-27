@@ -25,6 +25,7 @@ from optiscan.sp500.message import Message
 from optiscan.sp500.simulated import (
     COUNTERS,
     MEMORY,
+    NUMBER,
     SET_UP,
     Protest,
     Scanner,
@@ -33,7 +34,7 @@ from optiscan.sp500.simulated import (
 from optiscan.sp500.transcript import Transcript
 
 NOON = datetime(2026, 12, 27, 12, 0, 5)
-UNIT = r.UnitRecord(COUNTERS, SET_UP)
+UNIT = r.UnitRecord(COUNTERS, SET_UP, NUMBER)
 
 
 class Pipes:
@@ -358,7 +359,7 @@ class OnAScanner(unittest.TestCase):
             c.ask(m.INITIALISE, r.initialise(UNIT), seconds=60)
             c.tell(m.MAIN, m.ENGINE_START, r.engine_start())
         c.listen(140)
-        self.assertEqual((scanner.given, scanner.errors, scanner.memory), (UNIT, [], {}))
+        self.assertEqual((scanner.given, scanner.errors, scanner.memory), (r.UnitRecord(COUNTERS, SET_UP), [], {}))
         self.assertEqual(r.UnitRecord.from_file(self.files[r.UNIT_FILE]), UNIT)
         states = [r.State.unpack(n.body) for n in c.notices if n.code == m.STATE]
         self.assertEqual([(s.carrier_known, s.ready) for s in states], [(False, False), (True, False), (True, True)])

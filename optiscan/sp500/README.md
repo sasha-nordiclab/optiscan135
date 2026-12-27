@@ -15,7 +15,7 @@ from the shots by [`honeycomb.py`](../picture/honeycomb.py). The editor does not
 
 | File | What it is |
 |---|---|
-| `__main__.py` | The command line, `python -m optiscan.sp500`: `status`, `session`, `read` and `compare` of recordings; `--simulate` takes the scanner made of code. |
+| `__main__.py` | The command line, `python -m optiscan.sp500`: `status`, `session`, `record` (whose record a file or folder is), `read` and `compare` of recordings; `--simulate` takes the scanner made of code. |
 | `blocks.py` | Blocks: how the SP-500 hands over a picture or a file. |
 | `capture.py` | Recordings of an SP-500's USB traffic read back. |
 | `client.py` | This side of the exchange: requests and their replies, blocks, and an answer at once to whatever the scanner asks. |
@@ -26,6 +26,7 @@ from the shots by [`honeycomb.py`](../picture/honeycomb.py). The editor does not
 | `session.py` | One session with an SP-500, from the switch to the switch. |
 | `simulated.py` | A Frontier SP-500 made of code, for the tests and for trying a command without the scanner. |
 | `transcript.py` | Every byte of an exchange with an SP-500, as it goes over the pipes. |
+| `watch.py`, `watch.html` | A page that shows a session while it goes on; it only reads the session's folder. |
 | `usb.py` | The SP-500's USB pipes through libusb. |
 
 The tests: [tests/sp500](../../tests/README.md#sp500).

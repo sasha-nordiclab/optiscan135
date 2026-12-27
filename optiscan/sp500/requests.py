@@ -16,6 +16,7 @@ from . import message as m
 from .blocks import Area, areas
 
 UNIT_FILE = "Luke_U_idfile.bin"
+SETUP_FILE, COUNTERS_FILE = "SETUP_INFO.BIN", "SCAN_OPE_TIME.BIN"  # what Fujifilm's program makes of it, in PARAM\\SCAN\\Luke<number>
 UNIT_FILE_SIZE = 7112
 
 
@@ -45,18 +46,23 @@ def carrier_feed(full: int = 3810, half: int = 1940) -> bytes:
     return _body(m.CARRIER, "HHI", full, half, 0)
 
 
-def mode(first: int) -> bytes:
-    """`first` is 0 before INITIALISE and 1 after the calibration; the other words are Fujifilm's for the 135 mask."""
-    return _body(m.MAIN, "IIHH", first, 1, 1, 0)
+NEGATIVE, POSITIVE, BLACK_AND_WHITE = 1, 2, 3  # kinds of film. [code]; only the first is in a recording
+
+
+def mode(film: int) -> bytes:
+    """`film` is 0 before INITIALISE, and a kind of film after the calibration; the other words are Fujifilm's for the 135 mask."""
+    return _body(m.MAIN, "IIHH", film, 1, 1, 0)
 
 
 @dataclass(frozen=True)
 class UnitRecord:
     """What the scanner is handed back in INITIALISE: its own four counters and the day it was set up. They are in the file
-    the scanner gives at every start (UNIT_FILE), so a unit's record comes from its last file. What it does with zeros is
-    not known, and they are not sent."""
+    the scanner gives at every start (UNIT_FILE), so a unit's record comes from its last file, or from the two that
+    Fujifilm's program makes of it (SETUP_FILE, COUNTERS_FILE). What it does with zeros is not known, and they are not sent.
+    `number` is the unit's own, for telling whose record it is."""
     counters: tuple[int, int, int, int]
     set_up: date
+    number: int | None = None
 
     @classmethod
     def from_file(cls, data: bytes) -> UnitRecord:
@@ -67,7 +73,26 @@ class UnitRecord:
             set_up = date(year, month, day)
         except ValueError:
             raise ValueError(f"no day of setting up in this {UNIT_FILE}: {data[0x1C:0x20].hex()}") from None
-        return cls(struct.unpack_from(">4I", data, 0x1BA4), set_up)
+        return cls(struct.unpack_from(">4I", data, 0x1BA4), set_up, int.from_bytes(data[:4], "big"))
+
+    @classmethod
+    def from_program(cls, setup: bytes, counters: bytes) -> UnitRecord:
+        """Out of the two files of Fujifilm's program: the same fields, with the bytes in the order of a PC. The layout is
+        sp500-native's (its page UNIT_IDFILE), who laid the files of three units beside the scanner's own."""
+        if len(setup) < 16 or len(counters) != 16:
+            raise ValueError(f"{SETUP_FILE} has 16 bytes and {COUNTERS_FILE} 16, these have {len(setup)} and {len(counters)}")
+        number, *days = struct.unpack_from("<I4s4s4s", setup)  # sent from the factory, set up, first used
+        dates = []
+        for day in days:
+            try:
+                dates.append(None if day in (bytes(4), b"\xff" * 4) else date(*struct.unpack("<HBB", day)))
+            except ValueError:
+                raise ValueError(f"no date in {SETUP_FILE}: {day.hex()}; it is laid out otherwise than is known") from None
+        if dates[1] is None:
+            raise ValueError(f"no day of setting up in this {SETUP_FILE}")
+        if counters in (bytes(16), b"\xff" * 16):
+            raise ValueError(f"no counters in this {COUNTERS_FILE}")
+        return cls(struct.unpack("<4I", counters), dates[1], number)
 
 
 def initialise(unit: UnitRecord) -> bytes:
@@ -100,17 +125,17 @@ LIVE_SIZE = (121, 181)      # pixels, one byte each
 PREVIEW_SIZE = (241, 384)   # pixels, red, green, blue, two bytes each
 
 
-def live_start() -> bytes:
-    return _body(m.MAIN, "9I", 0x110, 1, 4, 6, *LIVE_SIZE, 58, 7, 0)
+def live_start(film: int = NEGATIVE) -> bytes:
+    return _body(m.MAIN, "9I", 0x110, film, 4, 6, *LIVE_SIZE, 58, 7, 0)
 
 
-def preview() -> bytes:
-    return _body(m.MAIN, "15I", 0x207, 1, 8, 0, *PREVIEW_SIZE, 148, 30, 1752, 325, 0x0F, 571, 30, 906, 325)
+def preview(film: int = NEGATIVE) -> bytes:
+    return _body(m.MAIN, "15I", 0x207, film, 8, 0, *PREVIEW_SIZE, 148, 30, 1752, 325, 0x0F, 571, 30, 906, 325)
 
 
-def focus(frames: int) -> bytes:
+def focus(frames: int, film: int = NEGATIVE) -> bytes:
     """Before the fine scans, on frame `frames`, the last one: the strip then goes back frame by frame."""
-    return _body(m.MAIN, "6I", 58, 0x0F, 1, frames, 0, 0)
+    return _body(m.MAIN, "6I", 58, 0x0F, film, frames, 0, 0)
 
 
 FULL_WINDOW = (148, 118, 1752, 1300)   # x, y, width, height on the sensor: Fujifilm's for the 135 mask, 3502 x 5198 pixels of four shots

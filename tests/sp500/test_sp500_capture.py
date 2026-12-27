@@ -27,7 +27,7 @@ from optiscan.sp500.link import (
     Header,
 )
 from optiscan.sp500.session import Session
-from optiscan.sp500.simulated import COUNTERS, SET_UP, Paced, Scanner
+from optiscan.sp500.simulated import COUNTERS, NUMBER, SET_UP, Paced, Scanner
 
 TRACE = json.loads((Path(__file__).parent / "sp500_trace.json").read_text(encoding="utf-8"))["messages"]
 DESCRIPTOR = bytes.fromhex("120100020000004b") + struct.pack("<HH", 0x04CB, 0x6121) + bytes(6)
@@ -147,7 +147,7 @@ class TheRecordedExchange(Files):
 class ASession(Files):
     def setUp(self):
         super().setUp()
-        self.session = Session(Paced(Scanner(), 1e6).open, self.folder / "s", lambda words: None, r.UnitRecord(COUNTERS, SET_UP), sleep=lambda seconds: None)
+        self.session = Session(Paced(Scanner(), 1e6).open, self.folder / "s", lambda words: None, r.UnitRecord(COUNTERS, SET_UP, NUMBER), sleep=lambda seconds: None)
         self.addCleanup(self.session.close)
         self.session.begin()
 

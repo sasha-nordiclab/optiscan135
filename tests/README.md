@@ -150,6 +150,7 @@ in the table below: `tooling/test_docs.py` fails when it is missing there.
 | `test_sp500.py` | The layers of the driver one by one, and together on the scanner made of code. |
 | `test_sp500_capture.py` | Recordings of USB traffic read back: USBPcap, usbmon, a session of our own. |
 | `test_sp500_session.py` | A whole session on the scanner made of code, and what becomes of it when something goes wrong. |
+| `test_sp500_watch.py` | The page that shows a session: what it reads, and whom it answers. |
 | `test_sp500_trace.py` | What the driver sends against the recorded exchange of Fujifilm's program, byte for byte. |
 
 `sp500_trace.json` is the exchange of Fujifilm's program with a scanner ([docs/sp500.md](../docs/sp500.md)).

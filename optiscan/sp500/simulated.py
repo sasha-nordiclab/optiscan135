@@ -46,16 +46,17 @@ FILE_TIME = 15.0
 NO_LINK, OUT_OF_TURN, MEMORY_FULL = 0x14B4, 0x3201, 0x3205
 MEMORY = 24         # areas held before a scan finds no room; a real one's room is not known
 PULSES = 345        # of the carrier's motor from frame to frame
-COUNTERS, SET_UP = (1200, 340, 5, 678), date(2006, 4, 3)  # of this made-up unit
+COUNTERS, SET_UP, NUMBER = (1200, 340, 5, 678), date(2006, 4, 3), 0x112233  # of this made-up unit
 
 
 class Protest(AssertionError):
     pass
 
 
-def unit_file(counters=COUNTERS, set_up=SET_UP) -> bytes:
-    """A file of the size and with the two places this driver reads; the rest, a real unit's calibration, is zeros."""
+def unit_file(counters=COUNTERS, set_up=SET_UP, number=NUMBER) -> bytes:
+    """A file of the size and with the three places this driver reads; the rest, a real unit's calibration, is zeros."""
     data = bytearray(requests.UNIT_FILE_SIZE)
+    struct.pack_into(">I", data, 0, number)
     struct.pack_into(">HBB", data, 0x1C, set_up.year, set_up.month, set_up.day)
     struct.pack_into(">4I", data, 0x1BA4, *counters)
     return bytes(data)
@@ -101,7 +102,7 @@ class Scanner:
         self.carrier_on = self.initialised = False
         self.errors: list[int] = []        # numbers of the messages it showed
         self.told_time: list = []
-        self.unit = requests.UnitRecord(COUNTERS, SET_UP)
+        self.unit = requests.UnitRecord(COUNTERS, SET_UP, NUMBER)
         self.given: requests.UnitRecord | None = None
         self.memory: dict[int, dict[int, bytes]] = {}  # tag: the blocks not let go yet, by their numbers from 1
         self.power = self.ready = self.calibrated = self.live = self.placed = self.focused = False
@@ -109,6 +110,7 @@ class Scanner:
         self.film, self.stage = 0, 1       # requests.FILM; State.stage
         self.frames = 0                    # on the strip put in
         self.dense: set[int] = set()       # frames whose preview has a second picture
+        self.marks_last = True             # a real one did not with a whole roll
         self.scans: list[requests.Fine] = []
         self.shots: Callable[[requests.Fine], list[bytes]] = flat_shots
         self.left: bytes | None = None     # a block a program that is gone had asked for
@@ -189,6 +191,11 @@ class Scanner:
     def _present(self) -> None:
         if self.gone_until is not None:
             raise Disconnected("the scanner is gone from USB")
+
+    def another_program(self) -> None:
+        """The program at the other end begins anew and counts its messages from 1; the scanner goes on with its own count. A real one
+        took that, 2026-12-27."""
+        self._expected = [1, 1, 1, 1]
 
     def _begin(self) -> None:
         self._out, self._data, self._unanswered = deque(), deque(), deque()
@@ -310,7 +317,7 @@ class Scanner:
             return
         self.power = True
         self.say(m.CARRIER, m.CLOCK, m.TIME, undelivered=lambda: self._show(NO_LINK))
-        self._after(5.5, lambda: self._reply(message, struct.pack(">HHI", m.MAIN, m.SCAN_PROGRAM, 0) + bytes(68)))
+        self._after(5.5, lambda: self._reply(message, struct.pack(">HHII", m.MAIN, m.SCAN_PROGRAM, 0, NUMBER) + bytes(64)))
 
     def _carrier_on(self, message: Message) -> None:
         if any(message.body[4:]):
@@ -466,7 +473,7 @@ class Scanner:
             for at in (0x10, 0x2C) if number in self.dense else (0x10,):
                 body[at:at + 28] = self._area([pixel * (width * height)], words=(496, 299, -2))
             struct.pack_into(">I", body, 0x16C, 2 if number in self.dense else 0)
-            struct.pack_into(">IH", body, 0x180, number == self.frames, 1647 + PULSES * (number - 1))
+            struct.pack_into(">IH", body, 0x180, self.marks_last and number == self.frames, 1647 + PULSES * (number - 1))
             self.previewed = number
             self.say(m.MAIN, m.SCAN_PROGRAM, m.PREVIEW_DONE, bytes(body))
             if number < self.frames:

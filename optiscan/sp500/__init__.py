@@ -1,6 +1,6 @@
 """The Fujifilm Frontier SP-500 (USB 04cb:6121): a scanner that talks in messages, not in registers.
 
-Being written (docs/sp500.md: what is known, where each fact comes from, the plan); nothing here has run on a scanner.
+Being written (docs/sp500.md: what is known, where each fact comes from, the plan). It ran on a scanner on 2026-12-27.
 From the wire up: `usb.py` the endpoints, `link.py` four numbered channels over them, `message.py` the messages of
 channel 0 and who they are for, `guard.py` what may be sent at all, `blocks.py` the pictures and files of channels 1 and
 2, `requests.py` the bodies of the requests and replies, `client.py` all of it together, `simulated.py` a scanner made

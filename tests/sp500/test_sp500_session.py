@@ -1,8 +1,11 @@
 """A whole session with a Frontier SP-500 (optiscan/sp500/session.py) on the scanner made of code, and what becomes of it when
 something goes wrong. No scanner is needed."""
 
+import contextlib
 import io
 import json
+import shutil
+import struct
 import tempfile
 import threading
 import unittest
@@ -14,10 +17,26 @@ from optiscan.sp500 import __main__ as command
 from optiscan.sp500 import link as l
 from optiscan.sp500 import message as m
 from optiscan.sp500 import requests as r
-from optiscan.sp500.session import NotNow, Session, Stopped, Trouble, converse
-from optiscan.sp500.simulated import COUNTERS, SET_UP, Paced, Scanner
+from optiscan.sp500.session import (
+    NotNow,
+    Session,
+    Stopped,
+    Trouble,
+    converse,
+    find_record,
+)
+from optiscan.sp500.simulated import COUNTERS, NUMBER, SET_UP, Paced, Scanner, unit_file
 
-UNIT = r.UnitRecord(COUNTERS, SET_UP)
+UNIT = r.UnitRecord(COUNTERS, SET_UP, NUMBER)
+
+
+def of_program(folder, number=NUMBER, prefix=f"{NUMBER}_", days=((2005, 11, 25), (SET_UP.year, SET_UP.month, SET_UP.day), None), counters=COUNTERS):
+    """The two files Fujifilm's program would make of this unit's record, in a PC's order of bytes."""
+    folder.mkdir(parents=True)
+    dates = b"".join(struct.pack("<HBB", *day) if day else b"\xff" * 4 for day in days)
+    (folder / f"{prefix}{r.SETUP_FILE}").write_bytes(struct.pack("<I", number) + dates)
+    (folder / f"{prefix}{r.COUNTERS_FILE}").write_bytes(struct.pack("<4I", *counters))
+    return folder
 SMALL = (148, 118, 240, 40)
 TO_THE_LIGHT = ("start", "power", "init", "calibrate")
 
@@ -118,12 +137,129 @@ class ASession(unittest.TestCase):
         self.assertFalse(self.scanner.power)
 
     def test_the_record_of_another_unit(self):
-        s = self.session(record=r.UnitRecord(COUNTERS, date(2011, 1, 1)))
+        """Told by its number before anything is sent; and by the scanner's own file, should the number be right and the day not."""
+        for number in (NUMBER + 1, None):
+            with self.subTest(number):
+                s = self.session(record=r.UnitRecord(COUNTERS, SET_UP, number))
+                s.run("start")
+                s.run("power")
+                with self.assertRaisesRegex(NotNow, f"and this is unit {NUMBER}"):
+                    s.run("init")
+                self.assertEqual((self.scanner.given, s.halted), (None, None))
+                s.run("off")
+                s.close()
+                shutil.rmtree(self.folder)
+        s = self.session(record=r.UnitRecord(COUNTERS, date(2011, 1, 1), NUMBER))
         s.run("start")
         s.run("power")
         with self.assertRaisesRegex(Trouble, "another unit"):
             s.run("init")
         s.run("off")
+
+    def test_a_roll_whose_last_frame_is_not_called_the_last(self):
+        self.scanner = Scanner()
+        self.scanner.marks_last = False
+        s = self.upto("film", "preview", "focus", scanner=self.scanner, frames=5)
+        self.assertEqual((s.halted, len(s.previews)), (None, 5))
+        s.run("fine", 5, shots=1)
+
+    def test_a_second_preview_opens_the_last_frames_again(self):
+        s = self.upto("film", "preview", "focus", frames=4)
+        s.run("fine", 1, shots=1)
+        with self.assertRaises(NotNow):
+            s.run("fine", 4, shots=1)
+        with self.assertRaises(NotNow):
+            s.run("preview")
+        s.run("preview", again=True)
+        with self.assertRaises(NotNow):  # the focus is to be found anew
+            s.run("fine", 4, shots=1)
+        s.run("focus")
+        s.run("fine", 4, shots=1)
+        self.assertEqual((s.halted, sorted(s.previews)), (None, [1, 2, 3, 4]))
+
+    def test_a_strip_put_in_too_early_is_taken_once_the_message_has_gone(self):
+        s = self.upto()
+        scanner = self.scanner
+        s.client.aside(lambda: (scanner.insert(2), scanner._after(0.95, lambda: scanner._show(0xF016)),
+                                scanner._after(8, lambda: scanner.say(m.MAIN, m.SCAN_PROGRAM, m.MESSAGE_CLEAR, struct.pack(">4H", m.CARRIER, m.SCAN_PROGRAM, 0x3400, 0xF016)))))
+        for _ in range(20):
+            s.client.listen(0.1)
+        s.run("film")
+        self.assertEqual((s.halted, s.shown), (None, {}))
+
+    def test_a_strip_that_was_there_before_the_session(self):
+        first = self.upto("film", "eject")
+        first.close()
+        self.scanner.film, self.scanner.frames = 3, 2
+        one, self.folder = self.folder, self.folder.with_name("second")
+        self.scanner.another_program()
+        s = self.session(self.scanner, begin=False)
+        s.begin(one)
+        s.run("film", there=True)
+        s.run("preview")
+        self.assertEqual((s.halted, sorted(s.previews)), (None, [1, 2]))
+
+    def test_the_next_session_knows_the_last_state_and_calibrates(self):
+        first = self.upto("film", "eject")
+        first.close()
+        one, last = self.folder, first.state
+        for name in ("second", "third"):  # the second hears nothing, and the third asks further back
+            self.folder = self.folder.with_name(name)
+            self.scanner.another_program()
+            s = self.session(self.scanner, begin=False)
+            s.begin(one)
+            self.assertEqual((s.halted, s.state), (None, last))
+            if name == "second":
+                s.close()
+                one = self.folder
+        s.run("calibrate")
+        self.assertIsNone(s.halted)
+
+    def test_black_and_white_is_told_and_taken_back(self):
+        s = self.upto()
+        told = []
+        ask = s.client.ask
+        with mock.patch.object(s.client, "ask", side_effect=lambda code, body=None, *more: told.append((code, body)) or ask(code, body, *more)):
+            for kind in (r.BLACK_AND_WHITE, r.NEGATIVE):
+                s.client.aside(lambda: self.scanner.insert(2))
+                s.run("film", kind=kind)
+                s.run("preview")
+                s.run("eject")
+        self.assertEqual([body for code, body in told if code == m.MODE], [r.mode(3), r.mode(1)])
+        self.assertEqual([body for code, body in told if code == m.LIVE_START], [r.live_start(3), r.live_start(1)])
+
+    def test_another_session_goes_on_with_the_film_inside(self):
+        first = self.upto("film", "preview", frames=4)
+        first.halted = "preview: a fault of this side"
+        first.close()
+        one, self.folder = self.folder, self.folder.with_name("second")
+        self.scanner.another_program()
+        second = self.session(self.scanner, begin=False)
+        second.begin(one)
+        self.assertEqual((second.halted, second.number, sorted(second.previews)), (None, NUMBER, [1, 2, 3, 4]))
+        second.run("focus")
+        second.run("fine", 4, shots=1)
+        second.close()
+        two, self.folder = self.folder, self.folder.with_name("third")
+        self.scanner.another_program()
+        third = self.session(self.scanner, begin=False)
+        third.begin(two)
+        with self.assertRaises(NotNow):
+            third.run("fine", 99)
+        third.run("fine", 3, shots=1)
+        third.run("eject")
+        third.client.aside(lambda: self.scanner.insert(2))
+        third.run("film")
+        third.run("preview")
+        self.assertEqual(sorted(third.previews), [1, 2])
+        third.run("eject")
+        third.run("off")
+        third.close()
+        three, self.folder = self.folder, self.folder.with_name("fourth")
+        self.scanner.another_program()
+        fourth = self.session(self.scanner, begin=False)
+        fourth.begin(three)
+        self.assertIn("did not leave the scanner on", fourth.halted)
 
     def test_a_scanner_that_ran_already_is_only_given_its_film_back_and_switched_off(self):
         s = self.session(Scanner(application=True))
@@ -213,6 +349,62 @@ class ASession(unittest.TestCase):
         s._keep("../../elsewhere.bin", b"x")
         s._keep("C:\\elsewhere.bin", b"y")
         self.assertEqual(((self.folder / "elsewhere.bin").read_bytes(), (self.folder / "elsewhere-2.bin").read_bytes()), (b"x", b"y"))
+
+
+class TheRecord(unittest.TestCase):
+    """What Fujifilm's program keeps of a unit, read out of its folder."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.scan = Path(folder.name) / "SCAN"
+
+    def test_the_folder_says_the_same_as_the_scanners_own_file(self):
+        self.assertEqual(find_record(of_program(self.scan / f"Luke{NUMBER}")), UNIT)
+        self.assertEqual(find_record(self.scan), UNIT)  # the one unit in it
+        (self.scan / r.UNIT_FILE).write_bytes(unit_file())
+        self.assertEqual(find_record(self.scan / r.UNIT_FILE), UNIT)
+
+    def test_names_without_the_number_and_in_small_letters(self):
+        folder = of_program(self.scan / "copy", prefix="")
+        for path in list(folder.iterdir()):
+            path.rename(path.with_name(path.name.lower()))
+        self.assertEqual(find_record(folder), UNIT)
+
+    def test_several_units_are_not_chosen_between(self):
+        for number in (NUMBER, NUMBER + 1):
+            of_program(self.scan / f"Luke{number}", number, f"{number}_")
+        with self.assertRaisesRegex(ValueError, f"several units.*Luke{NUMBER}, Luke{NUMBER + 1}"):
+            find_record(self.scan)
+
+    def test_what_is_not_taken(self):
+        ones, zeros = (0xFFFFFFFF,) * 4, (0,) * 4
+        named = {"named for another": {"number": NUMBER + 1}, "laid out otherwise": {"days": ((2005, 25, 11), (2006, 4, 3), None)},
+                 "no day of setting up": {"days": ((2005, 11, 25), None, None)}, "no counters": {"counters": zeros}, "no counters in": {"counters": ones}}
+        for i, (words, more) in enumerate(named.items()):
+            with self.subTest(words), self.assertRaisesRegex(ValueError, words):
+                find_record(of_program(self.scan / f"{i}", **more))
+        cut = of_program(self.scan / "cut")
+        (cut / f"{NUMBER}_{r.COUNTERS_FILE}").write_bytes(bytes(12))
+        with self.assertRaisesRegex(ValueError, "these have 16 and 12"):
+            find_record(cut)
+        (cut / f"{NUMBER}_{r.COUNTERS_FILE}").unlink()
+        with self.assertRaisesRegex(ValueError, "no SETUP_INFO.BIN with"):
+            find_record(cut)
+
+    def test_the_command(self):
+        folder, out = of_program(self.scan / f"Luke{NUMBER}"), io.StringIO()
+        self.assertEqual(command.main(["record", str(folder)], out), 0)
+        self.assertEqual(out.getvalue(), f"Unit {NUMBER}, set up 2006-04-03, counters (1200, 340, 5, 678)\n")
+        self.assertEqual(command.main(["record", str(self.scan / "nowhere")], out), 1)
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            command.main(["record"], out)
+
+    def test_a_session_begun_with_the_folder_reaches_the_light(self):
+        folder, out, lines = of_program(self.scan / f"Luke{NUMBER}"), io.StringIO(), iter(("start", "power", "init", "off", "quit"))
+        code = command.main(["session", "--simulate", "--speed", "20000", "--folder", str(self.scan.parent / "s"), "--record", str(folder)], out, lambda prompt: next(lines))
+        self.assertEqual(code, 0)
+        self.assertIn("Ready. Next: calibrate", out.getvalue())
 
 
 class Typed(unittest.TestCase):

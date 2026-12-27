@@ -328,7 +328,7 @@ holder with a motor as the 135 does, and the 8200i and 8300i, whose holder is pu
 ## Add a scanner of another maker
 
 The Fujifilm Frontier SP-500 has gone the first half of this way: a driver in `optiscan/sp500/` and its notes
-([sp500.md](sp500.md)). It has not met a scanner, and the editor does not know it. The rest is read from the code, not tried.
+([sp500.md](sp500.md)). It ran on a scanner on 2026-12-27; the editor does not know it. The rest is read from the code, not tried.
 
 **What is known:**
 

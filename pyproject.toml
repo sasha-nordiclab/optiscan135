@@ -48,5 +48,8 @@ optiscan = "optiscan.__main__:main"
 [tool.setuptools.dynamic]
 version = {attr = "optiscan.__version__"}
 
+[tool.setuptools.package-data]
+"optiscan.sp500" = ["watch.html"]
+
 [tool.setuptools.packages.find]
 include = ["optiscan", "optiscan.*"]

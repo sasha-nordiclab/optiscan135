@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>SP-500 session</title>
+<style>
+/* The colours are the editor's (app/static/shared/look.css). */
+:root { color-scheme: dark; --bg: #282828; --panel: #2f2f2f; --well: #1c1c1c; --line: #3c3c3c; --dim: #9a9a9a; --text: #d0d0d0; --hi: #f2f2f2; --go: #ffd60a; --bad: #ff7b6b; --ok: #8fbf7a; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; overflow-x: clip; }
+header, main > section { padding: 14px clamp(16px, 3vw, 32px); }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; background: var(--well); }
+h1 { margin: 0; font-size: 20px; color: var(--hi); }
+h2 { margin: 0 0 10px; font-size: 15px; color: var(--hi); }
+select { margin-left: auto; max-width: 100%; min-height: 32px; padding: 4px 8px; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 5px; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--go); outline-offset: 2px; }
+.dim { color: var(--dim); }
+.chip { padding: 1px 9px; border-radius: 10px; background: var(--line); color: var(--hi); font-size: 13px; }
+.chip.live { background: var(--go); color: #1c1c1c; }
+.chip.bad { background: var(--bad); color: #1c1c1c; }
+#steps { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; margin: 0; padding: 0; list-style: none; }
+#steps li { padding: 7px 4px 6px; border-top: 4px solid var(--line); color: var(--dim); font-size: 13px; }
+#steps small { display: block; min-height: 18px; font-size: 12px; font-variant-numeric: tabular-nums; }
+#steps .done { border-color: var(--ok); color: var(--text); }
+#steps .under { border-color: var(--go); color: var(--hi); font-weight: 600; }
+#steps .halted { border-color: var(--bad); color: var(--bad); }
+#now { background: var(--panel); }
+#now p { margin: 0; }
+#what { font-size: 22px; line-height: 1.25; color: var(--hi); overflow-wrap: anywhere; }
+#what.bad { color: var(--bad); }
+#facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px 18px; margin: 14px 0 0; }
+#facts dt { color: var(--dim); font-size: 13px; }
+#facts dd { margin: 0; color: var(--hi); overflow-wrap: anywhere; }
+#frames { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 16px 12px; }
+#frames button { display: block; width: 100%; padding: 0; border: 0; background: var(--well); }
+#frames img { display: block; width: 100%; aspect-ratio: 2 / 3; object-fit: contain; }
+#frames p { margin: 5px 0 0; font-size: 13px; }
+#frames b { color: var(--hi); }
+.light { display: grid; grid-template-columns: 1em 1fr 3em; gap: 1px 6px; align-items: center; margin-top: 4px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.light i { height: 5px; background: var(--c); }
+.light span:last-child, .light .n { text-align: right; }
+#log { height: 300px; margin: 0; padding: 10px 12px; overflow: auto; background: var(--well); font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+#log time { color: var(--dim); margin-right: 8px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.tabs button { min-height: 32px; padding: 4px 12px; background: none; border: 1px solid var(--line); border-radius: 5px; }
+.tabs [aria-pressed=true] { background: var(--line); color: var(--hi); }
+dialog { max-width: 96vw; max-height: 96vh; padding: 0; border: 0; background: #000; color: var(--text); }
+dialog::backdrop { background: #000c; }
+dialog img { display: block; max-width: 96vw; max-height: calc(96vh - 44px); }
+dialog p { margin: 0; padding: 10px 14px; }
+@media (max-width: 620px) { #steps { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>SP-500</h1>
+  <span id="unit" class="dim"></span>
+  <span id="alive" class="chip" role="status"></span>
+  <span id="simulated" class="chip" hidden>Simulated scanner</span>
+  <select id="session" aria-label="Session"></select>
+</header>
+<main>
+  <section><ol id="steps"></ol></section>
+  <section id="now">
+    <p id="what">Waiting for the first session</p>
+    <p id="when" class="dim"></p>
+    <dl id="facts"></dl>
+  </section>
+  <section id="pictures" hidden>
+    <h2>Frames</h2>
+    <div id="frames"></div>
+    <p class="dim">Each colour is stretched by itself to be looked at. The files hold the scanner's own numbers.</p>
+  </section>
+  <section>
+    <div class="tabs">
+      <button id="said" aria-pressed="true">What happened</button>
+      <button id="messages" aria-pressed="false">Every message</button>
+    </div>
+    <div id="log" tabindex="0"></div>
+    <p class="dim">This page only reads the session's folder and cannot send anything to the scanner.<br><span id="folder"></span></p>
+  </section>
+</main>
+<dialog id="large"><img alt=""><p></p></dialog>
+<script>
+{
+const $ = id => document.getElementById(id);
+const STEP = { start: "Starting the scanner's program", power: "Switching on the scanner and the carrier", init: "Handing over the unit's record, warming the light",
+  calibrate: "Calibrating without film", film: "Taking the strip in", preview: "Previewing the frames", focus: "Focusing", fine: "Scanning a frame",
+  eject: "Giving the strip back", off: "Switching off" };
+const make = (tag, text, name) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (name) e.className = name; return e; };
+const time = s => s == null ? "" : s < 60 ? `${s.toFixed(s < 10 ? 1 : 0)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
+let chosen = null, kind = "said", drawn = {}, told = null;
+
+// Draws a part of the page only when what it shows has changed, so that a picture or a selection is not lost every second.
+const when = (part, value, draw) => { const now = JSON.stringify(value); if (drawn[part] !== now) { drawn[part] = now; draw(value); } };
+
+function look(t) {
+  told = t;
+  when("sessions", [t.sessions, t.session, chosen], () => {
+    $("session").replaceChildren(new Option("The newest session", "", !chosen, !chosen),
+      ...t.sessions.map(name => new Option(name.replace(/^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d).*/, "$1-$2-$3 $4:$5:$6"), name, name === chosen, name === chosen)));
+  });
+  $("folder").textContent = t.folder;
+  if (!t.session) return;
+  const quiet = t.now - t.last, over = t.closed || (t.halted && !t.step);
+  $("unit").textContent = t.unit ? `unit ${t.unit}` : "";
+  $("simulated").hidden = !t.simulated;
+  $("alive").textContent = t.closed ? "Ended" : t.halted ? "Halted" : t.step ? (quiet > 300 ? "No news from it" : "Working") : "Waiting for the next step";
+  $("alive").className = "chip" + (t.closed ? "" : t.halted ? " bad" : t.step ? " live" : "");
+  when("steps", t.steps.map(s => [s.name, s.how, s.how === "under way" ? time(Math.floor(s.seconds + quiet)) : time(s.seconds)]), steps => {
+    $("steps").replaceChildren(...steps.map(([name, how, took]) => {
+      const li = make("li", name, how.split(" ")[0]);
+      li.append(make("small", how === "not now" ? "not now" : took));
+      if (how === "under way") li.setAttribute("aria-current", "step");
+      return li;
+    }));
+  });
+  const last = t.said.at(-1);
+  $("what").textContent = t.halted && !t.closed ? t.halted : t.step ? STEP[t.step] : last ? last.words : "The session has begun";
+  $("what").className = t.halted && !t.closed ? "bad" : "";
+  $("when").textContent = (t.step && last ? `${last.words}. ` : "") + (over ? "" : `Last sign of life ${Math.round(quiet) < 60 ? `${Math.max(0, Math.round(quiet))} s` : time(quiet)} ago`);
+  when("facts", [t.carrier, t.light, t.film, t.programs], ([carrier, light, film, programs]) => {
+    const facts = [["Carrier", carrier], ["Light", light && light.replace("light ", "")], ["Film", film], ["Programs in the scanner", programs && programs.join(", ")]];
+    $("facts").replaceChildren(...facts.filter(f => f[1]).map(([name, value]) => { const d = make("div"); d.append(make("dt", name), make("dd", value)); return d; }));
+  });
+  when("pictures", [t.session, t.pictures], ([session, pictures]) => {
+    $("pictures").hidden = !pictures.length;
+    $("frames").replaceChildren(...pictures.map(p => card(session, p.picture, `Frame ${p.frame}`, p.what + (p.strip > 1 ? `, strip ${p.strip}` : ""), p.asked)));
+  });
+  const lines = kind === "said" ? t.said : t.messages;
+  when("log", [t.session, kind, lines.length, lines.at(-1)], () => {
+    const log = $("log"), below = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+    log.replaceChildren(...lines.map(l => { const d = make("div"); d.append(make("time", l.at), l.words); return d; }));
+    if (below) log.scrollTop = log.scrollHeight;
+  });
+}
+
+function card(session, picture, name, what, asked) {
+  const box = make("div"), title = make("p");
+  title.append(make("b", name), ` ${what}`);
+  if (picture) {
+    const img = make("img"), open = make("button");
+    img.src = `/picture?${new URLSearchParams({ session, name: picture })}`;
+    img.alt = `${name}, ${what}`;
+    img.loading = "lazy";
+    open.append(img);
+    open.onclick = () => { const [large, words] = $("large").children; large.src = img.src; large.alt = img.alt; words.textContent = `${name}, ${what}`; $("large").showModal(); };
+    box.append(open);
+  }
+  box.append(title);
+  if (asked) {
+    const more = [`${asked.size.join(" x ")}`, `${asked.shots} shot${asked.shots > 1 ? "s" : ""}`, `${asked.seconds} s`, asked.refocus ? "" : "not refocused", asked.focus_offset ? `focus ${asked.focus_offset / 100} mm` : "",
+      asked.shift ? `shifted ${asked.shift / 100} mm` : ""];
+    box.append(make("p", more.filter(Boolean).join(", "), "dim"));
+    const light = make("div", null, "light");
+    asked.light.forEach((value, i) => {
+      const bar = make("i");
+      bar.style.cssText = `width:${value / 40}%;--c:${["#e5604d", "#6fb35c", "#5b8fe0"][i]}`;
+      light.append(make("span", "RGB"[i]), bar, make("span", value, "n"));
+    });
+    light.title = "The light asked for, 0 to 4000";
+    box.append(light);
+  }
+  return box;
+}
+
+async function ask() {
+  try {
+    const answer = await fetch(`/state?${new URLSearchParams(chosen ? { session: chosen } : {})}`);
+    look(await answer.json());
+  } catch {
+    $("alive").textContent = "This page's program has ended";
+    $("alive").className = "chip bad";
+  }
+  setTimeout(ask, 1000);
+}
+$("session").onchange = e => { chosen = e.target.value || null; };
+for (const id of ["said", "messages"]) $(id).onclick = () => {
+  kind = id;
+  for (const other of ["said", "messages"]) $(other).setAttribute("aria-pressed", other === id);
+  if (told) look(told);
+  $("log").scrollTop = $("log").scrollHeight;
+};
+$("large").onclick = () => $("large").close();
+ask();
+}
+</script>
+</body>
+</html>
