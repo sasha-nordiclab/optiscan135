@@ -142,6 +142,12 @@ class Client:
         self._log(f"> {message}")
         self.link.send(MESSAGES, message.pack())
 
+    def host(self, wanted: int) -> None:
+        """Tell the scanner that one more object is on this side, and answer for it from now on."""
+        if wanted not in self.HOSTED:
+            self.HOSTED = (*self.HOSTED, wanted)  # this client's own, not the class's
+            self.notify(wanted)
+
     def notify(self, *objects: int) -> None:
         self.send(Message(m.ROUTER, m.OUR_GATEWAY, m.NOTIFY, m.pack_objects(*objects)))
 

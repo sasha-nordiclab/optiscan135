@@ -224,6 +224,40 @@ class ASession(unittest.TestCase):
         with self.assertRaisesRegex(NotNow, "the scanner measured"):
             s.run("calibrate")
 
+    def test_the_grey_pixels_come_as_a_file_and_are_counted(self):
+        s = self.upto()
+        s.run("measure", "grey")
+        self.assertEqual((s.measured["grey"], (self.folder / r.GREY_FILE).stat().st_size), ((3, 1, 0), 4404))
+        self.assertTrue(self.heard("Found:   3 + 1 + 0 grey pixels"))
+        found = next(a["found"] for tool in s.sheet()["tools"] for a in tool["actions"] if a["step"] == "measure grey")
+        self.assertEqual(found, {"values": [3, 1, 0]})
+
+    def test_a_frame_straight_from_the_sensor_and_the_mode_left_after_it(self):
+        s = self.upto("calibrate")
+        s.run("sensor", "blue", 20)
+        s.run("currents", "negative", None, None, 65, None)
+        s.run("sensor", "blue", 20)
+        self.assertEqual((s.maintenance, self.scanner.maintenance, self.scanner.frames, "calibrate" in s.done), (False, 0, None, False))
+        first, second = (r.frame_samples((self.folder / f"sensor-0{n}-blue-20ms.bin").read_bytes(), 1548) for n in (1, 2))
+        self.assertEqual((len(first), len(first[0]), first[774][1050], second[774][1050]), (1548, 2100, LEDS[2], 65))  # the current times 20 ms / 20
+        self.assertEqual((self.folder / "sensor-02-blue-20ms.pgm").stat().st_size, len(b"P5 2100 1548 1023\n") + 2 * 2100 * 1548)
+        self.assertTrue(self.heard(f"the middle 600 x 120: mean {LEDS[2]:.1f}"))
+        for wrong, why in ((("white", 20), "sensor red"), (("blue", 600), "1 to 511")):
+            with self.assertRaisesRegex(NotNow, why):
+                s.run("sensor", *wrong)
+        s.run("calibrate")
+        s.run("off")
+
+    def test_the_mode_is_left_when_a_frame_fails_and_before_the_switch(self):
+        s = self.upto()
+        self.scanner._HANDLERS = {**self.scanner._HANDLERS, m.FRAME_GET: lambda scanner, message: scanner._to_maintenance(message, 3)}
+        with self.assertRaisesRegex(r.ScannerError, "status 0x3"):
+            s.run("sensor", "red", 10)
+        self.assertEqual((s.maintenance, self.scanner.maintenance, self.scanner.frames), (False, 0, None))
+        self.scanner.maintenance = s.maintenance = 2  # as if leaving had failed
+        s.run("off")
+        self.assertEqual((s.maintenance, self.scanner.maintenance, self.scanner.power), (False, 0, False))
+
     def test_what_was_measured_is_in_the_sheet(self):
         s = self.upto(scanner=self.masks_out())
         s.run("measure", "leds")

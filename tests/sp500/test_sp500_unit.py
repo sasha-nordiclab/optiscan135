@@ -190,7 +190,8 @@ class Shown(unittest.TestCase):
     def test_of_the_menus_requests_only_the_calibration_two_measurements_and_the_sessions_currents_can_be_sent(self):
         """What keeps or moves is not in the guard's list, so none of it can go out by a slip."""
         named = {0x3390, 0x3391, 0x33BB, 0x3384, 0x33C6, 0x33BE, 0x33BF, 0x33C0, 0x33C1, 0x338F, 0x338E, 0x312C, 0x312E, 0x312F, 0x33BC, 0x338C}
-        sent = {m.MEASURE_LEDS, m.MEASURE_DRAIN, m.SET_LEDS, m.MEASURE_OFFSET, m.MEASURE_DARK}
+        frames = {m.FRAMES_BEGIN, m.FRAME_GET, m.FRAMES_END}
+        sent = {m.MEASURE_LEDS, m.MEASURE_DRAIN, m.SET_LEDS, m.MEASURE_OFFSET, m.MEASURE_DARK, m.MEASURE_GREY, *frames}
         self.assertEqual(set(guard._REQUESTS) & named, sent)
         self.assertIn(m.CALIBRATE, guard._REQUESTS)
         for code in sorted(named - sent):
@@ -261,5 +262,5 @@ class AsData(unittest.TestCase):
         self.assertEqual([need for need in leds if service.met(need, new, False) is False], [service.JUST_ON, service.WARM, service.CARRIER])
         self.assertEqual({service.met(need, None) for need in drain}, {None})
         told = {action["step"]: action["ready"] for tool in service.sheet(state=ready, just_on=True)["tools"] for action in tool["actions"]}
-        self.assertEqual(told, {"calibrate": True, "measure dark": True, "measure leds": True, "currents": None, "table": None, "measure drain": False, "measure offset": True})
+        self.assertEqual(told, {"calibrate": True, "measure dark": True, "measure leds": True, "currents": None, "table": None, "measure drain": False, "measure grey": True, "measure offset": True, "sensor": None})
 

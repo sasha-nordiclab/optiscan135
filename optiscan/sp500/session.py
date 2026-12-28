@@ -15,8 +15,10 @@ import json
 import re
 import shlex
 import struct
+import sys
 import threading
 import time
+from array import array
 from collections.abc import Callable
 from dataclasses import asdict
 from datetime import datetime
@@ -48,9 +50,12 @@ init                hand the unit its own record back, take its files, warm the 
 calibrate           45 s, no film inside
 currents SET mA...  negative or slide with four numbers (red green blue infrared), live with three; `-` leaves a light as it is.
                     Until the next init or the switch; the scanner keeps nothing for good. After init, no film inside. Sent to no scanner yet
+sensor LIGHT MS     one frame straight from the sensor: red, green, blue, infrared or all, a shot of MS ms (1 to 511); `--set slide|live`,
+                    `--corrections N`. The scanner's maintenance mode is entered for it and left again; calibrate again after it.
+                    After init, no film inside. Sent to no scanner yet
 table               the currents the lights flash with now, as their board tells them; changes nothing, and may be asked after a refusal too
-measure WHAT        leds (22 s), drain (masks out of the carrier first), offset or dark: the scanner finds them again and tells; then only eject and off.
-                    offset and dark were sent to no scanner yet.
+measure WHAT        leds (22 s), drain (masks out of the carrier first), offset, dark or grey: the scanner finds them again and tells; then only eject and off.
+                    offset, dark and grey were sent to no scanner yet; grey leaves the list it found as a file in the session's folder.
                     Refused with nothing sent when the scanner's state is not what the measurement needs; `measure drain anyway` asks all the same
 film                wait for a strip, then take it in up to the first frame
 preview             preview every frame of the strip
@@ -149,6 +154,8 @@ class Session:
         self._fines = 0
         self.kind: int | None = None                    # of film, as the scanner was told last; None: not by this session
         self.currents: dict[str, tuple[int | None, ...]] = {}  # what `currents` set, in tenths of a mA, by requests.SETS
+        self.maintenance = False  # the scanner is in its maintenance mode, which has to be left before anything else
+        self.shots = 0            # frames taken straight from the sensor
         self.table: dict[str, tuple[int, ...]] = {}  # what `table` read last, in tenths of a mA, by requests.SETS
         self.measured: dict[str, tuple[int, ...]] = {}  # what the scanner found in `measure`, by requests.MEASURES
         self._went_on = False                           # from an earlier session, whose steps this one did not see
@@ -261,6 +268,11 @@ class Session:
         self._transcript = self._pipes = None
 
     def close(self) -> None:
+        if self.maintenance and not self.gone:  # never leave the scanner in its maintenance mode
+            try:
+                self._leave_maintenance()
+            except Exception as e:  # noqa: BLE001
+                self.say(f"The maintenance mode could not be left ({e or type(e).__name__}): switch the scanner off by its own switch")
         self._disconnect()
         self._write("--- closed")
         with self._writing:
@@ -535,6 +547,17 @@ class Session:
             kept = unit.read(self.folder)
         except (ValueError, OSError):
             kept = None
+        if what == "grey":
+            try:
+                found = unit.grey_lists((self.folder / r.GREY_FILE).read_bytes())
+            except (OSError, struct.error):
+                raise Trouble(f"the scanner did not give {r.GREY_FILE}, or not whole") from None
+            numbers = self.measured[what] = tuple(len(listed) for listed in found)
+            self.say("  Found:   {} + {} + {} grey pixels".format(*numbers))
+            self.say("  It kept: {} + {} + {}".format(*(len(listed) for listed in kept.grey)) + f", of {kept.grey_day or 'a day not kept'}"
+                     if kept else "  What it kept before was not read")
+            self.say(f"The list is {r.GREY_FILE} in the session's folder; the scanner was not told to keep it. The lens is left where the search put it. Next: off")
+            return
         if what == "dark":
             self.say("The dark table was taken again, for this session only. Next: measure, or off")
             return
@@ -553,6 +576,66 @@ class Session:
         self.say(f"  Found:   {words(numbers)}")
         self.say(f"  It kept: {words(mine)}, of {day or 'a day not kept'}" if kept else "  What it kept before was not read")
         self.say("The scanner was not told to keep what it found. Next: measure, or off")
+
+    def _sensor(self, light: str = "", ms: int = 0, currents: str = "negative", corrections: int = 0) -> None:
+        """One frame straight from the sensor with one light (requests.frames), kept as it came and as a picture. The main object
+        takes this only in its maintenance mode, in which it refuses the calibration, film, scans and the switching off; so the
+        mode is entered here, with the engine alone told, and left again whatever happens in between. Leaving, the main object
+        goes through what it does when a carrier is put on, and may want the calibration again: that step is undone here.
+        Read out of the programs (docs/sp500.md, "The maintenance mode from end to end"); sent to no scanner."""
+        if light not in r.LIGHTS or currents not in r.CURRENT_SETS:
+            raise NotNow("it is `sensor red|green|blue|infrared|all MS`, and `--set negative|slide|live`")
+        self._need("init")
+        self._no_film()
+        if self.kind is not None:
+            raise NotNow("only before a strip was taken in: the main object takes the mode in no other state")
+        try:
+            body = r.frames(light, ms, currents, corrections)
+        except ValueError as e:
+            raise NotNow(str(e)) from None
+        with self.client.step("sensor"):
+            self.client.host(m.MAINTENANCE_PROGRAM)  # the replies about frames go there
+            self._ask(m.MAINTENANCE_MODE, r.maintenance(True), 20)
+            self.maintenance = True
+            try:
+                r.check_status(self.client.request(m.MAIN, m.FRAMES_BEGIN, body, 60))
+                try:
+                    until = self.client.link.clock() + 30
+                    while (area := r.frame_area(self.client.request(m.MAIN, m.FRAME_GET, r.plain(), 60))) is None:
+                        if self.client.link.clock() >= until:
+                            raise Timeout("no frame from the sensor in 30 s")
+                        self.client.listen(0.5)
+                    data = self.client.read(area)
+                finally:
+                    r.check_status(self.client.request(m.MAIN, m.FRAMES_END, r.plain(), 60))
+            finally:
+                self._leave_maintenance()
+        self.done.discard("calibrate")
+        self.shots += 1
+        name = f"sensor-{self.shots:02}-{light}-{ms}ms"
+        (self.folder / f"{name}.bin").write_bytes(data)
+        lines = r.frame_samples(data, r.SENSOR_LINES[0], signed=not corrections & 4)
+        low = min(map(min, lines))
+        with (self.folder / f"{name}.pgm").open("wb") as picture:  # a grey picture any viewer opens, the lowest sample as black
+            picture.write(f"P5 {r.SENSOR_WIDTH} {len(lines)} 1023\n".encode())
+            for line in lines:
+                shifted = array("H", [value - low for value in line])
+                if sys.byteorder == "little":
+                    shifted.byteswap()
+                picture.write(shifted.tobytes())
+        middle = [value for line in lines[len(lines) // 2 - 60:len(lines) // 2 + 60] for value in line[r.SENSOR_WIDTH // 2 - 300:r.SENSOR_WIDTH // 2 + 300]]
+        self.say(f"A frame of {r.SENSOR_WIDTH} x {len(lines)}, {light}, {ms} ms: {name}.bin and .pgm. Samples {low} to {max(map(max, lines))}; "
+                 f"the middle 600 x 120: mean {sum(middle) / len(middle):.1f}, {min(middle)} to {max(middle)}")
+        self.say("The maintenance mode is left. Next: sensor, currents, or calibrate")
+
+    def _leave_maintenance(self) -> None:
+        """0x312b {0}. Without it the engine stays in the mode until the power switch, and the main object refuses to switch off."""
+        if not self.maintenance:
+            return
+        with self.client.step("sensor"):
+            r.check_status(self.client.request(m.MAIN, m.MAINTENANCE_MODE, r.maintenance(False), 60))
+        self.maintenance = False
+        self.client.listen(1)  # the carrier's files may be offered again
 
     def _table(self) -> None:
         """The currents in the working table of the lights' board (requests.table), which is what `currents` writes, what
@@ -714,6 +797,7 @@ class Session:
 
     def _eject(self) -> None:
         self._on()
+        self._leave_maintenance()
         with self.client.step("eject"):
             self._ask(m.EJECT, seconds=30)
         self.client.listen(1)
@@ -730,6 +814,7 @@ class Session:
     def _off(self) -> None:
         self._on()
         self._no_film()
+        self._leave_maintenance()
         if "init" in self.done or self.halted:
             with self.client.step("eject"):
                 self.client.tell(m.MAIN, m.ENGINE_STOP, r.engine_stop())
@@ -741,7 +826,7 @@ class Session:
 
 
 STEPS = {"start": Session._start, "power": Session._power, "init": Session._init, "calibrate": Session._calibrate,
-         "measure": Session._measure, "currents": Session._currents, "table": Session._table, "film": Session._film,
+         "measure": Session._measure, "currents": Session._currents, "table": Session._table, "sensor": Session._sensor, "film": Session._film,
          "preview": Session._preview, "focus": Session._focus, "fine": Session._fine, "eject": Session._eject, "off": Session._off}
 
 
@@ -755,6 +840,15 @@ class _Parser(argparse.ArgumentParser):
 
     def error(self, message):
         raise NotNow(message)
+
+
+def sensor_parser() -> argparse.ArgumentParser:
+    parser = _Parser(prog="sensor", description="One frame straight from the sensor.")
+    parser.add_argument("light", choices=tuple(r.LIGHTS))
+    parser.add_argument("ms", type=int, help="the time of a shot, 1 to 511")
+    parser.add_argument("--set", choices=tuple(r.CURRENT_SETS), default="negative", help="which set of LED currents")
+    parser.add_argument("--corrections", type=int, default=0, help="the scanner's own: 1 dark, 2 grey pixels, 4 density table, 8 bright")
+    return parser
 
 
 def fine_parser() -> argparse.ArgumentParser:
@@ -809,6 +903,9 @@ def converse(session: Session, ask: Callable[[str], str] = input) -> int:
                 settings["window"] = tuple(settings["window"])
                 settings["light"] = settings["light"] and tuple(settings["light"])
                 session.run("fine", **settings)
+            elif name == "sensor":
+                wanted = sensor_parser().parse_args(args)
+                session.run("sensor", wanted.light, wanted.ms, currents=wanted.set, corrections=wanted.corrections)
             elif name == "currents":
                 try:
                     session.run("currents", *args[:1], *(None if word == "-" else round(float(word) * 10) for word in args[1:]))

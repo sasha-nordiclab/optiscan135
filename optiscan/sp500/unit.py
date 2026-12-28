@@ -53,6 +53,18 @@ class Fault:
                 "words": in_words(self.code).split(": ", 1)[1], "fujifilm": fujifilm(self.code)}
 
 
+def grey_lists(data: bytes, at: int = 0) -> tuple[tuple[tuple[int, int], ...], ...]:
+    """The three lists of grey pixels that begin four bytes (a day) after `at`: in the unit's record, and in the file the
+    scanner offers after its own search (requests.GREY_FILE), which by Fujifilm's program is that stretch of the record."""
+    grey, at = [], at + 4
+    for places in GREY_LISTS:
+        pairs = struct.unpack_from(f">{2 * places}H", data, at)
+        listed = zip(pairs[::2], pairs[1::2], strict=True)
+        grey.append(tuple(pair for pair in listed if pair not in ((0xFFFF, 0xFFFF), (0, 0))))
+        at += 4 * places
+    return tuple(grey)
+
+
 @dataclass(frozen=True)
 class Record:
     """Every field of `Luke_U_idfile.bin`. A day is None where the scanner holds none."""
@@ -92,17 +104,11 @@ class Record:
             except ValueError:
                 when = None
             faults.append(Fault(when, code))
-        grey, at = [], GREY + 4
-        for places in GREY_LISTS:
-            pairs = struct.unpack_from(f">{2 * places}H", data, at)
-            listed = zip(pairs[::2], pairs[1::2], strict=True)
-            grey.append(tuple(pair for pair in listed if pair not in ((0xFFFF, 0xFFFF), (0, 0))))
-            at += 4 * places
         return cls(
             number=int.from_bytes(data[:4], "big"), shipped=_day(data, SHIPPED),
             optics=struct.unpack_from(">I", data, OPTICS)[0], optics_day=_day(data, OPTICS + 4), set_up=_day(data, SET_UP),
             leds=struct.unpack_from(">7H", data, LEDS), leds_day=_day(data, LEDS + 14),
-            faults=tuple(faults), grey=tuple(grey), grey_day=_day(data, GREY),
+            faults=tuple(faults), grey=grey_lists(data, GREY), grey_day=_day(data, GREY),
             negative=data[NEGATIVE + 4:NEGATIVE + 4 + PROFILE], negative_day=_day(data, NEGATIVE),
             positive=data[POSITIVE + 4:POSITIVE + 4 + PROFILE], positive_day=_day(data, POSITIVE),
             counters=struct.unpack_from(">4I", data, COUNTERS),

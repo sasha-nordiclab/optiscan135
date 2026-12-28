@@ -31,8 +31,9 @@ ROUTER = 0x0002         # on both sides
 
 EVERYTHING = 0xFFFF     # in a RESOLVE: tell all you have
 
+MAINTENANCE_PROGRAM = 0x3102  # Fujifilm's; the main object sends the replies about frames straight from the sensor there, whoever asked
 OBJECTS = {
-    SCAN_PROGRAM: "scan program", CLOCK: "clock", HELPER: "helper", OUR_GATEWAY: "our gateway", MAIN: "main", ENGINE: "engine",
+    MAINTENANCE_PROGRAM: "maintenance program", SCAN_PROGRAM: "scan program", CLOCK: "clock", HELPER: "helper", OUR_GATEWAY: "our gateway", MAIN: "main", ENGINE: "engine",
     CARRIER: "carrier", LOADER: "loader", LOADER_START: "loader start", CLOCK_CLIENT: "clock client", LOGGER: "logger",
     GATEWAY: "gateway", ROUTER: "router",
 }
@@ -55,6 +56,9 @@ CARRIER_FEED, CARRIER_ON = 0x3440, 0x3493
 STATE, PREVIEW_DONE, STRIP_END, MESSAGE_SHOW, MESSAGE_CLEAR = 0xB105, 0xB10E, 0xB11E, 0xB129, 0xB12A
 ENGINE_STOP, ENGINE_START = 0xB389, 0xB38A
 MEASURE_LEDS, MEASURE_DRAIN = 0x3384, 0x33C0   # to the engine, handed on by the main object; read out of the programs. The first ran once on a scanner
+# The scanner's maintenance mode and frames straight from the sensor in it; read out of the programs, sent to no scanner
+MAINTENANCE_MODE, FRAMES_BEGIN, FRAME_GET, FRAMES_END = 0x312B, 0x312C, 0x312E, 0x312F
+MEASURE_GREY = 0x338E     # the engine looks for grey pixels and offers the list as a file; read out of the programs, sent to no scanner
 MEASURE_OFFSET, MEASURE_DARK = 0x338F, 0x3390   # parts of what CALIBRATE does, asked for one by one; read out of the programs, sent to no scanner
 READ_LEDS = 0x3399        # the lights' board tells the currents it flashes with; read out of the programs, sent to no scanner
 SET_LEDS = 0x33BC         # to the engine by the main object: LED currents until the next initialising; read out of the programs, sent to no scanner
@@ -69,7 +73,8 @@ CODES = {
     STATE: "state", PREVIEW_DONE: "preview done", STRIP_END: "strip end", MESSAGE_SHOW: "message", MESSAGE_CLEAR: "message cleared",
     ENGINE_STOP: "engine stop", ENGINE_START: "engine start", LOG_NOTICE: "log notice",
     MEASURE_LEDS: "measure LEDs", MEASURE_DRAIN: "measure drain", SET_LEDS: "set LED currents", READ_LEDS: "read LED currents",
-    MEASURE_OFFSET: "measure offset", MEASURE_DARK: "measure dark",
+    MAINTENANCE_MODE: "maintenance mode", FRAMES_BEGIN: "sensor frames begin", FRAME_GET: "sensor frame", FRAMES_END: "sensor frames end",
+    MEASURE_GREY: "measure grey pixels", MEASURE_OFFSET: "measure offset", MEASURE_DARK: "measure dark",
 }
 
 

@@ -231,12 +231,12 @@ class Guard(unittest.TestCase):
                 self.refused(Message(m.SCAN_PROGRAM, m.ENGINE, code, r.measure()))
                 self.refused(Message(m.SCAN_PROGRAM, m.MAIN, code, r.measure() + bytes(4)))
                 self.refused(Message(m.SCAN_PROGRAM, m.MAIN, code, r.plain()))
-        for code in (0x33BE, 0x33BF, 0x33C1, 0x33C6, 0x33BB, 0x338C, 0x338E, 0x3391, 0x312B, 0x312C):
+        for code in (0x33BE, 0x33BF, 0x33C1, 0x33C6, 0x33BB, 0x338C, 0x3391, 0x312D):
             with self.subTest(f"{code:04x}"):  # what would keep, set or move: no step has them
                 self.refused(Message(m.SCAN_PROGRAM, m.MAIN, code, r.measure()))
 
     def test_the_offset_the_dark_table_and_the_table_of_currents_are_asked_for_as_fujifilm_does(self):
-        for code, step, body in ((m.MEASURE_OFFSET, "measure", "3101330100000000"), (m.MEASURE_DARK, "measure", "31013301001f0000"), (m.READ_LEDS, "table", "31013301")):
+        for code, step, body in ((m.MEASURE_OFFSET, "measure", "3101330100000000"), (m.MEASURE_DARK, "measure", "31013301001f0000"), (m.MEASURE_GREY, "measure", "3101330100010000"), (m.READ_LEDS, "table", "31013301")):
             asked = Message(m.SCAN_PROGRAM, m.MAIN, code, r.measure(code))
             self.assertEqual(asked.body.hex(), body)
             self.assertTrue(self.goes(asked, {step}))
@@ -244,6 +244,36 @@ class Guard(unittest.TestCase):
             self.refused(Message(m.SCAN_PROGRAM, m.MAIN, code, r.measure(code) + bytes(2)), {step})
         reply = Message(m.MAIN, m.SCAN_PROGRAM, m.reply_to(m.READ_LEDS), struct.pack(">14H", m.ENGINE, m.SCAN_PROGRAM, 4, 3, 2, 1, 8, 7, 6, 5, 11, 10, 9, 0))
         self.assertEqual(r.table(reply), {"negative": (1, 2, 3, 4), "slide": (5, 6, 7, 8), "live": (9, 10, 11)})
+
+    def test_frames_from_the_sensor_go_in_their_own_step_and_the_mode_can_always_be_left(self):
+        begin = Message(m.SCAN_PROGRAM, m.MAIN, m.FRAMES_BEGIN, r.frames("blue", 18))
+        self.assertEqual(begin.body.hex(), "31013201" + "".join(f"{w:08x}" for w in (0, 0, 0, 2100, 1548, 1, 0, 0, 1, 0, 0, 18, 0, 2)))
+        enter, leave = (Message(m.SCAN_PROGRAM, m.MAIN, m.MAINTENANCE_MODE, r.maintenance(on)) for on in (True, False))
+        self.assertEqual((enter.body.hex(), leave.body.hex()), ("3101320100000002", "3101320100000000"))
+        for asked in (begin, enter, Message(m.SCAN_PROGRAM, m.MAIN, m.FRAME_GET, r.plain()), Message(m.SCAN_PROGRAM, m.MAIN, m.FRAMES_END, r.plain())):
+            self.assertTrue(self.goes(asked, {"sensor"}))
+            self.refused(asked, self.ALL - {"sensor"})
+        for steps in ({"sensor"}, {"eject"}, {"off"}):
+            self.assertTrue(self.goes(leave, steps))
+        self.refused(leave, {"film"})
+        self.refused(Message(m.SCAN_PROGRAM, m.MAIN, m.MAINTENANCE_MODE, struct.pack(">2HI", m.SCAN_PROGRAM, m.MAIN, 1)), {"sensor"})
+        words = list(struct.unpack(">14I", begin.body[4:]))
+        for at, wrong in ((0, 16), (3, 2000), (4, 387), (5, 0), (8, 0), (11, 512), (11, 0), (13, 5)):
+            changed = [*words]
+            changed[at] = wrong
+            self.refused(Message(m.SCAN_PROGRAM, m.MAIN, m.FRAMES_BEGIN, struct.pack(">2H14I", m.SCAN_PROGRAM, m.MAIN, *changed)), {"sensor"})
+        for wrong in (("blue", 0), ("blue", 512)):
+            with self.assertRaises(ValueError):
+                r.frames(*wrong)
+
+    def test_the_samples_of_a_frame(self):
+        word = struct.pack(">I", 5 | 1023 << 10 | 512 << 20)
+        self.assertEqual([list(line) for line in r.frame_samples(word * 4, 2, width=6)], [[5, -1, -512, 5, -1, -512]] * 2)
+        self.assertEqual(list(r.frame_samples(word * 2, 1, signed=False, width=5)[0]), [5, 1023, 512, 5, 1023])
+        with self.assertRaisesRegex(r.ScannerError, "need 8"):
+            r.frame_samples(word, 1, width=6)
+        with self.assertRaisesRegex(r.ScannerError, "top bits"):
+            r.frame_samples(b"\xff" * 8, 1, width=6)
 
     def test_currents_go_in_their_own_step_and_never_over_fujifilms_limits(self):
         body = r.currents(negative=(127, None, 200, None), live=(10, 11, None))

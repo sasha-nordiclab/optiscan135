@@ -53,6 +53,7 @@ class Protest(AssertionError):
     pass
 
 
+REFUSED_IN_MAINTENANCE = (m.CALIBRATE, m.TAKE_FILM, m.PREVIEW, m.FOCUS, m.FINE, m.POWER_OFF, m.RUNNING_LOG)
 LEDS, DRAIN = (70, 150, 130, 120, 10, 14, 10), (100, 160)   # made up, as kept in the record; a measurement finds each one higher
 
 
@@ -120,6 +121,8 @@ class Scanner:
         self.measures: list[int] = []      # the codes of the measurements it made
         self.measure_fails = 0             # the status of the next measurement
         self.masks = True                  # in the carrier
+        self.maintenance = 0               # its maintenance mode, as it was entered
+        self.frames: tuple | None = None   # what frames straight from the sensor were asked for
         self.table = [*LEDS[:4], *LEDS[:4], *LEDS[4:]]  # the currents its lights flash with: negatives, slides, the live picture
         self.shots: Callable[[requests.Fine], list[bytes]] = flat_shots
         self.left: bytes | None = None     # a block a program that is gone had asked for
@@ -297,6 +300,9 @@ class Scanner:
             handler = self._HANDLERS.get(code)
             if handler is None:
                 raise Protest(f"nothing is known to happen on {message}")
+            if self.maintenance and code in REFUSED_IN_MAINTENANCE:
+                self._status(message, 1)  # the main object does nothing of it in the mode
+                return
             handler(self, message)
 
     def _versions(self, message: Message) -> None:
@@ -408,7 +414,7 @@ class Scanner:
         that it is found with the masks out is Fujifilm's word, not seen."""
         if message.body != requests.measure(message.code):
             raise Protest(f"a measurement not asked for as Fujifilm's program does: {message}")
-        kept = {m.MEASURE_LEDS: LEDS, m.MEASURE_DRAIN: DRAIN, m.MEASURE_OFFSET: (63,), m.MEASURE_DARK: (-1,)}[message.code]
+        kept = {m.MEASURE_LEDS: LEDS, m.MEASURE_DRAIN: DRAIN, m.MEASURE_OFFSET: (63,), m.MEASURE_DARK: (-1,), m.MEASURE_GREY: (-1,)}[message.code]
         refused = message.code == m.MEASURE_DRAIN and self.masks and self.ready and not self.film and not self.measure_fails
         status = 0xFFFF if refused else self.measure_fails or int(not self.ready or bool(self.film))
         found = [0] * len(kept) if status else [value + 1 for value in kept]
@@ -420,8 +426,54 @@ class Scanner:
             if refused:
                 self.table[2] = 87  # the search set the blue by itself and does not put it back when it fails
                 self._show(0xF4B5, m.ENGINE)
-            self._reply(message, struct.pack(f">{3 + len(found)}H", m.ENGINE, m.SCAN_PROGRAM, status, *found) + bytes(2 * (len(found) == 2)))
+            answer = struct.pack(f">{3 + len(found)}H", m.ENGINE, m.SCAN_PROGRAM, status, *found) + bytes(2 * (len(found) == 2))
+            if not status and message.code == m.MEASURE_GREY:  # the list goes up as a file before the reply
+                self.table = [*LEDS[:4], *LEDS[:4], *LEDS[4:]]
+                listed = struct.pack(">4x6H", 10, 20, 30, 40, 50, 60).ljust(4 + 4 * 500, b"\xff") + struct.pack(">2H", 7, 8).ljust(4 * 600, b"\xff")
+                self._offer(requests.GREY_FILE, listed, lambda: self._reply(message, answer), lambda: self._reply(message, answer[:4] + b"\xff\xff\0\0"))
+                return
+            self._reply(message, answer)
         self._after(21.0 if refused else 0.1 if status else 21.6 if len(kept) > 1 else 3.0, done)  # as the LEDs' took on a scanner
+
+    def _maintenance(self, message: Message) -> None:
+        """Taken while it is on with no film taken in; the reply goes to the scanning program whoever asked."""
+        wanted, = struct.unpack(">I", message.body[4:])
+        if not self.power or self.film:
+            self._refuse(message)
+            return
+        if not wanted:
+            self.frames = None
+        self.maintenance = wanted
+        self._after(0.3, lambda: self._status(message))
+
+    def _to_maintenance(self, message: Message, status: int, more: bytes = b"") -> None:
+        """A reply about frames: to Fujifilm's maintenance program, whoever asked. With nobody there it is dropped."""
+        self.say(m.MAIN, m.MAINTENANCE_PROGRAM, m.reply_to(message.code), struct.pack(">HHI", m.MAIN, m.MAINTENANCE_PROGRAM, status) + more)
+
+    def _frames_begin(self, message: Message) -> None:
+        words = struct.unpack(">14I", message.body[4:])
+        if not self.maintenance or not self.initialised or self.frames is not None:
+            self._to_maintenance(message, 1)
+            return
+        self.frames = words
+        self._after(1.0, lambda: self._to_maintenance(message, 0))
+
+    def _frame_get(self, message: Message) -> None:
+        """One plane: three samples of ten bits in a word, signed without the density table. The level here is the current
+        of the light times the time, so that what `currents` sets shows."""
+        if self.frames is None:
+            self._to_maintenance(message, 1)
+            return
+        lines, which, ms, light = self.frames[4], self.frames[5], self.frames[11], self.frames[13]
+        table = {1: self.table[:4], 2: self.table[4:8], 3: [*self.table[8:], 0]}[which]
+        current = sum(table) if light == 7 else table[4 - light]
+        level = min(500, current * ms // 20)
+        line = struct.pack(">I", level | level << 10 | level << 20) * (self.frames[3] // 3)
+        self._to_maintenance(message, 0, self._area([line * lines]))
+
+    def _frames_end(self, message: Message) -> None:
+        self.frames = None
+        self._to_maintenance(message, 0)
 
     def _read_leds(self, message: Message) -> None:
         """The board's table, each set from its last light to its first, and no status."""
@@ -583,8 +635,9 @@ class Scanner:
         m.VERSIONS: _versions, m.START_APPLICATION: _start, m.POWER_ON: _power_on, m.CARRIER_ON: _carrier_on,
         m.CARRIER_FEED: _carrier_feed, m.MODE: _status, m.INITIALISE: _initialise, m.reply_to(m.UPLOAD): _file_taken,
         m.ENGINE_START: _engine_start, m.ENGINE_STOP: _engine_stop, m.CALIBRATE: _calibrate, m.POWER_OFF: _power_off,
-        m.MEASURE_LEDS: _measure, m.MEASURE_DRAIN: _measure, m.SET_LEDS: _set_leds, m.READ_LEDS: _read_leds,
-        m.MEASURE_OFFSET: _measure, m.MEASURE_DARK: _measure,
+        m.MEASURE_LEDS: _measure, m.MEASURE_DRAIN: _measure, m.SET_LEDS: _set_leds, m.READ_LEDS: _read_leds, m.MAINTENANCE_MODE: _maintenance,
+        m.FRAMES_BEGIN: _frames_begin, m.FRAME_GET: _frame_get, m.FRAMES_END: _frames_end,
+        m.MEASURE_OFFSET: _measure, m.MEASURE_DARK: _measure, m.MEASURE_GREY: _measure,
         m.LIVE_START: _live_start, m.LIVE_GET: _live_get, m.LIVE_END: _live_end, m.TAKE_FILM: _take_film, m.SET_FRAME: _set_frame,
         m.PREVIEW: _preview, m.FOCUS: _focus, m.FINE: _fine, m.EJECT: _eject,
     }

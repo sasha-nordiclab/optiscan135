@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import math
 import struct
+import sys
+from array import array
 from dataclasses import dataclass
 from datetime import date
 
@@ -127,10 +129,14 @@ def calibrate() -> bytes:
 # refused both times: status ffff after 21.0 s, and the scanner's message 0xf4b5, which it also put into the list of faults of its record. A third, the sensor's sampling
 # (0x33be), Fujifilm's program runs only with the carrier taken off, which a session here cannot be: it is not among them.
 MEASURES = {"leds": (m.MEASURE_LEDS, 7, 60.0), "drain": (m.MEASURE_DRAIN, 2, 300.0),  # the last: how long each is waited for.
-            "offset": (m.MEASURE_OFFSET, 1, 60.0), "dark": (m.MEASURE_DARK, 0, 60.0)}
+            "offset": (m.MEASURE_OFFSET, 1, 60.0), "dark": (m.MEASURE_DARK, 0, 60.0), "grey": (m.MEASURE_GREY, 0, 180.0)}
+# The grey pixels' search (read 2026-12-28, sent to no scanner) takes a dark table, moves the lens to the magnification 0x244, sets a
+# light to 1.0 mA and has the table of currents read again; before its reply the engine offers the list as the file GREY_FILE.
+# Fujifilm's program waits 60 s; the engine's own steps may add up to more.
+GREY_FILE = "GRAY_PIX.BIN"
 # The last two are parts of the session's calibration, read 2026-12-28 and sent to no scanner: the offset shuts the shutter and
 # gives one number, its unit not found; the dark table is taken anew for the session (30 s allowed by the engine) and gives none.
-ASKED_WITH = {m.MEASURE_OFFSET: (0, 0), m.MEASURE_DARK: (0x1F, 0)}  # the words Fujifilm's program adds: for the dark table, which of its parts
+ASKED_WITH = {m.MEASURE_OFFSET: (0, 0), m.MEASURE_DARK: (0x1F, 0), m.MEASURE_GREY: (1, 0)}  # the words Fujifilm's program adds: for the dark table, which of its parts; for the grey pixels 1 with the automatic carrier (the engine does not read it)
 # Fujifilm's program waits 300 s for the drain voltage; the scanner's own search of it may take 90 s.
 # Its service manual has the masks taken out of the carrier for it; ours were in both times
 
@@ -200,6 +206,70 @@ def table(reply: m.Message) -> dict[str, tuple[int, ...]]:
 def currents_set(reply: m.Message) -> None:
     """The engine's reply to 0x33bc: itself, who asked, a status, a word of nothing."""
     measured(reply, 0)
+
+
+# ---- frames straight from the sensor
+
+# Read 2026-12-28 out of Fujifilm's maintenance program, the scanner's main program and, with gaps, its signal processor's
+# (docs/sp500.md, "The maintenance mode from end to end"); sent to no scanner. The main object takes them only in its maintenance
+# mode and sends its replies to Fujifilm's maintenance program, so that object has to be named as ours first. Frames are then
+# taken one after another until the end is asked for; a frame is one plane without a header.
+LIGHTS = {"red": 4, "green": 3, "blue": 2, "infrared": 1, "all": 7}
+CURRENT_SETS = {"negative": 1, "slide": 2, "live": 3}
+SENSOR_WIDTH = 2100
+SENSOR_LINES = (1548, 387, 194)  # by the sensor's mode
+LONGEST_SHOT = 511               # ms: the signal processor cuts the time to nine bits
+
+
+def maintenance(on: bool) -> bytes:
+    """0x312b: 2 enters with the engine alone told, which is what Fujifilm's scanning program sends for most of its service
+    menu; 0 leaves. (1 would tell the carrier too.)"""
+    return _body(m.MAIN, "I", 2 if on else 0)
+
+
+def frames(light: str, ms: int, currents: str = "negative", corrections: int = 0, mode: int = 0) -> bytes:
+    """0x312c, as the maintenance program's window of the sensor's data fills it: the scanner's own corrections (1 dark, 2 grey
+    pixels, 4 density table, 8 bright), the whole window, which set of currents, no averaging, 1 for "what follows counts", the
+    sensor's mode, the sampler's mode 0, the time of a shot in ms, the light."""
+    if not 1 <= ms <= LONGEST_SHOT:
+        raise ValueError(f"a shot of {ms} ms: it is 1 to {LONGEST_SHOT}")
+    if not 0 <= corrections <= 15:
+        raise ValueError(f"corrections {corrections}: they are four bits")
+    return _body(m.MAIN, "14I", corrections, 0, 0, SENSOR_WIDTH, SENSOR_LINES[mode], CURRENT_SETS[currents], 0, 0, 1, mode, 0, ms, 0, LIGHTS[light])
+
+
+def frame_area(reply: m.Message) -> Area | None:
+    """Where a frame lies, by the reply to 0x312e; None while none is there yet (status 1). A reply of failure may be short."""
+    if len(reply.body) < 24:
+        check_status(reply)
+        raise ScannerError(f"a reply too short to name a frame: {reply}, {reply.body.hex()}")
+    return live_area(reply)
+
+
+def frame_samples(data: bytes, lines: int, signed: bool = True, width: int = SENSOR_WIDTH) -> list[array]:
+    """The lines of a frame: for each a third of its pixels in words of four bytes, three samples of ten bits in each, the
+    first in the lowest bits. Signed unless the density table was among the corrections. That the words come with their
+    highest byte first is taken from the rest of what the scanner sends; a frame from a scanner will tell (their two top bits
+    are then 0)."""
+    across = -(-width // 3)
+    if len(data) < 4 * across * lines:
+        raise ScannerError(f"a frame of {len(data)} bytes, and {lines} lines of {width} need {4 * across * lines}")
+    words = array("I", data[:4 * across * lines])
+    if sys.byteorder == "little":
+        words.byteswap()
+    if any(word >> 30 for word in words[:across]):
+        raise ScannerError("not samples of ten bits: the top bits of the first line's words are set")
+    found = []
+    for line in range(lines):
+        row = array("h", bytes(2 * width))
+        part = words[line * across:(line + 1) * across]
+        row[0::3] = array("h", [w & 0x3FF for w in part])[:len(row[0::3])]
+        row[1::3] = array("h", [w >> 10 & 0x3FF for w in part])[:len(row[1::3])]
+        row[2::3] = array("h", [w >> 20 & 0x3FF for w in part])[:len(row[2::3])]
+        if signed:
+            row = array("h", [value - 1024 if value > 511 else value for value in row])
+        found.append(row)
+    return found
 
 
 # ---- a strip
