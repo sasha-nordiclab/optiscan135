@@ -223,6 +223,7 @@ in the table below: `tooling/test_docs.py` fails when it is missing there.
 | `test_merge.py` | Merging passes of different exposures |
 | `test_meter.py` | The measurement of a prescan and the plan of exposures |
 | `test_noise.py` | The signal-to-noise figure of a frame |
+| `test_place.py` | Passes put on each other to a fraction of a line and of a pixel, with the tilt |
 | `test_positive.py` | The last steps of `tools/passes/positive.py` |
 | `test_preview.py` | The tone table, the PNG and the picture of a preview |
 | `test_quality.py` | The scan-quality numbers: sharpness and how full the converter was |
