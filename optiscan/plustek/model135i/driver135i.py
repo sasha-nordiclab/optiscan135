@@ -24,8 +24,16 @@ frames back and forth, six frames in a row, an infrared pass, a cancel. Two thin
 an eject without the quit and the start. Where such a step is not allowed the refusal says how it goes without it. "out"
 brings out a holder the scanner was switched on with.
 
-Not written: a whole pass (`scan`) and 7200 dpi frame by frame (both rows of the sensor); the vendor's whole scan at
-7200 is the command line's (optiscan/plustek/model135i/of135i.py).
+Frames at 7200 dpi (`scan_frames` with `dpi` 7200 and both rows kept; written 2026-12-28, run on no scanner, behind
+the step "ultra-frames"): a run of its own from the home sensor, every pass forward, on the line, the calibration and
+the shading table of the vendor's whole scan at 7200 (session.shape: both rows of the sensor, a line of 10512 pixels
+that lasts two line periods), which ran on two owners' scanners. `AsBothRows` hands on the first 10368 pixels of a
+line; frame-N.raw is then those lines with the two rows brought to the same line (`aligned`: the even pixels see a
+place 4 lines earlier, measured on the pieces of both owners' whole scans, the 135's way round). Not in a strip left
+open by a preview, whose calibration is that of one row.
+
+Not written: a whole pass (`scan`); the vendor's whole scan at 7200 is the command line's
+(optiscan/plustek/model135i/of135i.py).
 """
 
 from __future__ import annotations
@@ -46,6 +54,11 @@ from optiscan.plustek.sequences import framescan, load as load_seq, scan as scan
 from . import of135i
 
 PIXELS = session.LINE_PIXELS  # of a stored line
+BOTH_ROWS_DPI = 7200          # frames with both rows of the sensor kept, lines of 2 x PIXELS
+BOTH_ROWS_STEP = "ultra-frames"
+ROW_DISTANCE = 4              # lines of 7200 dpi the even pixels are ahead of the odd ones (two owners' scans, 2026-12-22 and 25)
+NOT_BOTH_ROWS = ("Both rows of the sensor of a 135i are read at 7200 dpi only, in a run of its own from the home sensor: "
+                 "scan at 3600 dpi")
 # The stages of of135i.stage as the application knows them (Driver.stage). "ejected" is one of its own only where the load
 # after an eject may be sent; elsewhere, and after a scan at 7200, start() closes the session first. "cold, holder":
 # start() brings the holder out an inch. "brought out" and "not taken in": out_move() and load() say what to do.
@@ -97,10 +110,38 @@ def narrowed(source: Path, path: Path, about: dict) -> Path:
     return path
 
 
-def narrowed_frame(source: Path, path: Path, p: dict, dpi: int) -> None:
-    """frame-N.raw of the pass `p` of a run at `dpi` from its file of widened lines, which is removed."""
-    narrowed(source, path, {"dpi": p.get("dpi", dpi), **({"reverse": True} if p.get("reverse") else {}),
-                            **({"infrared": True} if p.get("infrared") else {})})
+def both(data: bytes, line_pixels: int) -> bytes:
+    """Lines of `line_pixels` pixels of both rows of the sensor as lines of the 135's two rows: the first 10368 pixels."""
+    import numpy as np
+
+    return np.ascontiguousarray(np.frombuffer(data, dtype="<u2").reshape(-1, line_pixels, 3)[:, :2 * PIXELS]).tobytes()
+
+
+def aligned(source: Path, path: Path, about: dict) -> Path:
+    """`path` (10368 pixels a line) of a file of lines of both rows as the sensor gave them, the chip's shading applied:
+    the two rows brought to the same line as optiscan/picture/wide.py does it for the 135, with the .json it writes."""
+    import numpy as np
+
+    from optiscan.picture import wide
+
+    sensor = wide.lines_of(stored.mapped(source), 2 * PIXELS)
+    lines = len(sensor)
+    with atomic.writing(path) as f:
+        for y in range(0, lines, 512):
+            f.write(wide.picked(sensor, np.arange(y, min(y + 512, lines)), None, None, ROW_DISTANCE).tobytes())
+    del sensor
+    path.with_suffix(".json").write_text(json.dumps({"line_pixels": 2 * PIXELS, "lines": lines, "row_distance": ROW_DISTANCE, **about}, indent=1))
+    return path
+
+
+def narrowed_frame(source: Path, path: Path, p: dict, dpi: int, both_rows: bool = False) -> None:
+    """frame-N.raw of the pass `p` of a run at `dpi` from its file of widened lines, which is removed. `both_rows`: the
+    lines are those of both rows of the sensor (a run at 7200), and stay as wide."""
+    if both_rows:
+        aligned(source, path, {"dpi": p.get("dpi", dpi)})
+    else:
+        narrowed(source, path, {"dpi": p.get("dpi", dpi), **({"reverse": True} if p.get("reverse") else {}),
+                                **({"infrared": True} if p.get("infrared") else {})})
     atomic.remove(source)
 
 
@@ -126,6 +167,19 @@ class AsOneRow(AsWide):
     """The same with lines of 5184 pixels: a run of 300 dpi from the home sensor, which a 135 makes with one row."""
 
     lines_as = staticmethod(cut)
+
+
+class AsBothRows(AsWide):
+    """A run at 7200 dpi: both rows of the sensor, on the line of the vendor's whole scan at 7200 (scan.Scan takes
+    session.shape of 7200 for it); the sink gets the first 10368 pixels of every line. No pass by the infrared light
+    in it, and no white lines of that light: no recording has them with both rows."""
+
+    lines_as = staticmethod(both)
+    more_dpis = (BOTH_ROWS_DPI,)
+    both_rows = True
+
+    def __init__(self, io, sink, passes, infrared: bool = False, **options):
+        super().__init__(io, sink, passes, infrared=False, **options)
 
 
 class Driver135i(Driver):
@@ -186,6 +240,8 @@ class Driver135i(Driver):
         """The run of passes for the editor's calls, on a log of its own. Which calibration it begins with the state said
         (_loaded_problem), whatever the caller asked for."""
         options["after_pass"] = self._calibration["after_pass"]
+        if options.get("dpi", 3600) == BOTH_ROWS_DPI:
+            made = AsBothRows
         if self._log is not None:
             self._log.close()
         folder = self._folder()
@@ -375,19 +431,25 @@ class Driver135i(Driver):
                     sensor_speed: int = 2, average: bool = True, stay: bool = False) -> dict:
         """As Driver.scan_frames with the rows averaged, at the one sensor speed a 135i has, whatever is asked for: at 3600
         dpi what Driver does at speed 1, at 300 (the preview of the frames from the home sensor) at speed 2, with
-        `on_data`. "notes" of the result: what `_fitted` changed."""
-        if dpi > 3600 or not average:
-            raise Refused("7200 dpi and lines of 10368 pixels need both rows of the sensor, which a 135i is not asked for frame by frame: "
-                          "scan at 3600 dpi")
+        `on_data`. "notes" of the result: what `_fitted` changed.
+
+        `dpi` 7200 without `average`: both rows of the sensor (`AsBothRows`), every pass forward and the holder home
+        after the run; frame-N.raw has lines of 10368 pixels. Behind the step "ultra-frames" besides; run on no scanner."""
+        both_rows = dpi == BOTH_ROWS_DPI and not average
+        if (dpi > 3600 or not average) and not both_rows or both_rows and stay:
+            raise Refused(NOT_BOTH_ROWS)
+        if both_rows and not models.step_allowed(self._model(), BOTH_ROWS_STEP):
+            raise Refused(models.STEP_REFUSED % (self._model().name, BOTH_ROWS_STEP), "model")
         quick = dpi == framescan.PREVIEW_DPI and not stay
         with self._stepping("frames"):
             notes = self._fitted(passes, dpi)
-            return {**super().scan_frames(Path(out), passes, after_pass, on_data if quick else None, dpi, 2 if quick else 1, True, stay),
+            return {**super().scan_frames(Path(out), passes, after_pass, on_data if quick else None, dpi, 2 if quick else 1,
+                                          not both_rows, stay),
                     "notes": notes}
 
     def strip_frames(self, out: Path, passes: list, average: bool = True) -> dict:
-        if not average:
-            raise Refused("lines of 10368 pixels need both rows of the sensor, which a 135i is not asked for frame by frame: scan at 3600 dpi")
+        if not average:  # the calibration of a strip left open is that of one row
+            raise Refused(NOT_BOTH_ROWS)
         with self._stepping("frames"):
             notes = self._fitted(passes)
             return {**super().strip_frames(Path(out), passes, True), "notes": notes}
@@ -417,6 +479,14 @@ class Driver135i(Driver):
                         faster, p["asked"] = True, asked
         return [FASTER % slow] * faster + [LONGER % (", ".join("%g" % e for e in sorted(longer)), self.longest_exposure)] * bool(longer)
 
+    def limits(self) -> dict:
+        """As Driver.limits; 7200 dpi where this build may send the frames of both rows. "ultra_from_home": such frames
+        are a run of their own from the home sensor, so a holder waiting in a strip is brought home first."""
+        said = Driver.limits(self)  # by name: the editor's simulated 135i borrows this method (app/scanning/simulated.py)
+        if said and models.step_allowed(self._model(), BOTH_ROWS_STEP):
+            said = {**said, "dpis": sorted({*said["dpis"], BOTH_ROWS_DPI}), "ultra_from_home": True}
+        return said
+
     def strip_home(self) -> dict:
         with self._stepping("frames" if models.step_allowed(self._model(), "frames") else "preview"):
             return super().strip_home()
@@ -442,12 +512,12 @@ class Driver135i(Driver):
         """The passes read whole are made frame-N.raw here (develop_whole finds them made). Nothing is told of it: "develop"
         says that a pass is over in order, and what ended this one is still to be heard of."""
         for n in whole:
-            narrowed_frame(captured[n - 1], out / f"frame-{n}.raw", passes[n - 1], run.run_dpi)
+            narrowed_frame(captured[n - 1], out / f"frame-{n}.raw", passes[n - 1], run.run_dpi, getattr(run, "both_rows", False))
 
     def _develop_frames(self, out: Path, run, passes: list, captured: list, paths: list, average: bool) -> None:
         self._emit("scan", "develop")
         for p, source, path in zip(passes, captured, paths):
-            narrowed_frame(source, path, p, run.run_dpi)
+            narrowed_frame(source, path, p, run.run_dpi, getattr(run, "both_rows", False))
 
     def close(self) -> None:
         if self._log is not None:

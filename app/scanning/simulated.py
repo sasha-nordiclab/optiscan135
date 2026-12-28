@@ -18,6 +18,7 @@ from optiscan.film import frames, meter
 from optiscan.plustek import models
 from optiscan.plustek.chip import session
 from optiscan.plustek.driver import Busy, DiskFull, Refused, ScanOptions, Stopped
+from optiscan.plustek.model135i import driver135i
 from optiscan.plustek.model135i.driver135i import Driver135i
 from optiscan.plustek.model8200i import editor8200i, of8200i
 from optiscan.plustek.sequences import framescan, load as load_seq, scan as scan_seq
@@ -370,7 +371,7 @@ class SimulatedDriver:
 
 class SimulatedDriver135i(SimulatedDriver):
     """An OpticFilm 135i on the stored passes of the 135, as optiscan/plustek/model135i/driver135i.py answers: Connect waits for the holder
-    (pushed in load_seconds later) and says what to do with it, no 7200 dpi and no whole pass, the exposures it can be
+    (pushed in load_seconds later) and says what to do with it, 7200 dpi only in a build with its step, no whole pass, the exposures it can be
     asked for, and the infrared light. `infrared_separate`: a run may have infrared passes ("infrared", at their own "dpi"),
     clear film with dark specks where the stored pass is darkest."""
 
@@ -408,8 +409,11 @@ class SimulatedDriver135i(SimulatedDriver):
 
     def scan_frames(self, out: Path, passes: list, after_pass: bool = False, on_data=None, dpi: int = 3600,
                     sensor_speed: int = 2, average: bool = True, stay: bool = False) -> dict:
-        if dpi > 3600 or not average:
-            raise Refused("7200 dpi needs both rows of the sensor, which a 135i is not asked for frame by frame: scan at 3600 dpi", "state")
+        both_rows = dpi == driver135i.BOTH_ROWS_DPI and not average  # as Driver135i.scan_frames
+        if (dpi > 3600 or not average) and not both_rows or both_rows and stay:
+            raise Refused(driver135i.NOT_BOTH_ROWS, "state")
+        if both_rows and not models.step_allowed(models.OF135I, driver135i.BOTH_ROWS_STEP):
+            raise Refused(models.STEP_REFUSED % (models.OF135I.name, driver135i.BOTH_ROWS_STEP), "model")
         if any(p.get("infrared") for p in passes) and not (self.strip_infrared or self.infrared_separate):
             raise Refused("this run was calibrated without the infrared light: no infrared pass in it", "state")
         notes = self._fitted(passes, dpi)

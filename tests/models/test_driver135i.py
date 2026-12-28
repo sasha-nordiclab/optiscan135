@@ -54,8 +54,28 @@ class Scanner(Model135i):
         pass
 
 
-def made(folder):
-    io = Scanner()
+class BothRows(Scanner):
+    """The same scanner asked for both rows of the sensor: the shots of its calibration are twice as wide."""
+
+    def __init__(self):
+        from tests.models.test_135i import BLACK, BLACK_FF, DARK_LINES, WHITE_LINES
+
+        super().__init__()
+        lit, white = (30000,) * 3, (40000, 41000, 42000)
+        line = lambda pixels, black, level: b"".join(struct.pack("<HHH", *(black if i < 31 else level)) for i in range(pixels))
+        lines = lambda level: struct.pack("<HHH", *level) * (10512 * 128)
+        self.image_data = [line(512, BLACK, lit), line(512, BLACK_FF, lit), line(10368, (0, 0, 0), white),
+                           line(512, BLACK, lit), line(512, BLACK_FF, lit), lines(DARK_LINES)]
+        self.darks, self.white = lines((520, 620, 630)), lines(WHITE_LINES)
+
+    def bulk_in(self, length, timeout_ms=None):
+        if not self.image_data and not self.passes and length == 10512 * 128 * 6:
+            self.image_data = [self.white if self.regs[0x02] & 0x10 else self.darks]
+        return super(Model135i, self).bulk_in(length, timeout_ms)
+
+
+def made(folder, scanner=None):
+    io = (scanner or Scanner)()
     d = Driver135i.over(io, sleep=io.sleep, clock=io.clock)
     d._adopt()
     d.log_dir = Path(folder) / "logs"
@@ -116,6 +136,55 @@ class Strip(unittest.TestCase):
             self.assertTrue(io.status() & 0x08)
 
     @locked
+    def test_frames_at_7200_with_both_rows_of_the_sensor(self):
+        passes = [{"first_line": 3338, "lines": 1200, "exposure": 1}, {"first_line": 8714, "lines": 1000, "exposure": 2}]
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {models.TRIAL_VARIABLE: "frames," + driver135i.BOTH_ROWS_STEP}):
+            io, d = made(folder, BothRows)
+            self.assertEqual(d.limits(), {"dpis": [1800, 3600, 7200], "longest_exposure": 8, "whole_pass": False, "ultra_from_home": True})
+            out = Path(folder) / "frames"
+            for wrong in ({"dpi": 7200}, {"average": False}, {"dpi": 7200, "average": False, "stay": True}):  # averaged, at 3600, left open
+                with self.assertRaises(driver.Refused) as refused:
+                    d.scan_frames(out, passes, sensor_speed=1, **wrong)
+                self.assertEqual(str(refused.exception), driver135i.NOT_BOTH_ROWS)
+            self.assertEqual(io.written, [])
+            r = d.scan_frames(out, passes, sensor_speed=1, average=False, dpi=7200)
+            self.assertEqual((r["lines"], r["of_lines"], r["line_bytes"]), (2200, 2200, 2 * session.LINE_BYTES))
+            for n, p in enumerate(passes, 1):
+                self.assertEqual((out / f"frame-{n}.raw").stat().st_size, p["lines"] * 2 * session.LINE_BYTES)
+                self.assertFalse((out / f"frame-{n}-sensor.raw").exists())
+                self.assertEqual(json.loads((out / f"frame-{n}.json").read_text()),
+                                 {"line_pixels": 10368, "lines": p["lines"], "row_distance": 4, "dpi": 7200})
+            about = json.loads((out / "passes.json").read_text())
+            self.assertEqual((about["dpi"], about["sensor_speed"], about["averaged"]), (7200, 1, False))
+            # the vendor's line of 7200: both rows (regs 0x18 and 0x32), 10512 pixels, a line of two periods in the pass
+            writes = lambda reg: [v for at, v in io.written if at == reg]
+            self.assertEqual((writes(0x18), writes(0x1D)[-2:]), ([0x10], [0x01, 0x01]))
+            self.assertEqual({s["width"] for s in io.still if s["lines"] == 128}, {10512})
+            self.assertEqual([len(table) for table in io.shading], [128512] * 3)   # one table for both rows, per exposure
+            # the line period is the exposure's; the holder goes half a line of 3600 a line, from a fast move each time
+            self.assertEqual([(p["lines"], p["lperiod"]) for p in io.passes], [(1200, 14000), (1000, 28000)])
+            self.assertEqual(io.moves, [3338 * 2 - 510, 8714 * 2 - 510])
+            self.assertTrue(io.status() & 0x08)
+            self.assertFalse(d.strip_open)
+            self.assertIn("NOTE step frames", next((Path(folder) / "logs").rglob("usb-*-frames.log")).read_text())
+
+    def test_the_rows_are_brought_to_the_same_line(self):
+        self.assertNotIn(driver135i.BOTH_ROWS_STEP, models.PROVEN[models.OF135I.product_id])  # for a trial build only
+        with tempfile.TemporaryDirectory() as folder:
+            sensor = np.zeros((40, 2 * 5184, 3), "<u2")
+            sensor[:, 0::2] = np.arange(40)[:, None, None] + 4   # the even pixels see a place 4 lines earlier
+            sensor[:, 1::2] = np.arange(40)[:, None, None]
+            source = Path(folder) / "frame-1-sensor.raw"
+            source.write_bytes(sensor.tobytes())
+            (Path(folder) / "passes.json").write_text(json.dumps({"dpi": 7200, "sensor_speed": 1, "averaged": False, "widened": True,
+                                                                  "passes": [{"exposure": 1}], "whole": [1]}))
+            self.assertEqual(driver.develop_whole(Path(folder)), [1])   # as after a run cut short
+            lines = np.fromfile(Path(folder) / "frame-1.raw", "<u2").reshape(40, 2 * 5184, 3)
+            self.assertTrue((lines[4:, 0::2] == lines[4:, 1::2]).all())
+            self.assertFalse(source.exists())
+            self.assertEqual(driver135i.both(bytes(10512 * 6 * 2), 10512), bytes(10368 * 6 * 2))
+
+    @locked
     def test_nothing_without_the_trial_and_what_is_not_written(self):
         with tempfile.TemporaryDirectory() as folder:
             io, d = made(folder)
@@ -127,7 +196,9 @@ class Strip(unittest.TestCase):
             with mock.patch.dict(os.environ, TRIAL):
                 for call in (lambda: d.scan(Path(folder) / "s"), lambda: d.out_move(), lambda: d.load(1, after_eject=True),
                              lambda: d.strip_frames(Path(folder) / "f", [], average=False),
-                             lambda: d.scan_frames(Path(folder) / "f", [{"first_line": 3338, "lines": 500, "exposure": 2}], dpi=7200)):
+                             lambda: d.scan_frames(Path(folder) / "f", [{"first_line": 3338, "lines": 500, "exposure": 2}], dpi=7200),
+                             # both rows at 7200: a step of its own, in no build but one made for its trial
+                             lambda: d.scan_frames(Path(folder) / "f", [{"first_line": 3338, "lines": 500, "exposure": 2}], dpi=7200, average=False)):
                     with self.assertRaises(driver.Refused):
                         call()
             self.assertEqual(io.written, [])

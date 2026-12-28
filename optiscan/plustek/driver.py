@@ -131,7 +131,7 @@ def develop_whole(out: Path) -> list:
             continue
         if about.get("widened"):  # a 135i's lines, made as wide as those of both rows (optiscan/plustek/model135i/driver135i.py)
             from optiscan.plustek.model135i.driver135i import narrowed_frame
-            narrowed_frame(source, path, p, about["dpi"])
+            narrowed_frame(source, path, p, about["dpi"], both_rows=not average)  # both rows kept: a run at 7200
             continue
         from optiscan.picture import wide  # numpy is needed only here
         wide.develop(out, report=lambda text: None, sensor=source.name, out=path.name, exposure=p["exposure"], average=average,

@@ -71,13 +71,14 @@ exported file (TIFF, JPEG, Instagram), and what is wrong is listed with the fram
     | Scan with infrared (Toggle) | `infrared` | recordings of the first's and the third's | the first's, 72398 lines | with the next row on one frame: which of the two the 135i gets (below) |
     | Infrared pass of its own | `preview`, `frames` | the Mac driver read; on no recording | the first's, one frame at 1800 | places found against Toggle's on the same frame, at 1800 and 3600 (T8) |
     | Scan at 7200 | `ultra` besides | the third's and the second's | the first's, 72441 lines, 2026-12-22 | 8. Last: ten minutes, 4.6 GB; the piece of 1024 x 1024 shows how the two rows lie beside each other |
+    | Frames at 7200 in the app | `ultra-frames` besides | the vendor's line of 7200 with our passes; on no recording | no | One frame at exposure 1 first: is it whole, do the rows lie right (a comb of 4 lines if not), the time; then exposure 2 and 4 against 3600 |
     | Scan at 600, 1800, 2400 | `scan` | the third's, the second's; 1800 the first's too | no | In no trial: the command line only |
 
   - **Not written for a 135i**, and why: the load with the lamp on (the ordinary load serves from the same state); a pass again
     without a new calibration (2 s to gain); a load after a scan at 7200 and its eject (on no recording); the scan with
     infrared below 3600 (on no recording); the vendor's own separate infrared pass (`NegativeIR`: on no recording, ours does
-    its work); frames at 7200 and a pass over the whole holder in the app (both rows are not worked out in our passes; the
-    vendor's scan at 7200 comes first).
+    its work); a pass over the whole holder in the app. Frames at 7200 in the app are written since 2026-12-28 and wait
+    for a trial build (the row above).
   - **Questions for the author**:
     1. The fill of the 135's own frames. `picture/fill.py` reckons a frame at exposure 1 or 2 with the line gain of a whole
        pass (0xC000), `framescan.FramePasses` uses 0x8000 at every exposure: by the code the fill shown for them is 1.5
