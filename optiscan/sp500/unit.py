@@ -19,11 +19,13 @@ from dataclasses import dataclass, fields
 from datetime import date, datetime
 from pathlib import Path
 
-from .requests import UNIT_FILE, UNIT_FILE_SIZE, in_words
+from .requests import UNIT_FILE, UNIT_FILE_SIZE, fujifilm, in_words
 
 GREY_LISTS = (500, 300, 300)  # places in the three lists of grey pixels
 FAULTS = 100                  # places in the list of faults
 PROFILE = 904                 # bytes of a colour profile, after its day
+LED_NAMES = ("red", "green", "blue", "infrared", "live red", "live green", "live blue")
+LED_LIMITS = (300, 200, 200, 300, 300, 200, 200)  # tenths of a mA: the most the scanner's own search gives a light; for the live ones taken to be the same
 
 SHIPPED, OPTICS, SET_UP, LEDS, FAULT_LIST, GREY, NEGATIVE, POSITIVE, COUNTERS, DRAIN, SAMPLING = (
     0x04, 0x14, 0x1C, 0x24, 0x38, 0x358, 0x148C, 0x1818, 0x1BA4, 0x1BB8, 0x1BC0)
@@ -45,6 +47,10 @@ class Fault:
 
     def __str__(self) -> str:
         return f"{self.when:%Y-%m-%d %H:%M} {self.code:04x}" if self.when else f"(no time) {self.code:04x}"
+
+    def as_data(self) -> dict:
+        return {"when": self.when.isoformat(timespec="seconds") if self.when else None, "code": self.code,
+                "words": in_words(self.code).split(": ", 1)[1], "fujifilm": fujifilm(self.code)}
 
 
 @dataclass(frozen=True)
@@ -104,6 +110,27 @@ class Record:
             sampling=struct.unpack_from(">2H", data, SAMPLING), sampling_day=_day(data, SAMPLING + 4),
             not_read=tuple(data[at:at + size] for at, size in NOT_READ))
 
+    def as_data(self) -> dict:
+        """The record as plain data, for a page or a file: days as text, currents in mA, None where the scanner keeps nothing."""
+        def day(value: date | None) -> str | None:
+            return value.isoformat() if value else None
+
+        def kept(values) -> list:
+            return [None if value == 0xFFFF else value for value in values]
+
+        return {
+            "number": self.number, "shipped": day(self.shipped), "set_up": day(self.set_up),
+            "optics": {"magnification": self.optics / 1000, "day": day(self.optics_day)},
+            "leds": {"names": list(LED_NAMES), "mA": [None if value == 0xFFFF else value / 10 for value in self.leds],
+                     "at_limit": [name for name, value, limit in zip(LED_NAMES, self.leds, LED_LIMITS, strict=True) if limit <= value < 0xFFFF],
+                     "day": day(self.leds_day)},
+            "drain": {"values": kept(self.drain), "day": day(self.drain_day)},
+            "sampling": {"feed_through": kept(self.sampling)[0], "data": kept(self.sampling)[1], "day": day(self.sampling_day)},
+            "grey": {"found": [len(listed) for listed in self.grey], "places": list(GREY_LISTS), "day": day(self.grey_day)},
+            "colour": {"negative": not _blank(self.negative), "negative_day": day(self.negative_day),
+                       "slide": not _blank(self.positive), "slide_day": day(self.positive_day)},
+            "counters": list(self.counters), "faults": [fault.as_data() for fault in self.faults]}
+
 
 CARRIER_HEAD, FAULT_KINDS, RECENT = 0x20, 259, 100  # of the carrier's files: bytes before the data, places for counts, for faults
 
@@ -144,6 +171,11 @@ class Carrier:
                     when = None
                 recent.append(Fault(when, int.from_bytes(entry[8:10], "big")))
         return cls(number, letter, written, tuple(counts), tuple(recent))
+
+    def as_data(self) -> dict:
+        return {"number": self.number, "letter": self.letter, "written": self.written,
+                "counts": [{"code": code, "words": in_words(code).split(": ", 1)[1], "times": times} for code, times in self.counts],
+                "recent": [fault.as_data() for fault in self.recent]}
 
     def sheet(self, last: int = 10) -> list[str]:
         lines = [f"Carrier {self.number or '(its adjustment file is not here)'}" + (f", kind {self.letter}" if self.letter else "")]

@@ -15,7 +15,7 @@ import struct
 
 from . import message as m
 from .message import Message
-from .requests import is_trial
+from .requests import KEEP, MOST, is_trial
 
 ALWAYS = "read"
 STEPS = {
@@ -23,6 +23,7 @@ STEPS = {
     "power": "power, carrier, the unit's files, the light warming up",
     "calibrate": "the calibration without film, 45 s",
     "measure": "the scanner finds its LEDs' currents or its sensor's drain voltage again and tells them; it is not told to keep them",
+    "currents": "LED currents until the scanner is initialised again or switched off; nothing is kept for good",
     "film": "take a strip in, find its frames, preview them",
     "frames": "focus and scan the frames",
     "trial": "a fine scan with fields set as nobody was seen to set them",
@@ -42,6 +43,7 @@ _REQUESTS = {  # code: addressee, step
     m.CALIBRATE: (m.MAIN, "calibrate"),
     m.MEASURE_LEDS: (m.MAIN, "measure"),
     m.MEASURE_DRAIN: (m.MAIN, "measure"),
+    m.SET_LEDS: (m.MAIN, "currents"),
     m.LIVE_START: (m.MAIN, "film"),
     m.LIVE_GET: (m.MAIN, "film"),
     m.LIVE_END: (m.MAIN, "film"),
@@ -87,6 +89,14 @@ def check(message: Message, steps: frozenset[str] | set[str]) -> None:
         raise Refused("not sent: a table of versions that is not empty makes the carrier ask for a new program")
     if code in (m.MEASURE_LEDS, m.MEASURE_DRAIN) and message.body != struct.pack(">2H", m.SCAN_PROGRAM, m.ENGINE):
         raise Refused("not sent: a measurement is asked for with who asks and the engine, and nothing more")
+    if code == m.SET_LEDS:
+        if len(message.body) != 28 or message.body[:4] != struct.pack(">2H", m.SCAN_PROGRAM, m.ENGINE):
+            raise Refused("not sent: currents go as who asks, the engine and twelve words")
+        words = struct.unpack(">12H", message.body[4:])
+        if words[11] or any(word != KEEP and word > MOST[at % 4] for at, word in enumerate(words[:11])):
+            raise Refused("not sent: a current over what Fujifilm's own program lets be typed (30, 20, 20, 30 mA)")
+        if all(word == KEEP for word in words[:11]):
+            raise Refused("not sent: no current to set")
     if code == m.FINE and len(message.body) != 0x64:
         raise Refused(f"not sent: a fine scan of {len(message.body)} bytes")
     if code == m.FINE and is_trial(message.body) and "trial" not in steps:

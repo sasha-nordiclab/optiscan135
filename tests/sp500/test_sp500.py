@@ -231,9 +231,22 @@ class Guard(unittest.TestCase):
                 self.refused(Message(m.SCAN_PROGRAM, m.ENGINE, code, r.measure()))
                 self.refused(Message(m.SCAN_PROGRAM, m.MAIN, code, r.measure() + bytes(4)))
                 self.refused(Message(m.SCAN_PROGRAM, m.MAIN, code, r.plain()))
-        for code in (0x33BE, 0x33BF, 0x33C1, 0x33C6, 0x33BB, 0x33BC, 0x338C, 0x338E, 0x338F, 0x3390, 0x3391, 0x312B, 0x312C):
+        for code in (0x33BE, 0x33BF, 0x33C1, 0x33C6, 0x33BB, 0x338C, 0x338E, 0x338F, 0x3390, 0x3391, 0x312B, 0x312C):
             with self.subTest(f"{code:04x}"):  # what would keep, set or move: no step has them
                 self.refused(Message(m.SCAN_PROGRAM, m.MAIN, code, r.measure()))
+
+    def test_currents_go_in_their_own_step_and_never_over_fujifilms_limits(self):
+        body = r.currents(negative=(127, None, 200, None), live=(10, 11, None))
+        self.assertEqual(body.hex(), "31013301" + "007fffff00c8ffff" + "ffff" * 4 + "000a000bffff0000")
+        asked = Message(m.SCAN_PROGRAM, m.MAIN, m.SET_LEDS, body)
+        self.assertTrue(self.goes(asked, {"currents"}))
+        self.refused(asked, self.ALL - {"currents"})
+        self.refused(Message(m.SCAN_PROGRAM, m.ENGINE, m.SET_LEDS, body), {"currents"})
+        for words in ((301, *[0xFFFF] * 10, 0), (0xFFFF, 201, *[0xFFFF] * 9, 0), (*[0xFFFF] * 9, 201, 0xFFFF, 0), (*[0xFFFF] * 11, 0), (1, *[0xFFFF] * 10, 1)):
+            self.refused(Message(m.SCAN_PROGRAM, m.MAIN, m.SET_LEDS, struct.pack(">14H", m.SCAN_PROGRAM, m.ENGINE, *words)), {"currents"})
+        for wrong in ({"negative": (301, None, None, None)}, {"slide": (None, None, 201, None)}, {"live": (1, 2, 3, 4)}, {"negative": (None,) * 4}):
+            with self.assertRaises(ValueError):
+                r.currents(**wrong)
 
     def test_every_request_belongs_to_a_step_that_is_explained(self):
         self.assertLessEqual({step for _, step in guard._REQUESTS.values()}, {guard.ALWAYS, *guard.STEPS})

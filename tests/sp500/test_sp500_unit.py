@@ -2,6 +2,7 @@
 unit's never goes into the repository. No scanner is needed."""
 
 import io
+import json
 import os
 import struct
 import tempfile
@@ -181,20 +182,37 @@ class Shown(unittest.TestCase):
         code, said = self.run_command("service")
         self.assertEqual(code, 0)
         self.assertIn("This command sends nothing", said)
-        for tool in (*service.SCANNER, *service.CARRIER):
+        for tool in (*service.SCANNER, *service.CARRIER_TOOLS):
             self.assertIn(f"  {tool.number:>3}  {tool.name}\n", said)
-        numbers = [tool.number for tool in (*service.SCANNER, *service.CARRIER)]
+        numbers = [tool.number for tool in (*service.SCANNER, *service.CARRIER_TOOLS)]
         self.assertEqual(len(numbers), len(set(numbers)))
 
-    def test_of_the_menus_requests_only_the_calibration_and_two_measurements_can_be_sent(self):
-        """What keeps, sets or moves is not in the guard's list, so none of it can go out by a slip."""
+    def test_of_the_menus_requests_only_the_calibration_two_measurements_and_the_sessions_currents_can_be_sent(self):
+        """What keeps or moves is not in the guard's list, so none of it can go out by a slip."""
         named = {0x3390, 0x3391, 0x33BB, 0x3384, 0x33C6, 0x33BE, 0x33BF, 0x33C0, 0x33C1, 0x338F, 0x338E, 0x312C, 0x312E, 0x312F, 0x33BC, 0x338C}
-        self.assertEqual(set(guard._REQUESTS) & named, {m.MEASURE_LEDS, m.MEASURE_DRAIN})
+        self.assertEqual(set(guard._REQUESTS) & named, {m.MEASURE_LEDS, m.MEASURE_DRAIN, m.SET_LEDS})
         self.assertIn(m.CALIBRATE, guard._REQUESTS)
-        for code in sorted(named - {m.MEASURE_LEDS, m.MEASURE_DRAIN}):
+        for code in sorted(named - {m.MEASURE_LEDS, m.MEASURE_DRAIN, m.SET_LEDS}):
             for to in (m.MAIN, m.ENGINE):
                 with self.assertRaisesRegex(guard.Refused, "no use for the code"):
                     guard.check(m.Message(m.SCAN_PROGRAM, to, code, bytes(8)), set(guard.STEPS))
+
+    def test_the_menu_and_a_units_values_as_data(self):
+        code, said = self.run_command("service", "--json")
+        sheet = json.loads(said)
+        self.assertEqual((code, sheet["unit"], sheet["state"]), (0, None, None))
+        self.assertEqual([tool["number"] for tool in sheet["tools"]], [tool.number for tool in (*service.SCANNER, *service.CARRIER_TOOLS)])
+        (self.folder / r.UNIT_FILE).write_bytes(made_up())
+        adjustment, faults = carrier_files()
+        (self.folder / "CyA12345678Aj.dat").write_bytes(adjustment)
+        (self.folder / "CyA12345678Err.dat").write_bytes(faults)
+        sheet = json.loads(self.run_command("service", "--json", self.folder)[1])
+        self.assertEqual((sheet["unit"]["number"], sheet["carrier"]["number"]), (1122867, "12345678"))
+        leds = next(tool for tool in sheet["tools"] if tool["number"] == 104)
+        self.assertEqual(leds["values"]["leds"]["mA"], [6.0, 14.0, 12.0, 13.1, 0.8, 1.5, 0.8])
+        self.assertEqual([action["step"] for action in leds["actions"]], ["measure leds", "currents"])
+        self.assertEqual((leds["actions"][0]["ready"], leds["actions"][0]["found"]), (None, None))  # no scanner says anything here
+        self.assertEqual(self.run_command("service", "--json", self.folder / "elsewhere" / "none.bin")[0], 1)
 
     def test_what_is_not_a_record_is_said_and_nothing_else(self):
         (self.folder / "short.bin").write_bytes(bytes(10))
@@ -205,3 +223,42 @@ class Shown(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AsData(unittest.TestCase):
+    def test_every_value_a_tool_shows_is_in_the_record(self):
+        data = unit.Record.of(made_up()).as_data()
+        json.dumps(data)
+        for tool in (*service.SCANNER, *service.CARRIER_TOOLS):
+            for name in tool.shows:
+                self.assertIn(name, data, tool.name)
+
+    def test_a_fault_has_its_words_and_fujifilms_number(self):
+        self.assertEqual(unit.Fault(datetime(2026, 12, 1, 15, 27), 0xF019).as_data(),
+                         {"when": "2026-12-01T15:27:00", "code": 0xF019, "words": "the mask was not found in a correction", "fujifilm": "SP-4425"})
+        self.assertEqual([r.fujifilm(number) for number in (0xF001, 0xF015, 0xF016, 0xF4B5, 0x1543)], ["SP-4401", "SP-4421", "SP-4422", None, None])
+
+    def test_a_light_at_its_limit_is_named_and_nothing_kept_is_none(self):
+        self.assertEqual(unit.Record.of(made_up(leds=(300, 190, 200, 131, 300, 18, 17))).as_data()["leds"]["at_limit"], ["red", "blue", "live red"])
+        blank = unit.Record.of(b"\xff" * r.UNIT_FILE_SIZE).as_data()
+        self.assertEqual((blank["leds"]["mA"], blank["leds"]["at_limit"], blank["drain"]["values"]), ([None] * 7, [], [None, None]))
+
+    def test_what_a_step_needs_against_what_a_carrier_says(self):
+        def state(carrier: str, ready: int = 1) -> r.State:
+            body = bytearray(0x44)
+            body[8:14] = bytes.fromhex(carrier)
+            struct.pack_into(">H", body, 0x28, ready)
+            return r.State.unpack(bytes(body))
+
+        ready, bare, none, new = state("120110040210"), state("120110040010"), state("004000000000"), state("024110000020", 0)  # the middle two as units said
+        self.assertEqual([(c.automatic, c.seated, c.mask) for c in (r.Carrier(s.carrier) for s in (ready, bare, none, new))],
+                         [(True, True, 2), (True, True, 0), (False, False, 0), (False, False, 0)])
+        drain, leds = service.ACTIONS["measure drain"].needs, service.ACTIONS["measure leds"].needs
+        self.assertEqual([need for need in drain if service.met(need, ready, True) is False], [service.MASKS_OUT])
+        self.assertEqual([need for need in drain if service.met(need, bare, True) is not True], [])
+        self.assertEqual([service.met(need, none, True) for need in drain], [True, True, True, False, None])
+        self.assertEqual([need for need in leds if service.met(need, new, False) is False], [service.JUST_ON, service.WARM, service.CARRIER])
+        self.assertEqual({service.met(need, None) for need in drain}, {None})
+        told = {action["step"]: action["ready"] for tool in service.sheet(state=ready, just_on=True)["tools"] for action in tool["actions"]}
+        self.assertEqual(told, {"calibrate": True, "measure leds": True, "currents": None, "measure drain": False})
+

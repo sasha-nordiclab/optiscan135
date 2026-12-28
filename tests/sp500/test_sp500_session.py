@@ -130,7 +130,7 @@ class ASession(unittest.TestCase):
                 s.run(step)
 
     def test_the_scanner_measures_and_only_eject_and_off_are_left(self):
-        s = self.upto()
+        s = self.upto(scanner=self.masks_out())
         before = self.sent()
         s.run("measure", "leds")
         s.run("measure", "drain")
@@ -158,8 +158,61 @@ class ASession(unittest.TestCase):
         with self.assertRaisesRegex(NotNow, "first: init"):
             s.run("measure", "leds")
         s.run("init")
+        self.scanner.masks = False
+        s.client.aside(self.scanner._state)
+        s.client.listen(1)
         s.run("measure", "drain")
         self.assertEqual((s.halted, self.scanner.measures), (None, [m.MEASURE_DRAIN]))
+
+    def masks_out(self) -> Scanner:
+        scanner = Scanner()
+        scanner.masks = False
+        return scanner
+
+    def test_the_drain_voltage_is_not_asked_for_with_the_masks_in(self):
+        s = self.upto()
+        before = self.sent()
+        with self.assertRaisesRegex(NotNow, "masks taken out .the automatic carrier, in its place, mask: 135F.. `measure drain anyway`"):
+            s.run("measure", "drain")
+        self.assertEqual((self.sent(), s.halted), (before, None))
+        sheet = s.sheet()
+        drain = next(action for tool in sheet["tools"] for action in tool["actions"] if action["step"] == "measure drain")
+        self.assertEqual((drain["ready"], sheet["state"]["carrier"]["mask_name"], sheet["unit"]["number"]), (False, "135F", NUMBER))
+        with self.assertRaisesRegex(r.ScannerError, "status 0xffff"):  # as a scanner did, twice
+            s.run("measure", "drain", anyway=True)
+        self.assertEqual((self.scanner.errors, s.measured), ([0xF4B5], {}))
+        self.assertTrue(self.heard("0xf4b5: the sensor's drain voltage was not found"))
+
+    def test_currents_for_the_session_and_the_calibration_wanted_again(self):
+        s = self.session()
+        for step in ("start", "power"):
+            s.run(step)
+        with self.assertRaisesRegex(NotNow, "first: init"):
+            s.run("currents", "negative", 100, None, None, None)
+        s.run("init")
+        s.run("calibrate")
+        for wrong, why in ((("both", 1), "currents negative R G B IR"), (("negative", 301, None, None, None), "outside 0 to 30"),
+                           (("live", 1, 2, 3, 4), "3 lights"), (("slide", None, None, None, None), "no current")):
+            with self.assertRaisesRegex(NotNow, why):
+                s.run("currents", *wrong)
+        before = list(self.scanner.table)
+        s.run("currents", "negative", 127, None, 200, None)
+        s.run("currents", "negative", None, 115, None, None)
+        self.assertEqual(self.scanner.table, [127, 115, 200, *before[3:]])
+        self.assertEqual((s.currents, "calibrate" in s.done), ({"negative": (127, 115, 200, None)}, False))
+        self.assertEqual(s.sheet()["state"]["currents_set"], {"negative": [12.7, 11.5, 20.0, None]})
+        self.assertTrue(self.heard("red 12.7 mA, green as it was, blue 20 mA, infrared as it was. The scanner keeps nothing of it; the calibration"))
+        with self.assertRaisesRegex(NotNow, "first: calibrate"):
+            s.run("film")
+        s.run("calibrate")
+        s.run("off")
+
+    def test_what_was_measured_is_in_the_sheet(self):
+        s = self.upto(scanner=self.masks_out())
+        s.run("measure", "leds")
+        found = next(action["found"] for tool in s.sheet()["tools"] for action in tool["actions"] if action["step"] == "measure leds")
+        self.assertEqual((found["mA"][0], found["against_kept_mA"], found["at_limit"]), ((LEDS[0] + 1) / 10, [0.1] * 7, []))
+        json.dumps(s.sheet())
 
     def test_no_measurement_but_the_two_and_none_once_film_was_in(self):
         s = self.upto()
@@ -509,9 +562,9 @@ class Typed(unittest.TestCase):
         self.assertEqual(said.count("Halted"), 0)
 
     def test_a_measurement_is_typed_with_its_word(self):
-        said = self.typed("start", "power", "init", "measure", "measure leds drain", "measure leds", "film", "off", "quit")
+        said = self.typed("start", "power", "init", "measure", "measure leds drain", "measure leds", "state", "film", "off", "quit")
         for words in ("Not now: it is `measure leds` or `measure drain`", "Not now: measure takes one word", "Found:   red 71",
-                      "Not now: the scanner measured", "The scanner is off"):
+                      "Not now: the scanner measured", "light warm, film: none; the automatic carrier, in its place, mask: 135F", "The scanner is off"):
             self.assertIn(words, said)
         self.assertEqual(said.count("Halted"), 0)
 

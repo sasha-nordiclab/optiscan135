@@ -28,7 +28,7 @@ _PREVIEW = re.compile(r"preview-(\d\d)(?:-(\d+))?\.bin")  # the number after it:
 _SCAN = re.compile(r"scan-\d+-frame-(\d\d)\.(json|tif)")
 
 
-SELDOM = ("measure",)   # steps that are shown only in a session that took them
+SELDOM = ("measure", "currents")   # steps that are shown only in a session that took them
 
 
 def sessions(folder: Path) -> list[str]:

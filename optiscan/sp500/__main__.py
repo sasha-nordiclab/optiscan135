@@ -11,7 +11,8 @@ touched.
 `python -m optiscan.sp500 service`: the service menu, Fujifilm's maintenance tools one by one and what this driver does of each
 (service.py). `python -m optiscan.sp500 service PATH`: the unit's sheet, every setting the scanner keeps of itself (unit.py), out of the record it
 gave: the file, or the folder of a session; with the carrier's files beside it, also the carrier's number and its faults.
-`--against OTHER` lists what differs from another record of the unit. No scanner is touched.
+`--against OTHER` lists what differs from another record of the unit. `service --json [PATH]` gives the menu, and with PATH the
+unit's and the carrier's values in it, as data for a service window (service.sheet). No scanner is touched.
 
 `python -m optiscan.sp500 read RECORDING` and `compare RECORDING RECORDING`: what Fujifilm's program said to a scanner, from a file of
 Wireshark's (capture.py). No scanner is touched.
@@ -23,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import json
 import signal
 import subprocess
 import sys
@@ -91,6 +93,24 @@ def show_record(path: Path, out) -> int:
         print(f"The record cannot be read: {e}", file=out)
         return 1
     print(f"Unit {record.number}, set up {record.set_up}, counters {record.counters}", file=out)
+    return 0
+
+
+def show_service_data(path: Path | None, out) -> int:
+    """service.sheet as JSON: the menu alone, or with what a record or a session's folder holds of the unit and its carrier."""
+    record = beside = None
+    if path is not None:
+        try:
+            beside = unit.carrier(path if path.is_dir() else path.parent)
+        except (OSError, ValueError):
+            beside = None
+        try:
+            record = unit.read(path)
+        except (OSError, ValueError) as e:
+            if beside is None:
+                print(f"The record cannot be read: {e}", file=out)
+                return 1
+    print(json.dumps(service.sheet(record, beside), indent=1), file=out)
     return 0
 
 
@@ -169,6 +189,7 @@ def main(argv: list[str] | None = None, out=sys.stdout, ask=input) -> int:
     parser.add_argument("command", choices=["status", "session", "record", "service", "watch"])
     parser.add_argument("path", type=Path, nargs="?", help="record: the unit's file or folder; service: the unit's file or a session's folder")
     parser.add_argument("--against", type=Path, help="service: another record of the unit, to list what differs")
+    parser.add_argument("--json", action="store_true", help="service: the menu, and with PATH the unit's values in it, as data")
     parser.add_argument("--simulate", action="store_true", help="a scanner made of code, not the one on USB")
     parser.add_argument("--speed", type=float, default=20.0, help="of the time of that scanner in a session")
     parser.add_argument("--log", action="store_true", help="status: print every message")
@@ -184,6 +205,8 @@ def main(argv: list[str] | None = None, out=sys.stdout, ask=input) -> int:
     if args.command == "record":
         return show_record(args.path, out)
     if args.command == "service":
+        if args.json:
+            return show_service_data(args.path, out)
         if args.path is None:
             print("\n".join(service.menu()), file=out)
             return 0

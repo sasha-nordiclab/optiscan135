@@ -24,7 +24,7 @@ from pathlib import Path
 
 from . import message as m
 from . import requests as r
-from . import unit
+from . import service, unit
 from .blocks import BlockError
 from .client import Client, Undelivered
 from .guard import Refused
@@ -38,7 +38,7 @@ PLACED = 30.0
 KINDS = {r.NEGATIVE: "a colour negative", r.POSITIVE: "a slide", r.BLACK_AND_WHITE: "black and white"}
 OUT = 120.0          # a whole roll told that it was out after 1 to 69 s, 2026-12-27; it may wait for somebody to take the end
 LIVE_EVERY = 0.06
-TOO_EARLY = 0xF016    # came as a strip was put in before anybody asked for one, and went by itself, 2026-12-27
+TOO_EARLY = 0xF016    # came as a strip was put in before anybody asked for one, and went by itself, 2026-12-27; Fujifilm's notice that the dark table is taken again
 IN_PASSING = {TOO_EARLY, 0x15ED, 0x15EE, 0x3202, 0x3203, 0x3204}  # messages that tell of work going on, not of a fault
 
 HELP = """\
@@ -46,7 +46,10 @@ start               start the scanner's application (it goes from USB and comes 
 power               power and carrier; no film may be inside
 init                hand the unit its own record back, take its files, warm the light up (some 3 minutes)
 calibrate           45 s, no film inside
-measure WHAT        leds (22 s) or drain (refused with the masks in, 0xf4b5; Fujifilm takes them out): the scanner finds them again and tells; then only eject and off
+currents SET mA...  negative or slide with four numbers (red green blue infrared), live with three; `-` leaves a light as it is.
+                    Until the next init or the switch; the scanner keeps nothing for good. After init, no film inside. Sent to no scanner yet
+measure WHAT        leds (22 s) or drain (masks out of the carrier first): the scanner finds them again and tells; then only eject and off.
+                    Refused with nothing sent when the scanner's state is not what the measurement needs; `measure drain anyway` asks all the same
 film                wait for a strip, then take it in up to the first frame
 preview             preview every frame of the strip
 focus               on the last frame
@@ -143,6 +146,7 @@ class Session:
         self._next_frame = 0                            # the highest that may be scanned: the strip runs back
         self._fines = 0
         self.kind: int | None = None                    # of film, as the scanner was told last; None: not by this session
+        self.currents: dict[str, tuple[int | None, ...]] = {}  # what `currents` set, in tenths of a mA, by requests.SETS
         self.measured: dict[str, tuple[int, ...]] = {}  # what the scanner found in `measure`, by requests.MEASURES
         self._went_on = False                           # from an earlier session, whose steps this one did not see
         self._writing = threading.Lock()
@@ -310,6 +314,26 @@ class Session:
         light = "light warm" if self.state.ready else "calibration wanted" if self.state.calibration_wanted else "light not warm"
         return f"{carrier}, {light}, film: {r.FILM.get(self.state.film, self.state.film)}"
 
+    def _carrier_in_words(self) -> str:
+        if self.state is None or not self.state.carrier_known or self.state.carrier_lost:
+            return "the scanner sees no carrier"
+        carrier = r.Carrier(self.state.carrier)
+        return (("the automatic carrier" if carrier.automatic else "a carrier that is not the automatic one")
+                + (", in its place" if carrier.seated else ", not in its place") + f", mask: {r.MASKS.get(carrier.mask, carrier.mask)}")
+
+    def sheet(self) -> dict:
+        """The service sheet of this session (service.sheet): what the unit and its carrier keep, as the scanner gave it here, what
+        the scanner says now, and what it measured."""
+        try:
+            kept = unit.read(self.folder)
+        except (ValueError, OSError):
+            kept = None
+        try:
+            beside = unit.carrier(self.folder)
+        except (ValueError, OSError):
+            beside = None
+        return service.sheet(kept, beside, self.state, self.measured, not self._went_on and self.kind is None, self.currents)
+
     # ---- taking a step
 
     def stop(self) -> None:
@@ -324,7 +348,7 @@ class Session:
             raise NotNow("the scanner is gone from USB: this session is over")
         if self.halted and name not in self.ALWAYS:
             raise NotNow(f"the session has halted ({self.halted}); eject and off are left")
-        if "measure" in self.done and name not in ("measure", *self.ALWAYS):
+        if "measure" in self.done and name not in ("measure", "currents", *self.ALWAYS):
             raise NotNow("the scanner measured, and what it tried stays set until it is switched off; measure, eject and off are left")
         self.stopping = False
         # What the scanner complains of must not keep the film inside.
@@ -478,12 +502,13 @@ class Session:
             self._ask(m.MODE, r.mode(1))
         self.say("Calibrated. Next: film")
 
-    def _measure(self, what: str = "") -> None:
+    def _measure(self, what: str = "", anyway: bool = False) -> None:
         """One of requests.MEASURES: the scanner finds the numbers by itself and tells them. It keeps them only when told to, by
         requests this driver does not have; what it tried (light, lens, the sensor's settings) may stay as it was left, so the
         session then goes no further than eject and off. `leds` ran on a scanner (2026-12-28, 22 s); `drain` too, and the
         scanner refused it both times: status ffff and its message 0xf4b5, which it keeps in its list of faults. Fujifilm's
-        service manual has the drain voltage found with the masks taken out of the carrier; ours were in both times."""
+        service manual has the drain voltage found with the masks taken out of the carrier; ours were in both times. What each
+        needs is in service.ACTIONS; `anyway` asks although the carrier or its masks are not as that says."""
         if what not in r.MEASURES:
             raise NotNow("it is `measure " + "` or `measure ".join(r.MEASURES) + "`")
         self._need("init")
@@ -492,6 +517,9 @@ class Session:
         self._no_film()
         if self.state is None or not self.state.ready:
             raise NotNow("the light is not warm")
+        missing = [need for need in service.ACTIONS[f"measure {what}"].needs if service.met(need, self.state, True) is False]
+        if missing and not anyway:
+            raise NotNow(f"it is not so: {'; '.join(missing)} ({self._carrier_in_words()}). `measure {what} anyway` asks all the same")
         code, count, seconds = r.MEASURES[what]
         with self.client.step("measure"):
             self._look()
@@ -512,6 +540,29 @@ class Session:
         self.say(f"  Found:   {words(numbers)}")
         self.say(f"  It kept: {words(mine)}, of {day or 'a day not kept'}" if kept else "  What it kept before was not read")
         self.say("The scanner was not told to keep what it found. Next: measure, or off")
+
+    def _currents(self, which: str = "", *values: int | None) -> None:
+        """LED currents into the table of the engine's board, in tenths of a mA, None to leave a light (requests.currents). They
+        hold until the scanner is initialised again or switched off, and the LEDs' own measurement puts the kept ones back as
+        it ends; nothing is kept for good. The tables of `calibrate` were taken with the currents of before, so that step is
+        wanted again; whether a scanner takes it twice in a session was not tried. Sent to no scanner."""
+        if which not in r.SETS:
+            raise NotNow("it is `currents negative R G B IR`, `currents slide R G B IR` or `currents live R G B`, in mA, `-` to leave one")
+        self._need("init")
+        self._no_film()
+        try:
+            body = r.currents(**{which: values})
+        except ValueError as e:
+            raise NotNow(str(e)) from None
+        with self.client.step("currents"):
+            r.currents_set(self.client.request(m.MAIN, m.SET_LEDS, body, 20))  # the engine gives its board 15 s
+        before = self.currents.get(which, (None,) * len(values))
+        self.currents[which] = tuple(old if new is None else new for new, old in zip(values, before, strict=True))
+        again = "calibrate" in self.done
+        self.done.discard("calibrate")
+        self.say(f"Set for this session, {which}: " + ", ".join(
+            f"{name} {'as it was' if value is None else f'{value / 10:g} mA'}" for name, value in zip(unit.LED_NAMES, values, strict=False))
+            + ". The scanner keeps nothing of it" + ("; the calibration was of the currents before: calibrate again" if again else ""))
 
     def _film(self, there: bool = False, kind: int = r.NEGATIVE) -> None:
         """`there`: somebody sees the strip in the carrier's slot. The scanner tells only of changes, so a session that began after the
@@ -667,7 +718,7 @@ class Session:
 
 
 STEPS = {"start": Session._start, "power": Session._power, "init": Session._init, "calibrate": Session._calibrate,
-         "measure": Session._measure, "film": Session._film,
+         "measure": Session._measure, "currents": Session._currents, "film": Session._film,
          "preview": Session._preview, "focus": Session._focus, "fine": Session._fine, "eject": Session._eject, "off": Session._off}
 
 
@@ -727,7 +778,7 @@ def converse(session: Session, ask: Callable[[str], str] = input) -> int:
             return int(session.halted not in (None, "it is off"))
         try:
             if name == "state":
-                session.say(session._state_in_words() + "".join(f"; {words}" for words in session.shown.values()) + (f". Halted: {session.halted}" if session.halted else ""))
+                session.say(session._state_in_words() + "; " + session._carrier_in_words() + "".join(f"; {words}" for words in session.shown.values()) + (f". Halted: {session.halted}" if session.halted else ""))
             elif name in ("help", "?"):
                 session.say(HELP)
             elif name == "fine":
@@ -735,10 +786,15 @@ def converse(session: Session, ask: Callable[[str], str] = input) -> int:
                 settings["window"] = tuple(settings["window"])
                 settings["light"] = settings["light"] and tuple(settings["light"])
                 session.run("fine", **settings)
+            elif name == "currents":
+                try:
+                    session.run("currents", *args[:1], *(None if word == "-" else round(float(word) * 10) for word in args[1:]))
+                except ValueError:
+                    raise NotNow("currents are numbers in mA, or `-`") from None
             elif name == "measure":
-                if len(args) > 1:
+                if len(args) > 1 and args[1:] != ["anyway"]:
                     raise NotNow("measure takes one word")
-                session.run("measure", *args)
+                session.run("measure", *args[:1], anyway=len(args) > 1)
             elif name == "preview" and args == ["again"]:
                 session.run("preview", again=True)
             elif name == "film" and args and set(args) <= {"there", "bw"}:

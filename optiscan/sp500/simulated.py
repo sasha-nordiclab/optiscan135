@@ -119,6 +119,8 @@ class Scanner:
         self.scans: list[requests.Fine] = []
         self.measures: list[int] = []      # the codes of the measurements it made
         self.measure_fails = 0             # the status of the next measurement
+        self.masks = True                  # in the carrier
+        self.table = [*LEDS[:4], *LEDS[:4], *LEDS[4:]]  # the currents its lights flash with: negatives, slides, the live picture
         self.shots: Callable[[requests.Fine], list[bytes]] = flat_shots
         self.left: bytes | None = None     # a block a program that is gone had asked for
         self.stray = b""                   # to come before the next long message
@@ -264,7 +266,7 @@ class Scanner:
 
     def _state(self, carrier: str | None = None) -> None:
         if carrier is None:  # known: what it is, whether film is in it, where the film is
-            carrier = f"120110{0x18 if self.placed else 0x14 if self.film else 0x04:02x}{self.film:x}210"
+            carrier = f"120110{0x18 if self.placed else 0x14 if self.film else 0x04:02x}{self.film:x}{2 * self.masks}10"
         body = bytearray(0x44)
         struct.pack_into(">HH", body, 0, m.MAIN, m.SCAN_PROGRAM)
         body[8:14] = bytes.fromhex(carrier)
@@ -401,17 +403,37 @@ class Scanner:
 
     def _measure(self, message: Message) -> None:
         """Handed on to the engine, whose reply comes back by the main object: the engine and who asked, a status and the numbers
-        in two bytes each. That the engine refuses without a warm light or with film inside is this simulation's guess."""
+        in two bytes each. That the engine refuses without a warm light or with film inside is this simulation's guess. The drain
+        voltage with the masks in goes as on a scanner, twice, 2026-12-28: after 21 s the engine's message f4b5 and status ffff;
+        that it is found with the masks out is Fujifilm's word, not seen."""
         if message.body != struct.pack(">2H", m.SCAN_PROGRAM, m.ENGINE):
             raise Protest(f"a measurement asked for with more than who asks and the engine: {message}")
         kept = LEDS if message.code == m.MEASURE_LEDS else DRAIN
-        status = self.measure_fails or int(not self.ready or bool(self.film))
+        refused = message.code == m.MEASURE_DRAIN and self.masks and self.ready and not self.film and not self.measure_fails
+        status = 0xFFFF if refused else self.measure_fails or int(not self.ready or bool(self.film))
         found = [0] * len(kept) if status else [value + 1 for value in kept]
 
         def done():
             self.measures.append(message.code)
+            if not status and message.code == m.MEASURE_LEDS:
+                self.table = [*LEDS[:4], *LEDS[:4], *LEDS[4:]]  # the engine has its board read the kept ones again
+            if refused:
+                self._show(0xF4B5, m.ENGINE)
             self._reply(message, struct.pack(f">{3 + len(found)}H", m.ENGINE, m.SCAN_PROGRAM, status, *found) + bytes(2 * (len(found) == 2)))
-        self._after(0.1 if status else 21.6, done)  # as the LEDs' took on a scanner
+        self._after(21.0 if refused else 0.1 if status else 21.6, done)  # as the LEDs' took on a scanner
+
+    def _set_leds(self, message: Message) -> None:
+        """Words that are not all ones go into the table; no value is checked. Before initialising the real one says nothing at
+        all, by its program; here that is a refusal."""
+        if len(message.body) != 28 or message.body[:4] != struct.pack(">2H", m.SCAN_PROGRAM, m.ENGINE):
+            raise Protest(f"currents not as who asks, the engine and twelve words: {message}")
+        if not self.initialised:
+            self._refuse(message)
+            return
+        for at, word in enumerate(struct.unpack(">11H", message.body[4:26])):
+            if word != 0xFFFF:
+                self.table[at] = word
+        self._after(0.1, lambda: self._reply(message, struct.pack(">4H", m.ENGINE, m.SCAN_PROGRAM, 0, 0)))
 
     def _power_off(self, message: Message) -> None:
         self.power = self.carrier_on = self.initialised = self.ready = self.calibrated = False
@@ -550,7 +572,7 @@ class Scanner:
         m.VERSIONS: _versions, m.START_APPLICATION: _start, m.POWER_ON: _power_on, m.CARRIER_ON: _carrier_on,
         m.CARRIER_FEED: _carrier_feed, m.MODE: _status, m.INITIALISE: _initialise, m.reply_to(m.UPLOAD): _file_taken,
         m.ENGINE_START: _engine_start, m.ENGINE_STOP: _engine_stop, m.CALIBRATE: _calibrate, m.POWER_OFF: _power_off,
-        m.MEASURE_LEDS: _measure, m.MEASURE_DRAIN: _measure,
+        m.MEASURE_LEDS: _measure, m.MEASURE_DRAIN: _measure, m.SET_LEDS: _set_leds,
         m.LIVE_START: _live_start, m.LIVE_GET: _live_get, m.LIVE_END: _live_end, m.TAKE_FILM: _take_film, m.SET_FRAME: _set_frame,
         m.PREVIEW: _preview, m.FOCUS: _focus, m.FINE: _fine, m.EJECT: _eject,
     }

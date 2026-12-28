@@ -149,6 +149,45 @@ def measured(reply: m.Message, count: int) -> tuple[int, ...]:
     return tuple(numbers)
 
 
+# ---- LED currents for a session
+
+# The engine's board keeps a table of currents in its working memory: four for negatives (red, green, blue, infrared), four for
+# slides, three for the live picture; every flash of a light reads it. Initialising fills it from what the scanner keeps for good
+# (the slides' from the negatives' by fixed ratios), and so do the end of the LEDs' own measurement and the switch. 0x33bc writes
+# into that table and nowhere else: none of the board's writes to its permanent memory takes the table as its source, and the
+# main program's copy of the unit's record is not touched. Words of all ones are left as they are. Nothing checks a value; over
+# 29.8 mA for red and infrared and 19.9 mA for green and blue the board's converter is at its end. Fujifilm's maintenance program
+# lets 0 to 30, 20, 20, 30 mA be typed. Read 2026-12-28 out of that program, the main program and the board's own
+# (docs/sp500.md, "Currents for a session"); sent to no scanner.
+SETS = {"negative": (0, 4), "slide": (4, 4), "live": (8, 3)}  # where a set begins among the twelve words, and how many lights
+MOST = (300, 200, 200, 300)                                   # tenths of a mA, by light: red, green, blue, infrared
+KEEP = 0xFFFF
+
+
+def currents(**sets: tuple[int | None, ...]) -> bytes:
+    """0x33bc: who asks, the engine, twelve words in tenths of a mA. `negative=(127, None, 200, None)` sets the red and the blue
+    for negatives and leaves everything else. The twelfth word is 0, as Fujifilm sends it; the board does not read it."""
+    words = [KEEP] * 11 + [0]
+    for name, values in sets.items():
+        at, count = SETS[name]
+        if len(values) != count:
+            raise ValueError(f"the {name} set has {count} lights, not {len(values)}")
+        for light, value in enumerate(values):
+            if value is None:
+                continue
+            if not 0 <= value <= MOST[light]:
+                raise ValueError(f"{value / 10:g} mA is outside 0 to {MOST[light] / 10:g}")
+            words[at + light] = value
+    if words[:11] == [KEEP] * 11:
+        raise ValueError("no current to set")
+    return _body(m.ENGINE, "12H", *words)
+
+
+def currents_set(reply: m.Message) -> None:
+    """The engine's reply to 0x33bc: itself, who asked, a status, a word of nothing."""
+    measured(reply, 0)
+
+
 # ---- a strip
 
 LIVE_SIZE = (121, 181)      # pixels, one byte each
@@ -294,6 +333,7 @@ class Versions:
 
 
 FILM = {0: "none", 1: "at the entrance", 3: "put in", 5: "taken in", 7: "frames found", 9: "being scanned", 11: "on its way out"}
+MASKS = {0: "none", 1: "135F", 2: "135F", 3: "135HV", 4: "135P"}  # Fujifilm's names, by its maintenance program; a unit showed 2 with its 135 mask in
 
 
 @dataclass(frozen=True)
@@ -322,6 +362,22 @@ class Carrier:
         """Where the film is (FILM)."""
         return self.data[4] >> 4
 
+    @property
+    def automatic(self) -> bool:
+        """It is the carrier that feeds strips by itself. This and the next two are places in the copy of a state that Fujifilm's
+        maintenance program keeps, read 2026-12-28; they fit what two units said with such a carrier and its 135 mask in."""
+        return self.data[0] >> 4 == 1
+
+    @property
+    def seated(self) -> bool:
+        """It sits as it should: what Fujifilm's program wants before the scanner adjusts anything."""
+        return self.data[5] >> 4 == 1
+
+    @property
+    def mask(self) -> int:
+        """Which mask is in it (MASKS); 0 with none, which no unit has shown us yet."""
+        return self.data[4] & 0x0F
+
 
 @dataclass(frozen=True)
 class State:
@@ -332,12 +388,13 @@ class State:
     ready: bool
     calibration_wanted: bool = False
     light: int = 0
+    box: int = 0  # 1 for the 135's diffusion box, by Fujifilm's maintenance program; a unit said 1 soon after its power came on
 
     @classmethod
     def unpack(cls, body: bytes) -> State:
         if len(body) != 0x44:
             raise ScannerError(f"a state of {len(body)} bytes: {body.hex()}")
-        return cls(struct.unpack_from(">I", body, 0x38)[0], Carrier.unpack(body).data, *_light(body))
+        return cls(struct.unpack_from(">I", body, 0x38)[0], Carrier.unpack(body).data, *_light(body), box=struct.unpack_from(">H", body, 0x24)[0])
 
     @property
     def carrier_known(self) -> bool:
@@ -455,6 +512,11 @@ MESSAGES = {  # what the numbers mean, in the words of docs/sp500.md; from sp500
     0x1BA6: "the mask and the diffusion box do not belong together",
     0x3201: "the scanner cannot do this now", 0x3205: "the scanner's memory is full: blocks were left in it", 0x3206: "the scanner's memory is faulty",
     0x3210: "a file was not taken in time",
+    # The engine's own, named by the messages of Fujifilm's service manual (`fujifilm`); f019 by that rule alone, f4b4 and f4b5 a guess
+    0xF001: "the mechanics did not answer in time", 0xF004: "the signal processor did not answer in time",
+    0xF015: "an LED would need more than its rated current for the drain voltage", 0xF016: "the dark table is being taken again",
+    0xF019: "the mask was not found in a correction",
+    0xF4B4: "the sensor's drain voltage was not found", 0xF4B5: "the sensor's drain voltage was not found",
 }
 _MESSAGE_RANGES = (
     ("the lane's position sensor failed", ((0x15EA, 0x15EC),)),
@@ -471,3 +533,9 @@ def in_words(number: int) -> str:
     """The number of a message shown, with its meaning where that is known."""
     words = MESSAGES.get(number) or next((words for words, ranges in _MESSAGE_RANGES if any(a <= number <= b for a, b in ranges)), "not known")
     return f"{number:#06x}: {words}"
+
+
+def fujifilm(number: int) -> str | None:
+    """The number under which Fujifilm's programs and service manual show a fault of the scanner's engine: f0NN is SP-44NN, NN in
+    decimal. It held for the five that could be checked, 2026-12-28 (docs/sp500.md, "Measuring again"). None for other numbers."""
+    return f"SP-{4400 + number - 0xF000}" if 0xF000 < number < 0xF064 else None
