@@ -62,6 +62,14 @@ The `.bulk` file beside a log holds the data of the bulk transfers; `captures/` 
 `usbtrace.c` and `run-traced.sh` record the USB traffic of QuickScan Plus on macOS. How:
 [usbtrace/README.md](usbtrace/README.md).
 
+## `guide/`: the user guide
+
+| File | Takes and gives | Run |
+|---|---|---|
+| `guide.py` | the tooltips of the pages and scripts in `app/static/` in, [docs/guide.md](../docs/guide.md) out; `--check` fails when the guide is out of date | `python3 tools/guide/guide.py` |
+
+It needs no packages and no scanner. A new part of the page or a new script with tooltips is put into a table at the top of the file.
+
 ## `ghidra/`: reading the vendor's driver
 
 | File | Takes and gives | Run |

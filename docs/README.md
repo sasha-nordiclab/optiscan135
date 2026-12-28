@@ -5,6 +5,7 @@ Start from what you want to do.
 | You want to | Read |
 |---|---|
 | install the application and scan a strip | the [README of the project](../README.md) |
+| learn what every button does | [guide.md](guide.md), written from the page by `tools/guide/guide.py` |
 | run it on Linux or Windows | [linux-windows.md](linux-windows.md) |
 | know the keys, or work the editor from a pad of keys and knobs | [keypad.md](keypad.md) |
 | scan from the command line | [driver.md](driver.md) |

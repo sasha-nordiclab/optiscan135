@@ -272,6 +272,7 @@ $("set-update-check").onclick = () => { $("set-version").textContent = "Asking G
 $("set-updates").onchange = () => setPref("updates", $("set-updates").checked);
 $("set-support").onclick = (e) => { e.preventDefault(); link("support"); };
 $("set-repo").onclick = (e) => { e.preventDefault(); link("repo"); };
+$("set-guide").onclick = (e) => { e.preventDefault(); link("guide"); };
 // The person sees what the zip will hold and agrees to it before it is written (GET /api/report, support.contents).
 const report = $("report-ask");
 // The journal of actions, if one is kept, is in it while its box there is ticked, and the list says so.
@@ -307,7 +308,7 @@ window.optiscanMenu = (what) => {
   else if (what === "scans-show") fetch("/api/reveal", { method: "POST", body: "{}" });
   else if (what === "update-check") { if (!dialog.open) openSettings(); showPage("general"); $("set-update-check").click(); $("set-version").scrollIntoView(); }
   else if (what === "report") reportProblem();
-  else if (what === "support" || what === "repo") link(what);
+  else if (["support", "repo", "guide"].includes(what)) link(what);
 };
 
 export function openSettings() {

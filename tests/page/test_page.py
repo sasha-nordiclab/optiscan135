@@ -423,7 +423,7 @@ class WordsTests(unittest.TestCase):
         self.assertEqual(js.count("/api/update"), 1)
         self.assertIn("/api/link", js)
         self.assertNotIn("window.open", js)
-        for i in ("set-support", "set-repo", "update-note"):
+        for i in ("set-support", "set-repo", "set-guide", "update-note"):
             self.assertNotIn("target", need(self, i).attrs, i)
             self.assertNotIn("http", need(self, i).attrs.get("href") or "", i)
 

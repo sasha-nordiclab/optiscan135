@@ -87,6 +87,12 @@ class LinkTests(unittest.TestCase):
             self.assertTrue(support.open_link("support"))
         op.assert_called_once_with("https://ko-fi.com/nordiclab")
 
+    def test_the_guide_is_the_file_the_repository_has(self):
+        with mock.patch("webbrowser.open") as op:
+            self.assertTrue(support.open_link("guide"))
+        url = op.call_args.args[0]
+        self.assertTrue((Path(__file__).resolve().parents[2] / url.split("/blob/main/")[1]).is_file(), url)
+
     def test_release_uses_the_last_check(self):
         with mock.patch("webbrowser.open") as op:
             support.open_link("release")

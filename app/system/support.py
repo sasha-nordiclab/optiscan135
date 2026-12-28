@@ -39,6 +39,7 @@ LINKS = {  # what the page and the Mac app's Help menu may open in the browser: 
     "issue": f"https://github.com/{REPO}/issues/new?template=bug_report.yml",
     "issues": f"https://github.com/{REPO}/issues",
     "support": "https://ko-fi.com/nordiclab",
+    "guide": f"https://github.com/{REPO}/blob/main/docs/guide.md",  # written by tools/guide/guide.py
 }
 LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 CURL = shutil.which("curl") or "/usr/bin/curl"  # macOS and Windows 10 and newer have curl; most Linux systems too

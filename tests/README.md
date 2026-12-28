@@ -235,6 +235,7 @@ in the table below: `tooling/test_docs.py` fails when it is missing there.
 | File | What it checks |
 |---|---|
 | `test_docs.py` | Every source file is named in a README; links, paths and protocol sections exist |
+| `test_guide.py` | `docs/guide.md` is what `tools/guide/guide.py` writes from the page now, and no tooltip is left out |
 | `test_names.py` | Every `module.name` taken from the project's own modules is there, also in lines that run only in a built program |
 | `test_packaging.py` | The version, how libusb is found, what `packaging/build.py` would build, that the Linux and Windows instructions name every scanner |
 | `test_practice.py` | The practice run (`tools/practice/`) and the reading of its journal |

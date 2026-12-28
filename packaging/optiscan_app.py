@@ -6,7 +6,7 @@ pressed in the window.
 Scans are kept in ~/OptiScan, or in the folder chosen in the settings (kept in settings.json of
 desktop.settings_dir()); OPTISCAN_SCANS names another folder over both. The Settings menu opens the editor's settings
 (the look and the scans folder are chosen there, in General); the Edit menu shows the scans folder in the Finder; the
-Help menu looks for updates, reports a problem and shows the licences.
+Help menu opens the guide, looks for updates, reports a problem and shows the licences.
 OPTISCAN_SELFTEST=<scan name> opens that scan (or the newest), runs the page's shader check, prints its result and
 quits. OPTISCAN_SMOKE=1 starts the server without a window, asks it for the page and the list of scans, prints the
 answer and quits: the check of a build on a machine with no screen.
@@ -268,7 +268,7 @@ def menu() -> list:
     the one with Cut, Copy and Paste that pywebview makes on macOS (no_toolbar_items)."""
     return [Menu("Edit", menu_items([("Show Scans Folder in Finder", "scans-show")])),
             Menu("Settings", menu_items([("Settings…", "general")])),  # one window holds the look, the folder, the keys, the panels
-            Menu("Help", [*menu_items([("Check for Updates…", "update-check"), ("Report a Problem…", "report"), None,
+            Menu("Help", [*menu_items([("OptiScan Guide", "guide"), None, ("Check for Updates…", "update-check"), ("Report a Problem…", "report"), None,
                                        ("OptiScan on GitHub", "repo"), ("Support OptiScan on Ko-fi", "support")]),
                           MenuSeparator(), MenuAction("Open Source Licences", licences)])]
 
