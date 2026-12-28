@@ -122,10 +122,13 @@ def calibrate() -> bytes:
 # ---- the scanner's own measurements
 
 # What is asked for, the code, how many numbers come back, the seconds Fujifilm's maintenance program waits. Read out of that
-# program and the scanner's own (docs/sp500.md, "Measuring again"). The LEDs' ran once on a scanner, 2026-12-28: its reply came
-# after 21.6 s, and the record the scanner gave after its switch was the same as before. The drain voltage's was never sent. A third, the sensor's sampling
+# program and the scanner's own (docs/sp500.md, "Measuring again"). The LEDs' ran twice on a scanner, 2026-12-28: its reply came
+# after 21.6 and 22.4 s with the same numbers, and the record the scanner gave after its switch was the same as before. The drain voltage's ran twice the same day and was
+# refused both times: status ffff after 21.0 s, and the scanner's message 0xf4b5, which it also put into the list of faults of its record. A third, the sensor's sampling
 # (0x33be), Fujifilm's program runs only with the carrier taken off, which a session here cannot be: it is not among them.
-MEASURES = {"leds": (m.MEASURE_LEDS, 7, 60.0), "drain": (m.MEASURE_DRAIN, 2, 60.0)}
+MEASURES = {"leds": (m.MEASURE_LEDS, 7, 60.0), "drain": (m.MEASURE_DRAIN, 2, 300.0)}  # the last: how long each is waited for.
+# Fujifilm's program waits 300 s for the drain voltage; the scanner's own search of it may take 90 s.
+# Its service manual has the masks taken out of the carrier for it; ours were in both times
 
 
 def measure() -> bytes:

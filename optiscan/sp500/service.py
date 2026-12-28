@@ -3,8 +3,8 @@ what this driver does of it. `python -m optiscan.sp500 service` prints it; nothi
 
 The numbers are those of Fujifilm's `MainteTool.ini`. The requests were read out of Fujifilm's maintenance program and the
 scanner's main program on 2026-12-28 (docs/sp500.md, "Calibration and service"): none was seen on the wire. This driver has the
-session's calibration, and two measurements as the step `measure` of a session: the LEDs' ran once on a scanner (2026-12-28), the
-drain voltage's never; guard.py has no name
+session's calibration, and two measurements as the step `measure` of a session: the LEDs' ran on a scanner (2026-12-28), the
+drain voltage's too, and the scanner refused it both times; guard.py has no name
 for the others, so they cannot go out."""
 
 from __future__ import annotations
@@ -45,12 +45,12 @@ SCANNER = (
     Tool(104, "LED light amount adjustment",
          "the scanner finds seven currents by itself (0x33bb, 0x3384): red, green, blue, infrared for film and three for the live picture; "
          "kept on 0x33c6 with flag 0x40",
-         RECORD, (SHOWN, TRIAL, KNOWN), "the currents and their day; `measure leds` finds them again and tells (ran once, 22 s); keeping them is not written"),
+         RECORD, (SHOWN, TRIAL, KNOWN), "the currents and their day; `measure leds` finds them again and tells (ran twice, 22 s); keeping them is not written"),
     Tool(153, "CCD adjustment",
          "the scanner finds each by itself: sampling 0x33be, kept by 0x33bf; drain voltage 0x33c0, kept by 0x33c1; offset 0x338f, not kept; "
          "grey pixels 0x338e, the list comes up as a file and is kept on 0x33c6 with flag 0x100",
          RECORD, (SHOWN, TRIAL, KNOWN), "sampling, drain voltage and the count of grey pixels, with their days; `measure drain` finds the "
-         "voltage again and tells (never run); the sampling Fujifilm's program finds only with the carrier off, so it is not written"),
+         "voltage again and tells (ran twice with the carrier's masks in, where Fujifilm's manual has them out: the scanner refused, its message 0xf4b5); the sampling Fujifilm's program finds only with the carrier off, so it is not written"),
     Tool(152, "CCD function setting",
          "which of the scanner's own corrections a scan gets: 1 dark, 2 grey pixels, 4 density table, 8 bright",
          COMPUTER, (PER_SCAN,), "`fine --trial --corrections N`; 15 is all four, 11 leaves the density table out. Not tried on a scanner"),

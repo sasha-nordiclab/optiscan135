@@ -24,7 +24,7 @@ from the shots by [`honeycomb.py`](../picture/honeycomb.py). The editor does not
 | `message.py` | The messages of channel 0: from which object to which, a code, a body. |
 | `requests.py` | The bodies of the SP-500's requests, and what its replies and notices say. |
 | `service.py` | The service menu: the tools of Fujifilm's maintenance program one by one, and what this driver does of each. |
-| `session.py` | One session with an SP-500, from the switch to the switch; and the step `measure`, the scanner's own measurement of its LEDs (ran once on a scanner, 2026-12-28) or its sensor's drain voltage (never run). |
+| `session.py` | One session with an SP-500, from the switch to the switch; and the step `measure`, the scanner's own measurement of its LEDs (ran on a scanner, 2026-12-28) or its sensor's drain voltage (ran twice with the masks in: the scanner refused it; Fujifilm takes them out). |
 | `simulated.py` | A Frontier SP-500 made of code, for the tests and for trying a command without the scanner. |
 | `transcript.py` | Every byte of an exchange with an SP-500, as it goes over the pipes. |
 | `watch.py`, `watch.html` | A page that shows a session while it goes on; it only reads the session's folder. |

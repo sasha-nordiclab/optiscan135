@@ -46,7 +46,7 @@ start               start the scanner's application (it goes from USB and comes 
 power               power and carrier; no film may be inside
 init                hand the unit its own record back, take its files, warm the light up (some 3 minutes)
 calibrate           45 s, no film inside
-measure WHAT        leds (22 s) or drain (never run): the scanner finds them again and tells; only eject and off follow
+measure WHAT        leds (22 s) or drain (refused with the masks in, 0xf4b5; Fujifilm takes them out): the scanner finds them again and tells; then only eject and off
 film                wait for a strip, then take it in up to the first frame
 preview             preview every frame of the strip
 focus               on the last frame
@@ -481,7 +481,9 @@ class Session:
     def _measure(self, what: str = "") -> None:
         """One of requests.MEASURES: the scanner finds the numbers by itself and tells them. It keeps them only when told to, by
         requests this driver does not have; what it tried (light, lens, the sensor's settings) may stay as it was left, so the
-        session then goes no further than eject and off. `leds` ran once on a scanner (2026-12-28, 21.6 s), `drain` never."""
+        session then goes no further than eject and off. `leds` ran on a scanner (2026-12-28, 22 s); `drain` too, and the
+        scanner refused it both times: status ffff and its message 0xf4b5, which it keeps in its list of faults. Fujifilm's
+        service manual has the drain voltage found with the masks taken out of the carrier; ours were in both times."""
         if what not in r.MEASURES:
             raise NotNow("it is `measure " + "` or `measure ".join(r.MEASURES) + "`")
         self._need("init")
