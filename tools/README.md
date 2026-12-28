@@ -71,6 +71,12 @@ The `.bulk` file beside a log holds the data of the bulk transfers; `captures/` 
 The whole command is in the comment at the top of the file. Its last arguments are an output folder and parts of
 function names.
 
+## `sp500/`: reading the Frontier SP-500's own programs
+
+| File | Takes and gives | Run |
+|---|---|---|
+| `h8dis.py` | the program of the SP-500's lights and mechanics board (`local/sp500-firmware/`, not in git) in; prints its instructions between two addresses, a text, or where some bytes are | `python3 tools/sp500/h8dis.py d77c d82a` |
+
 ## `tester/`: the Scanner Tester
 
 An application for owners of a Plustek OpticFilm or a PrimeFilm 1800 AFL who want to help: it records what a scanning

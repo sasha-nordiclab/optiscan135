@@ -15,15 +15,16 @@ import struct
 
 from . import message as m
 from .message import Message
-from .requests import KEEP, MOST, is_trial
+from .requests import KEEP, MOST, is_trial, measure
 
 ALWAYS = "read"
 STEPS = {
     "start": "start the application of a scanner just switched on (USB goes and comes back)",
     "power": "power, carrier, the unit's files, the light warming up",
     "calibrate": "the calibration without film, 45 s",
-    "measure": "the scanner finds its LEDs' currents or its sensor's drain voltage again and tells them; it is not told to keep them",
+    "measure": "the scanner finds its LEDs' currents, its sensor's drain voltage or offset, or its dark table again; it is not told to keep them",
     "currents": "LED currents until the scanner is initialised again or switched off; nothing is kept for good",
+    "table": "the lights' board tells the currents it flashes with; nothing is changed",
     "film": "take a strip in, find its frames, preview them",
     "frames": "focus and scan the frames",
     "trial": "a fine scan with fields set as nobody was seen to set them",
@@ -44,6 +45,9 @@ _REQUESTS = {  # code: addressee, step
     m.MEASURE_LEDS: (m.MAIN, "measure"),
     m.MEASURE_DRAIN: (m.MAIN, "measure"),
     m.SET_LEDS: (m.MAIN, "currents"),
+    m.READ_LEDS: (m.MAIN, "table"),
+    m.MEASURE_OFFSET: (m.MAIN, "measure"),
+    m.MEASURE_DARK: (m.MAIN, "measure"),
     m.LIVE_START: (m.MAIN, "film"),
     m.LIVE_GET: (m.MAIN, "film"),
     m.LIVE_END: (m.MAIN, "film"),
@@ -87,8 +91,8 @@ def check(message: Message, steps: frozenset[str] | set[str]) -> None:
         raise Refused(f"not sent, it belongs to the step \"{step}\" ({STEPS[step]}), which was not asked for: {message}")
     if code == m.CARRIER_ON and any(message.body[4:]):
         raise Refused("not sent: a table of versions that is not empty makes the carrier ask for a new program")
-    if code in (m.MEASURE_LEDS, m.MEASURE_DRAIN) and message.body != struct.pack(">2H", m.SCAN_PROGRAM, m.ENGINE):
-        raise Refused("not sent: a measurement is asked for with who asks and the engine, and nothing more")
+    if code in (m.MEASURE_LEDS, m.MEASURE_DRAIN, m.MEASURE_OFFSET, m.MEASURE_DARK, m.READ_LEDS) and message.body != measure(code):
+        raise Refused("not sent: a measurement is asked for with who asks and the engine, and what Fujifilm's program adds, nothing more")
     if code == m.SET_LEDS:
         if len(message.body) != 28 or message.body[:4] != struct.pack(">2H", m.SCAN_PROGRAM, m.ENGINE):
             raise Refused("not sent: currents go as who asks, the engine and twelve words")

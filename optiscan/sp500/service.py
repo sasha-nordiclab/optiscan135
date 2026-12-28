@@ -71,15 +71,18 @@ SCANNER = (
          "the scanner measures both tables by itself: dark 0x3390, bright 0x3391; in a session 0x311a does dark, bright, offset and the infrared",
          SESSION, (RUN,), "the scanner takes the dark table again by itself",
          actions=(Action("calibrate", "the tables of a session: dark, bright, the sensor's offset, the infrared; gone when the scanner is switched off",
-                         (WARM, NO_FILM), 44, "passed on two units"),)),
+                         (WARM, NO_FILM), 44, "passed on two units"),
+                  Action("measure dark", "the dark table alone, taken again for the session (0x3390)", (JUST_ON, WARM, NO_FILM), 30, "sent to no scanner"))),
     Tool(104, "LED light amount adjustment",
-         "the scanner finds seven currents by itself (0x33bb, 0x3384): red, green, blue, infrared for film and three for the live picture; "
+         "the scanner finds seven currents by itself (0x3384): red, green, blue, infrared for film and three for the live picture; "
          "kept on 0x33c6 with flag 0x40",
          RECORD, (SHOWN, TRIAL, KNOWN), "the currents and their day; keeping them is not written", ("leds",),
          (Action("measure leds", "the scanner finds the seven currents again and tells them; it keeps nothing",
                  (JUST_ON, WARM, NO_FILM, CARRIER), 22, "ran twice on one unit, 2026-12-28, with the same numbers"),
           Action("currents", "currents typed in for negatives, slides or the live picture, until the next initialising or the switch (0x33bc); "
-                 "the scanner keeps nothing for good", (INITIALISED, NO_FILM), 1, "sent to no scanner"))),
+                 "the scanner keeps nothing for good", (INITIALISED, NO_FILM), 1, "sent to no scanner"),
+          Action("table", "the currents the lights flash with now, read from their board (0x3399); nothing is changed",
+                 (INITIALISED,), 1, "sent to no scanner"))),
     Tool(153, "CCD adjustment",
          "the scanner finds each by itself: sampling 0x33be, kept by 0x33bf; drain voltage 0x33c0, kept by 0x33c1; offset 0x338f, not kept; "
          "grey pixels 0x338e, the list comes up as a file and is kept on 0x33c6 with flag 0x100",
@@ -87,7 +90,8 @@ SCANNER = (
          "the sampling Fujifilm's program finds only with the carrier off, so it is not written", ("drain", "sampling", "grey"),
          (Action("measure drain", "the scanner finds the sensor's two drain voltages again and tells them; it keeps nothing",
                  (JUST_ON, WARM, NO_FILM, CARRIER, MASKS_OUT), 300,
-                 "refused twice on one unit with the masks in, 2026-12-28 (0xf4b5); not tried with them out"),)),
+                 "refused twice on one unit with the masks in, 2026-12-28 (0xf4b5); not tried with them out"),
+          Action("measure offset", "the sensor's offset, one number; the shutter is left shut (0x338f)", (JUST_ON, WARM, NO_FILM), 15, "sent to no scanner"))),
     Tool(152, "CCD function setting",
          "which of the scanner's own corrections a scan gets: 1 dark, 2 grey pixels, 4 density table, 8 bright",
          COMPUTER, (PER_SCAN,), "`fine --trial --corrections N`; 15 is all four, 11 leaves the density table out. Not tried on a scanner"),
@@ -197,6 +201,8 @@ def _found(step: str, numbers: tuple[int, ...], record: unit.Record | None) -> d
         return {"names": list(unit.LED_NAMES), "mA": [value / 10 for value in numbers],
                 "at_limit": [name for name, value, limit in zip(unit.LED_NAMES, numbers, unit.LED_LIMITS, strict=True) if value >= limit],
                 "against_kept_mA": against(record.leds, 10) if record else None}
+    if step != "measure drain":
+        return {"values": list(numbers)}
     return {"values": list(numbers), "against_kept": against(record.drain, 1) if record else None}
 
 

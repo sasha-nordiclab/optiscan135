@@ -181,6 +181,10 @@ class ASession(unittest.TestCase):
         with self.assertRaisesRegex(r.ScannerError, "status 0xffff"):  # as a scanner did, twice
             s.run("measure", "drain", anyway=True)
         self.assertEqual((self.scanner.errors, s.measured), ([0xF4B5], {}))
+        s.run("table")  # a reading, in a halted session too: the blue is what the search left
+        self.assertEqual((s.table["negative"], bool(s.halted)), ((LEDS[0], LEDS[1], 87, LEDS[3]), True))
+        with self.assertRaisesRegex(NotNow, "halted"):
+            s.run("currents", "negative", 100, None, None, None)
         self.assertTrue(self.heard("0xf4b5: the sensor's drain voltage was not found"))
 
     def test_currents_for_the_session_and_the_calibration_wanted_again(self):
@@ -201,11 +205,24 @@ class ASession(unittest.TestCase):
         self.assertEqual(self.scanner.table, [127, 115, 200, *before[3:]])
         self.assertEqual((s.currents, "calibrate" in s.done), ({"negative": (127, 115, 200, None)}, False))
         self.assertEqual(s.sheet()["state"]["currents_set"], {"negative": [12.7, 11.5, 20.0, None]})
+        s.run("table")
+        self.assertEqual(s.sheet()["state"]["currents_read"]["negative"], [12.7, 11.5, 20.0, LEDS[3] / 10])
+        self.assertTrue(self.heard("negative red 12.7, green 11.5, blue 20, infrared"))
         self.assertTrue(self.heard("red 12.7 mA, green as it was, blue 20 mA, infrared as it was. The scanner keeps nothing of it; the calibration"))
         with self.assertRaisesRegex(NotNow, "first: calibrate"):
             s.run("film")
         s.run("calibrate")
         s.run("off")
+
+    def test_the_offset_and_the_dark_table_alone(self):
+        s = self.upto()
+        s.run("measure", "offset")
+        s.run("measure", "dark")
+        self.assertEqual((s.measured["offset"], s.measured["dark"], self.scanner.measures), ((64,), (), [m.MEASURE_OFFSET, m.MEASURE_DARK]))
+        found = {a["step"]: a["found"] for tool in s.sheet()["tools"] for a in tool["actions"]}
+        self.assertEqual((found["measure offset"], found["measure dark"]), ({"values": [64]}, {"values": []}))
+        with self.assertRaisesRegex(NotNow, "the scanner measured"):
+            s.run("calibrate")
 
     def test_what_was_measured_is_in_the_sheet(self):
         s = self.upto(scanner=self.masks_out())

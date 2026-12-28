@@ -231,9 +231,19 @@ class Guard(unittest.TestCase):
                 self.refused(Message(m.SCAN_PROGRAM, m.ENGINE, code, r.measure()))
                 self.refused(Message(m.SCAN_PROGRAM, m.MAIN, code, r.measure() + bytes(4)))
                 self.refused(Message(m.SCAN_PROGRAM, m.MAIN, code, r.plain()))
-        for code in (0x33BE, 0x33BF, 0x33C1, 0x33C6, 0x33BB, 0x338C, 0x338E, 0x338F, 0x3390, 0x3391, 0x312B, 0x312C):
+        for code in (0x33BE, 0x33BF, 0x33C1, 0x33C6, 0x33BB, 0x338C, 0x338E, 0x3391, 0x312B, 0x312C):
             with self.subTest(f"{code:04x}"):  # what would keep, set or move: no step has them
                 self.refused(Message(m.SCAN_PROGRAM, m.MAIN, code, r.measure()))
+
+    def test_the_offset_the_dark_table_and_the_table_of_currents_are_asked_for_as_fujifilm_does(self):
+        for code, step, body in ((m.MEASURE_OFFSET, "measure", "3101330100000000"), (m.MEASURE_DARK, "measure", "31013301001f0000"), (m.READ_LEDS, "table", "31013301")):
+            asked = Message(m.SCAN_PROGRAM, m.MAIN, code, r.measure(code))
+            self.assertEqual(asked.body.hex(), body)
+            self.assertTrue(self.goes(asked, {step}))
+            self.refused(asked, self.ALL - {step})
+            self.refused(Message(m.SCAN_PROGRAM, m.MAIN, code, r.measure(code) + bytes(2)), {step})
+        reply = Message(m.MAIN, m.SCAN_PROGRAM, m.reply_to(m.READ_LEDS), struct.pack(">14H", m.ENGINE, m.SCAN_PROGRAM, 4, 3, 2, 1, 8, 7, 6, 5, 11, 10, 9, 0))
+        self.assertEqual(r.table(reply), {"negative": (1, 2, 3, 4), "slide": (5, 6, 7, 8), "live": (9, 10, 11)})
 
     def test_currents_go_in_their_own_step_and_never_over_fujifilms_limits(self):
         body = r.currents(negative=(127, None, 200, None), live=(10, 11, None))

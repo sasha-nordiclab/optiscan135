@@ -190,9 +190,10 @@ class Shown(unittest.TestCase):
     def test_of_the_menus_requests_only_the_calibration_two_measurements_and_the_sessions_currents_can_be_sent(self):
         """What keeps or moves is not in the guard's list, so none of it can go out by a slip."""
         named = {0x3390, 0x3391, 0x33BB, 0x3384, 0x33C6, 0x33BE, 0x33BF, 0x33C0, 0x33C1, 0x338F, 0x338E, 0x312C, 0x312E, 0x312F, 0x33BC, 0x338C}
-        self.assertEqual(set(guard._REQUESTS) & named, {m.MEASURE_LEDS, m.MEASURE_DRAIN, m.SET_LEDS})
+        sent = {m.MEASURE_LEDS, m.MEASURE_DRAIN, m.SET_LEDS, m.MEASURE_OFFSET, m.MEASURE_DARK}
+        self.assertEqual(set(guard._REQUESTS) & named, sent)
         self.assertIn(m.CALIBRATE, guard._REQUESTS)
-        for code in sorted(named - {m.MEASURE_LEDS, m.MEASURE_DRAIN, m.SET_LEDS}):
+        for code in sorted(named - sent):
             for to in (m.MAIN, m.ENGINE):
                 with self.assertRaisesRegex(guard.Refused, "no use for the code"):
                     guard.check(m.Message(m.SCAN_PROGRAM, to, code, bytes(8)), set(guard.STEPS))
@@ -210,7 +211,7 @@ class Shown(unittest.TestCase):
         self.assertEqual((sheet["unit"]["number"], sheet["carrier"]["number"]), (1122867, "12345678"))
         leds = next(tool for tool in sheet["tools"] if tool["number"] == 104)
         self.assertEqual(leds["values"]["leds"]["mA"], [6.0, 14.0, 12.0, 13.1, 0.8, 1.5, 0.8])
-        self.assertEqual([action["step"] for action in leds["actions"]], ["measure leds", "currents"])
+        self.assertEqual([action["step"] for action in leds["actions"]], ["measure leds", "currents", "table"])
         self.assertEqual((leds["actions"][0]["ready"], leds["actions"][0]["found"]), (None, None))  # no scanner says anything here
         self.assertEqual(self.run_command("service", "--json", self.folder / "elsewhere" / "none.bin")[0], 1)
 
@@ -260,5 +261,5 @@ class AsData(unittest.TestCase):
         self.assertEqual([need for need in leds if service.met(need, new, False) is False], [service.JUST_ON, service.WARM, service.CARRIER])
         self.assertEqual({service.met(need, None) for need in drain}, {None})
         told = {action["step"]: action["ready"] for tool in service.sheet(state=ready, just_on=True)["tools"] for action in tool["actions"]}
-        self.assertEqual(told, {"calibrate": True, "measure leds": True, "currents": None, "measure drain": False})
+        self.assertEqual(told, {"calibrate": True, "measure dark": True, "measure leds": True, "currents": None, "table": None, "measure drain": False, "measure offset": True})
 

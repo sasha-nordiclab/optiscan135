@@ -126,15 +126,20 @@ def calibrate() -> bytes:
 # after 21.6 and 22.4 s with the same numbers, and the record the scanner gave after its switch was the same as before. The drain voltage's ran twice the same day and was
 # refused both times: status ffff after 21.0 s, and the scanner's message 0xf4b5, which it also put into the list of faults of its record. A third, the sensor's sampling
 # (0x33be), Fujifilm's program runs only with the carrier taken off, which a session here cannot be: it is not among them.
-MEASURES = {"leds": (m.MEASURE_LEDS, 7, 60.0), "drain": (m.MEASURE_DRAIN, 2, 300.0)}  # the last: how long each is waited for.
+MEASURES = {"leds": (m.MEASURE_LEDS, 7, 60.0), "drain": (m.MEASURE_DRAIN, 2, 300.0),  # the last: how long each is waited for.
+            "offset": (m.MEASURE_OFFSET, 1, 60.0), "dark": (m.MEASURE_DARK, 0, 60.0)}
+# The last two are parts of the session's calibration, read 2026-12-28 and sent to no scanner: the offset shuts the shutter and
+# gives one number, its unit not found; the dark table is taken anew for the session (30 s allowed by the engine) and gives none.
+ASKED_WITH = {m.MEASURE_OFFSET: (0, 0), m.MEASURE_DARK: (0x1F, 0)}  # the words Fujifilm's program adds: for the dark table, which of its parts
 # Fujifilm's program waits 300 s for the drain voltage; the scanner's own search of it may take 90 s.
 # Its service manual has the masks taken out of the carrier for it; ours were in both times
 
 
-def measure() -> bytes:
-    """Of both measurements: who asks, and the engine. The main object hands the request on to the engine as it is, and the
+def measure(code: int = m.MEASURE_LEDS) -> bytes:
+    """Who asks, and the engine; for the offset and the dark table two words more (ASKED_WITH). The main object hands the request on to the engine as it is, and the
     engine's reply back to whoever the first of the two is."""
-    return _body(m.ENGINE)
+    words = ASKED_WITH.get(code, ())
+    return _body(m.ENGINE, f"{len(words)}H", *words) if words else _body(m.ENGINE)
 
 
 def measured(reply: m.Message, count: int) -> tuple[int, ...]:
@@ -181,6 +186,15 @@ def currents(**sets: tuple[int | None, ...]) -> bytes:
     if words[:11] == [KEEP] * 11:
         raise ValueError("no current to set")
     return _body(m.ENGINE, "12H", *words)
+
+
+def table(reply: m.Message) -> dict[str, tuple[int, ...]]:
+    """The board's reply to 0x3399, by the names of SETS and in the order of `currents`: the engine, who asked, eleven words, a
+    word of 0, and no status. The board gives each set from its last light to its first; they are turned round here."""
+    if len(reply.body) != 28 or struct.unpack_from(">2H", reply.body) != (m.ENGINE, m.SCAN_PROGRAM):
+        raise ScannerError(f"not the table of currents for this program: {reply}, {reply.body.hex()}")
+    words = struct.unpack_from(">11H", reply.body, 4)
+    return {"negative": words[3::-1], "slide": words[7:3:-1], "live": words[10:7:-1]}
 
 
 def currents_set(reply: m.Message) -> None:

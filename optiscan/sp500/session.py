@@ -48,7 +48,9 @@ init                hand the unit its own record back, take its files, warm the 
 calibrate           45 s, no film inside
 currents SET mA...  negative or slide with four numbers (red green blue infrared), live with three; `-` leaves a light as it is.
                     Until the next init or the switch; the scanner keeps nothing for good. After init, no film inside. Sent to no scanner yet
-measure WHAT        leds (22 s) or drain (masks out of the carrier first): the scanner finds them again and tells; then only eject and off.
+table               the currents the lights flash with now, as their board tells them; changes nothing, and may be asked after a refusal too
+measure WHAT        leds (22 s), drain (masks out of the carrier first), offset or dark: the scanner finds them again and tells; then only eject and off.
+                    offset and dark were sent to no scanner yet.
                     Refused with nothing sent when the scanner's state is not what the measurement needs; `measure drain anyway` asks all the same
 film                wait for a strip, then take it in up to the first frame
 preview             preview every frame of the strip
@@ -147,6 +149,7 @@ class Session:
         self._fines = 0
         self.kind: int | None = None                    # of film, as the scanner was told last; None: not by this session
         self.currents: dict[str, tuple[int | None, ...]] = {}  # what `currents` set, in tenths of a mA, by requests.SETS
+        self.table: dict[str, tuple[int, ...]] = {}  # what `table` read last, in tenths of a mA, by requests.SETS
         self.measured: dict[str, tuple[int, ...]] = {}  # what the scanner found in `measure`, by requests.MEASURES
         self._went_on = False                           # from an earlier session, whose steps this one did not see
         self._writing = threading.Lock()
@@ -332,7 +335,10 @@ class Session:
             beside = unit.carrier(self.folder)
         except (ValueError, OSError):
             beside = None
-        return service.sheet(kept, beside, self.state, self.measured, not self._went_on and self.kind is None, self.currents)
+        sheet = service.sheet(kept, beside, self.state, self.measured, not self._went_on and self.kind is None, self.currents)
+        if sheet["state"] is not None:
+            sheet["state"]["currents_read"] = {name: [value / 10 for value in values] for name, values in self.table.items()}
+        return sheet
 
     # ---- taking a step
 
@@ -346,14 +352,14 @@ class Session:
             raise NotNow(f"no such step: {name}")
         if self.gone:
             raise NotNow("the scanner is gone from USB: this session is over")
-        if self.halted and name not in self.ALWAYS:
+        if self.halted and name not in (*self.ALWAYS, "table"):
             raise NotNow(f"the session has halted ({self.halted}); eject and off are left")
-        if "measure" in self.done and name not in ("measure", "currents", *self.ALWAYS):
+        if "measure" in self.done and name not in ("measure", "currents", "table", *self.ALWAYS):
             raise NotNow("the scanner measured, and what it tried stays set until it is switched off; measure, eject and off are left")
         self.stopping = False
         # What the scanner complains of must not keep the film inside.
         self._leaving = name in self.ALWAYS
-        self._ignored = set(self.shown) if self._leaving else set()
+        self._ignored = set(self.shown) if self._leaving or name == "table" else set()  # a reading is not held up by what was said already
         self._write(f"--- {name} {args or ''}{more or ''}")
         self.busy, how = True, "halted"
         try:
@@ -523,12 +529,19 @@ class Session:
         code, count, seconds = r.MEASURES[what]
         with self.client.step("measure"):
             self._look()
-            reply = self.client.request(m.MAIN, code, r.measure(), seconds)
+            reply = self.client.request(m.MAIN, code, r.measure(code), seconds)
         numbers = self.measured[what] = r.measured(reply, count)
         try:
             kept = unit.read(self.folder)
         except (ValueError, OSError):
             kept = None
+        if what == "dark":
+            self.say("The dark table was taken again, for this session only. Next: measure, or off")
+            return
+        if what == "offset":
+            self.say(f"  Found:   {numbers[0]} (the unit of it is not known). The shutter is left shut")
+            self.say("Next: measure, or off")
+            return
         if what == "leds":
             def words(seven) -> str:
                 return "red {}, green {}, blue {}, infrared {}; for the live picture red {}, green {}, blue {}".format(*seven)
@@ -540,6 +553,16 @@ class Session:
         self.say(f"  Found:   {words(numbers)}")
         self.say(f"  It kept: {words(mine)}, of {day or 'a day not kept'}" if kept else "  What it kept before was not read")
         self.say("The scanner was not told to keep what it found. Next: measure, or off")
+
+    def _table(self) -> None:
+        """The currents in the working table of the lights' board (requests.table), which is what `currents` writes, what
+        initialising fills from the unit's record and what a search of the scanner's own leaves when it is refused. A reading
+        only: it may be asked in a halted session too. Sent to no scanner."""
+        self._need("init")
+        with self.client.step("table"):
+            self.table = r.table(self.client.request(m.MAIN, m.READ_LEDS, r.measure(m.READ_LEDS), 20))
+        for name, values in self.table.items():
+            self.say(f"  {name:9}" + ", ".join(f"{light} {value / 10:g}" for light, value in zip(unit.LED_NAMES, values, strict=False)) + " mA")
 
     def _currents(self, which: str = "", *values: int | None) -> None:
         """LED currents into the table of the engine's board, in tenths of a mA, None to leave a light (requests.currents). They
@@ -718,7 +741,7 @@ class Session:
 
 
 STEPS = {"start": Session._start, "power": Session._power, "init": Session._init, "calibrate": Session._calibrate,
-         "measure": Session._measure, "currents": Session._currents, "film": Session._film,
+         "measure": Session._measure, "currents": Session._currents, "table": Session._table, "film": Session._film,
          "preview": Session._preview, "focus": Session._focus, "fine": Session._fine, "eject": Session._eject, "off": Session._off}
 
 

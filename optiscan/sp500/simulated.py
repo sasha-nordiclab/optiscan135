@@ -406,9 +406,9 @@ class Scanner:
         in two bytes each. That the engine refuses without a warm light or with film inside is this simulation's guess. The drain
         voltage with the masks in goes as on a scanner, twice, 2026-12-28: after 21 s the engine's message f4b5 and status ffff;
         that it is found with the masks out is Fujifilm's word, not seen."""
-        if message.body != struct.pack(">2H", m.SCAN_PROGRAM, m.ENGINE):
-            raise Protest(f"a measurement asked for with more than who asks and the engine: {message}")
-        kept = LEDS if message.code == m.MEASURE_LEDS else DRAIN
+        if message.body != requests.measure(message.code):
+            raise Protest(f"a measurement not asked for as Fujifilm's program does: {message}")
+        kept = {m.MEASURE_LEDS: LEDS, m.MEASURE_DRAIN: DRAIN, m.MEASURE_OFFSET: (63,), m.MEASURE_DARK: (-1,)}[message.code]
         refused = message.code == m.MEASURE_DRAIN and self.masks and self.ready and not self.film and not self.measure_fails
         status = 0xFFFF if refused else self.measure_fails or int(not self.ready or bool(self.film))
         found = [0] * len(kept) if status else [value + 1 for value in kept]
@@ -418,9 +418,20 @@ class Scanner:
             if not status and message.code == m.MEASURE_LEDS:
                 self.table = [*LEDS[:4], *LEDS[:4], *LEDS[4:]]  # the engine has its board read the kept ones again
             if refused:
+                self.table[2] = 87  # the search set the blue by itself and does not put it back when it fails
                 self._show(0xF4B5, m.ENGINE)
             self._reply(message, struct.pack(f">{3 + len(found)}H", m.ENGINE, m.SCAN_PROGRAM, status, *found) + bytes(2 * (len(found) == 2)))
-        self._after(21.0 if refused else 0.1 if status else 21.6, done)  # as the LEDs' took on a scanner
+        self._after(21.0 if refused else 0.1 if status else 21.6 if len(kept) > 1 else 3.0, done)  # as the LEDs' took on a scanner
+
+    def _read_leds(self, message: Message) -> None:
+        """The board's table, each set from its last light to its first, and no status."""
+        if message.body != requests.measure(message.code):
+            raise Protest(f"the table asked for with more than who asks and the engine: {message}")
+        if not self.initialised:
+            self._refuse(message)
+            return
+        t = self.table
+        self._reply(message, struct.pack(">14H", m.ENGINE, m.SCAN_PROGRAM, *t[3::-1], *t[7:3:-1], *t[10:7:-1], 0))
 
     def _set_leds(self, message: Message) -> None:
         """Words that are not all ones go into the table; no value is checked. Before initialising the real one says nothing at
@@ -572,7 +583,8 @@ class Scanner:
         m.VERSIONS: _versions, m.START_APPLICATION: _start, m.POWER_ON: _power_on, m.CARRIER_ON: _carrier_on,
         m.CARRIER_FEED: _carrier_feed, m.MODE: _status, m.INITIALISE: _initialise, m.reply_to(m.UPLOAD): _file_taken,
         m.ENGINE_START: _engine_start, m.ENGINE_STOP: _engine_stop, m.CALIBRATE: _calibrate, m.POWER_OFF: _power_off,
-        m.MEASURE_LEDS: _measure, m.MEASURE_DRAIN: _measure, m.SET_LEDS: _set_leds,
+        m.MEASURE_LEDS: _measure, m.MEASURE_DRAIN: _measure, m.SET_LEDS: _set_leds, m.READ_LEDS: _read_leds,
+        m.MEASURE_OFFSET: _measure, m.MEASURE_DARK: _measure,
         m.LIVE_START: _live_start, m.LIVE_GET: _live_get, m.LIVE_END: _live_end, m.TAKE_FILM: _take_film, m.SET_FRAME: _set_frame,
         m.PREVIEW: _preview, m.FOCUS: _focus, m.FINE: _fine, m.EJECT: _eject,
     }
