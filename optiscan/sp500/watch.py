@@ -28,6 +28,9 @@ _PREVIEW = re.compile(r"preview-(\d\d)(?:-(\d+))?\.bin")  # the number after it:
 _SCAN = re.compile(r"scan-\d+-frame-(\d\d)\.(json|tif)")
 
 
+SELDOM = ("measure",)   # steps that are shown only in a session that took them
+
+
 def sessions(folder: Path) -> list[str]:
     """The names of the sessions kept in `folder`, the newest first."""
     if not folder.is_dir():
@@ -38,7 +41,7 @@ def sessions(folder: Path) -> list[str]:
 def story(folder: Path) -> dict:
     """What session.txt tells, for the page. A step with a beginning and no end is under way, or the program was killed in it."""
     steps = {name: {"name": name, "how": "", "seconds": None, "said": []} for name in STEPS}
-    told = {"steps": list(steps.values()), "step": None, "simulated": False, "unit": None, "programs": None, "light": None, "carrier": None,
+    told = {"steps": [], "step": None, "simulated": False, "unit": None, "programs": None, "light": None, "carrier": None,
             "film": None, "halted": None, "closed": False, "last": None, "said": [], "messages": []}
     began = at = None
     days, before = timedelta(), None
@@ -69,6 +72,7 @@ def story(folder: Path) -> dict:
         steps[told["step"]]["seconds"] = (at - began).total_seconds()
     told["last"] = (folder / "session.txt").stat().st_mtime
     told["messages"] = told["messages"][-MESSAGES:]
+    told["steps"] = [step for step in steps.values() if step["name"] not in SELDOM or step["how"]]
     return told
 
 

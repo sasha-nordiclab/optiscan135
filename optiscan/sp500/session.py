@@ -24,6 +24,7 @@ from pathlib import Path
 
 from . import message as m
 from . import requests as r
+from . import unit
 from .blocks import BlockError
 from .client import Client, Undelivered
 from .guard import Refused
@@ -45,6 +46,7 @@ start               start the scanner's application (it goes from USB and comes 
 power               power and carrier; no film may be inside
 init                hand the unit its own record back, take its files, warm the light up (some 3 minutes)
 calibrate           45 s, no film inside
+measure WHAT        leds (22 s) or drain (never run): the scanner finds them again and tells; only eject and off follow
 film                wait for a strip, then take it in up to the first frame
 preview             preview every frame of the strip
 focus               on the last frame
@@ -141,6 +143,8 @@ class Session:
         self._next_frame = 0                            # the highest that may be scanned: the strip runs back
         self._fines = 0
         self.kind: int | None = None                    # of film, as the scanner was told last; None: not by this session
+        self.measured: dict[str, tuple[int, ...]] = {}  # what the scanner found in `measure`, by requests.MEASURES
+        self._went_on = False                           # from an earlier session, whose steps this one did not see
         self._writing = threading.Lock()
         self._attended = self._transcript = self._pipes = None
         self.folder.mkdir(parents=True, exist_ok=False)
@@ -212,6 +216,7 @@ class Session:
             self.halted = f"{earlier.name} did not leave the scanner on and calibrated"
             self.say(f"Halted: {self.halted}.")
             return
+        self._went_on = True
         self.say(f"Going on from {earlier.name}")
         self.say(f"  This is unit {self.number}")
         self.done = {*done, "powered"}
@@ -319,6 +324,8 @@ class Session:
             raise NotNow("the scanner is gone from USB: this session is over")
         if self.halted and name not in self.ALWAYS:
             raise NotNow(f"the session has halted ({self.halted}); eject and off are left")
+        if "measure" in self.done and name not in ("measure", *self.ALWAYS):
+            raise NotNow("the scanner measured, and what it tried stays set until it is switched off; measure, eject and off are left")
         self.stopping = False
         # What the scanner complains of must not keep the film inside.
         self._leaving = name in self.ALWAYS
@@ -470,6 +477,39 @@ class Session:
         with self.client.step("power"):
             self._ask(m.MODE, r.mode(1))
         self.say("Calibrated. Next: film")
+
+    def _measure(self, what: str = "") -> None:
+        """One of requests.MEASURES: the scanner finds the numbers by itself and tells them. It keeps them only when told to, by
+        requests this driver does not have; what it tried (light, lens, the sensor's settings) may stay as it was left, so the
+        session then goes no further than eject and off. `leds` ran once on a scanner (2026-12-28, 21.6 s), `drain` never."""
+        if what not in r.MEASURES:
+            raise NotNow("it is `measure " + "` or `measure ".join(r.MEASURES) + "`")
+        self._need("init")
+        if self._went_on or self.kind is not None:
+            raise NotNow("only in a session that began with the scanner just switched on and took no film in: the lens is then where the start left it")
+        self._no_film()
+        if self.state is None or not self.state.ready:
+            raise NotNow("the light is not warm")
+        code, count, seconds = r.MEASURES[what]
+        with self.client.step("measure"):
+            self._look()
+            reply = self.client.request(m.MAIN, code, r.measure(), seconds)
+        numbers = self.measured[what] = r.measured(reply, count)
+        try:
+            kept = unit.read(self.folder)
+        except (ValueError, OSError):
+            kept = None
+        if what == "leds":
+            def words(seven) -> str:
+                return "red {}, green {}, blue {}, infrared {}; for the live picture red {}, green {}, blue {}".format(*seven)
+            mine, day = kept and kept.leds, kept and kept.leds_day
+        else:
+            def words(two) -> str:
+                return "{} and {}".format(*two)
+            mine, day = kept and kept.drain, kept and kept.drain_day
+        self.say(f"  Found:   {words(numbers)}")
+        self.say(f"  It kept: {words(mine)}, of {day or 'a day not kept'}" if kept else "  What it kept before was not read")
+        self.say("The scanner was not told to keep what it found. Next: measure, or off")
 
     def _film(self, there: bool = False, kind: int = r.NEGATIVE) -> None:
         """`there`: somebody sees the strip in the carrier's slot. The scanner tells only of changes, so a session that began after the
@@ -624,7 +664,8 @@ class Session:
         self.say("The scanner is off: now its own switch, then quit")
 
 
-STEPS = {"start": Session._start, "power": Session._power, "init": Session._init, "calibrate": Session._calibrate, "film": Session._film,
+STEPS = {"start": Session._start, "power": Session._power, "init": Session._init, "calibrate": Session._calibrate,
+         "measure": Session._measure, "film": Session._film,
          "preview": Session._preview, "focus": Session._focus, "fine": Session._fine, "eject": Session._eject, "off": Session._off}
 
 
@@ -653,7 +694,8 @@ def fine_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-infrared-cleaning", action="store_false", dest="infrared_cleaning", help="Fujifilm's two flags off")
     parser.add_argument("--trial", action="store_true", help="allow what follows, which nobody was seen to use, and frames out of order")
     parser.add_argument("--infrared-light", type=int, default=0)
-    parser.add_argument("--corrections", type=lambda text: int(text, 0), default=0x0F, help="four bits, 0xf is all")
+    parser.add_argument("--corrections", type=lambda text: int(text, 0), default=0x0F,
+                        help="the scanner's own corrections: 1 dark, 2 grey pixels, 4 density table, 8 bright; 0xf is all")
     parser.add_argument("--kind", type=int, default=1)
     parser.add_argument("--slot", type=int, default=0)
     return parser
@@ -691,6 +733,10 @@ def converse(session: Session, ask: Callable[[str], str] = input) -> int:
                 settings["window"] = tuple(settings["window"])
                 settings["light"] = settings["light"] and tuple(settings["light"])
                 session.run("fine", **settings)
+            elif name == "measure":
+                if len(args) > 1:
+                    raise NotNow("measure takes one word")
+                session.run("measure", *args)
             elif name == "preview" and args == ["again"]:
                 session.run("preview", again=True)
             elif name == "film" and args and set(args) <= {"there", "bw"}:

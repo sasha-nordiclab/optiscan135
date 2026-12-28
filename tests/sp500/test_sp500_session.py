@@ -25,7 +25,16 @@ from optiscan.sp500.session import (
     converse,
     find_record,
 )
-from optiscan.sp500.simulated import COUNTERS, NUMBER, SET_UP, Paced, Scanner, unit_file
+from optiscan.sp500.simulated import (
+    COUNTERS,
+    DRAIN,
+    LEDS,
+    NUMBER,
+    SET_UP,
+    Paced,
+    Scanner,
+    unit_file,
+)
 
 UNIT = r.UnitRecord(COUNTERS, SET_UP, NUMBER)
 
@@ -119,6 +128,76 @@ class ASession(unittest.TestCase):
         for step in ("calibrate", "off"):
             with self.subTest(step), self.assertRaisesRegex(NotNow, "eject first"):
                 s.run(step)
+
+    def test_the_scanner_measures_and_only_eject_and_off_are_left(self):
+        s = self.upto()
+        before = self.sent()
+        s.run("measure", "leds")
+        s.run("measure", "drain")
+        asked = self.sent()[len(before):]
+        self.assertEqual(len(asked), 2)
+        self.assertIn("measure LEDs", asked[0])
+        self.assertIn("measure drain", asked[1])
+        self.assertEqual(self.scanner.measures, [m.MEASURE_LEDS, m.MEASURE_DRAIN])
+        self.assertEqual(s.measured, {"leds": tuple(value + 1 for value in LEDS), "drain": tuple(value + 1 for value in DRAIN)})
+        for words in ("Found:   red 71, green 151, blue 131, infrared 121; for the live picture red 11, green 15, blue 11",
+                      f"It kept: red 70, green 150, blue 130, infrared 120; for the live picture red 10, green 14, blue 10, of {SET_UP}",
+                      "Found:   101 and 161", f"It kept: 100 and 160, of {SET_UP}", "was not told to keep"):
+            self.assertTrue(self.heard(words), words)
+        for step, *args in (("calibrate",), ("film",), ("preview",), ("fine", 1)):
+            with self.subTest(step), self.assertRaisesRegex(NotNow, "measure, eject and off are left"):
+                s.run(step, *args)
+        self.assertEqual(len(self.sent()), len(before) + 2)
+        s.run("off")
+        self.assertEqual(s.halted, "it is off")
+
+    def test_a_measurement_needs_the_warm_light_and_not_the_calibration(self):
+        s = self.session()
+        for step in ("start", "power"):
+            s.run(step)
+        with self.assertRaisesRegex(NotNow, "first: init"):
+            s.run("measure", "leds")
+        s.run("init")
+        s.run("measure", "drain")
+        self.assertEqual((s.halted, self.scanner.measures), (None, [m.MEASURE_DRAIN]))
+
+    def test_no_measurement_but_the_two_and_none_once_film_was_in(self):
+        s = self.upto()
+        before = self.sent()
+        for what in ((), ("sampling",), ("LEDS",)):
+            with self.subTest(what), self.assertRaisesRegex(NotNow, "measure leds` or `measure drain"):
+                s.run("measure", *what)
+        s.client.aside(self.scanner.insert)
+        s.client.listen(2)
+        with self.assertRaisesRegex(NotNow, "eject first"):
+            s.run("measure", "leds")
+        self.assertEqual(self.sent(), before)
+        s.run("film")
+        s.run("eject")
+        with self.assertRaisesRegex(NotNow, "took no film in"):
+            s.run("measure", "leds")
+        self.assertEqual((s.halted, self.scanner.measures), (None, []))
+
+    def test_no_measurement_in_a_session_that_goes_on_from_another(self):
+        first = self.upto()
+        first.close()
+        one, self.folder = self.folder, self.folder.with_name("second")
+        self.scanner.another_program()
+        s = self.session(self.scanner, begin=False)
+        s.begin(one)
+        with self.assertRaisesRegex(NotNow, "just switched on"):
+            s.run("measure", "leds")
+        self.assertEqual((s.halted, self.scanner.measures), (None, []))
+
+    def test_a_measurement_the_scanner_fails_halts_the_session(self):
+        s = self.upto()
+        self.scanner.measure_fails = 0x154
+        with self.assertRaisesRegex(r.ScannerError, "status 0x154"):
+            s.run("measure", "leds")
+        self.assertEqual(s.measured, {})
+        with self.assertRaisesRegex(NotNow, "halted"):
+            s.run("measure", "drain")
+        s.run("off")
 
     def test_no_strip_was_put_in(self):
         s = self.upto()
@@ -426,6 +505,13 @@ class Typed(unittest.TestCase):
         said = self.typed(*TO_THE_LIGHT, "insert", "film", "preview", "focus", "fine 6 --shots 2 --window 148 118 240 40 --light 1 2 3 --focus-offset -3",
                           "quit", "eject", "off", "quit", "never asked for")
         for words in ("scan-01-frame-06", "light (1, 2, 3)", "eject first, or `quit anyway`", "The scanner is off"):
+            self.assertIn(words, said)
+        self.assertEqual(said.count("Halted"), 0)
+
+    def test_a_measurement_is_typed_with_its_word(self):
+        said = self.typed("start", "power", "init", "measure", "measure leds drain", "measure leds", "film", "off", "quit")
+        for words in ("Not now: it is `measure leds` or `measure drain`", "Not now: measure takes one word", "Found:   red 71",
+                      "Not now: the scanner measured", "The scanner is off"):
             self.assertIn(words, said)
         self.assertEqual(said.count("Halted"), 0)
 

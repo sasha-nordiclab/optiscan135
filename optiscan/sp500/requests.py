@@ -119,6 +119,33 @@ def calibrate() -> bytes:
     return _body(m.MAIN, "HH", 1, 0)
 
 
+# ---- the scanner's own measurements
+
+# What is asked for, the code, how many numbers come back, the seconds Fujifilm's maintenance program waits. Read out of that
+# program and the scanner's own (docs/sp500.md, "Measuring again"). The LEDs' ran once on a scanner, 2026-12-28: its reply came
+# after 21.6 s, and the record the scanner gave after its switch was the same as before. The drain voltage's was never sent. A third, the sensor's sampling
+# (0x33be), Fujifilm's program runs only with the carrier taken off, which a session here cannot be: it is not among them.
+MEASURES = {"leds": (m.MEASURE_LEDS, 7, 60.0), "drain": (m.MEASURE_DRAIN, 2, 60.0)}
+
+
+def measure() -> bytes:
+    """Of both measurements: who asks, and the engine. The main object hands the request on to the engine as it is, and the
+    engine's reply back to whoever the first of the two is."""
+    return _body(m.ENGINE)
+
+
+def measured(reply: m.Message, count: int) -> tuple[int, ...]:
+    """The numbers of the engine's reply: the engine and who asked, a status of two bytes, then the numbers, two bytes each."""
+    if len(reply.body) < 6 + 2 * count:
+        raise ScannerError(f"a reply too short to hold {count} numbers: {reply}, {reply.body.hex()}")
+    engine, asker, status, *numbers = struct.unpack_from(f">{3 + count}H", reply.body)
+    if (engine, asker) != (m.ENGINE, m.SCAN_PROGRAM):
+        raise ScannerError(f"not the engine's reply to this program: {reply}, {reply.body.hex()}")
+    if status:
+        raise ScannerError(f"status {status:#x} in {reply}")
+    return tuple(numbers)
+
+
 # ---- a strip
 
 LIVE_SIZE = (121, 181)      # pixels, one byte each

@@ -53,12 +53,17 @@ class Protest(AssertionError):
     pass
 
 
+LEDS, DRAIN = (70, 150, 130, 120, 10, 14, 10), (100, 160)   # made up, as kept in the record; a measurement finds each one higher
+
+
 def unit_file(counters=COUNTERS, set_up=SET_UP, number=NUMBER) -> bytes:
-    """A file of the size and with the three places this driver reads; the rest, a real unit's calibration, is zeros."""
+    """A file of the size and with the places this driver reads; the rest, a real unit's calibration, is zeros."""
     data = bytearray(requests.UNIT_FILE_SIZE)
     struct.pack_into(">I", data, 0, number)
     struct.pack_into(">HBB", data, 0x1C, set_up.year, set_up.month, set_up.day)
+    struct.pack_into(">7HHBB", data, 0x24, *LEDS, set_up.year, set_up.month, set_up.day)
     struct.pack_into(">4I", data, 0x1BA4, *counters)
+    struct.pack_into(">2HHBB", data, 0x1BB8, *DRAIN, set_up.year, set_up.month, set_up.day)
     return bytes(data)
 
 
@@ -112,6 +117,8 @@ class Scanner:
         self.dense: set[int] = set()       # frames whose preview has a second picture
         self.marks_last = True             # a real one did not with a whole roll
         self.scans: list[requests.Fine] = []
+        self.measures: list[int] = []      # the codes of the measurements it made
+        self.measure_fails = 0             # the status of the next measurement
         self.shots: Callable[[requests.Fine], list[bytes]] = flat_shots
         self.left: bytes | None = None     # a block a program that is gone had asked for
         self.stray = b""                   # to come before the next long message
@@ -392,6 +399,20 @@ class Scanner:
             self._status(message)
         self._after(44.5, done)
 
+    def _measure(self, message: Message) -> None:
+        """Handed on to the engine, whose reply comes back by the main object: the engine and who asked, a status and the numbers
+        in two bytes each. That the engine refuses without a warm light or with film inside is this simulation's guess."""
+        if message.body != struct.pack(">2H", m.SCAN_PROGRAM, m.ENGINE):
+            raise Protest(f"a measurement asked for with more than who asks and the engine: {message}")
+        kept = LEDS if message.code == m.MEASURE_LEDS else DRAIN
+        status = self.measure_fails or int(not self.ready or bool(self.film))
+        found = [0] * len(kept) if status else [value + 1 for value in kept]
+
+        def done():
+            self.measures.append(message.code)
+            self._reply(message, struct.pack(f">{3 + len(found)}H", m.ENGINE, m.SCAN_PROGRAM, status, *found) + bytes(2 * (len(found) == 2)))
+        self._after(0.1 if status else 21.6, done)  # as the LEDs' took on a scanner
+
     def _power_off(self, message: Message) -> None:
         self.power = self.carrier_on = self.initialised = self.ready = self.calibrated = False
         self._status(message)
@@ -529,6 +550,7 @@ class Scanner:
         m.VERSIONS: _versions, m.START_APPLICATION: _start, m.POWER_ON: _power_on, m.CARRIER_ON: _carrier_on,
         m.CARRIER_FEED: _carrier_feed, m.MODE: _status, m.INITIALISE: _initialise, m.reply_to(m.UPLOAD): _file_taken,
         m.ENGINE_START: _engine_start, m.ENGINE_STOP: _engine_stop, m.CALIBRATE: _calibrate, m.POWER_OFF: _power_off,
+        m.MEASURE_LEDS: _measure, m.MEASURE_DRAIN: _measure,
         m.LIVE_START: _live_start, m.LIVE_GET: _live_get, m.LIVE_END: _live_end, m.TAKE_FILM: _take_film, m.SET_FRAME: _set_frame,
         m.PREVIEW: _preview, m.FOCUS: _focus, m.FINE: _fine, m.EJECT: _eject,
     }

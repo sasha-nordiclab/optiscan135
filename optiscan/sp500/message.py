@@ -54,6 +54,7 @@ MODE = 0x3130
 CARRIER_FEED, CARRIER_ON = 0x3440, 0x3493
 STATE, PREVIEW_DONE, STRIP_END, MESSAGE_SHOW, MESSAGE_CLEAR = 0xB105, 0xB10E, 0xB11E, 0xB129, 0xB12A
 ENGINE_STOP, ENGINE_START = 0xB389, 0xB38A
+MEASURE_LEDS, MEASURE_DRAIN = 0x3384, 0x33C0   # to the engine, handed on by the main object; read out of the programs. The first ran once on a scanner
 LOG_NOTICE = 0x7001       # of the logger to Fujifilm's helper, empty; nothing asks for it
 
 CODES = {
@@ -64,6 +65,7 @@ CODES = {
     UPLOAD: "upload", FIRMWARE_WANTED: "firmware wanted", MODE: "mode", CARRIER_FEED: "carrier feed", CARRIER_ON: "carrier on",
     STATE: "state", PREVIEW_DONE: "preview done", STRIP_END: "strip end", MESSAGE_SHOW: "message", MESSAGE_CLEAR: "message cleared",
     ENGINE_STOP: "engine stop", ENGINE_START: "engine start", LOG_NOTICE: "log notice",
+    MEASURE_LEDS: "measure LEDs", MEASURE_DRAIN: "measure drain",
 }
 
 

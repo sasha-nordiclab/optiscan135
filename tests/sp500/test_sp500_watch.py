@@ -45,6 +45,16 @@ class Watching(unittest.TestCase):
         self.assertEqual([p["frame"] for p in told["pictures"] if p["what"] == "preview"], [1, 2, 3, 4, 5, 6])
         self.assertEqual(told["pictures"][-1]["asked"]["size"], [1751, 2599])
 
+    def test_a_measurement_is_a_step_only_where_one_was_made(self):
+        told = json.loads(self.get("/state")[1])
+        self.assertNotIn("measure", [step["name"] for step in told["steps"]])
+        folder = self.folder / "measured"
+        folder.mkdir()
+        self.addCleanup(lambda: ((folder / "session.txt").unlink(), folder.rmdir()))
+        (folder / "session.txt").write_text("10:00:00.000000 --- measure ('leds',)\n10:00:20.000000 --- measure: done\n", encoding="utf-8")
+        steps = {step["name"]: step for step in watch.story(folder)["steps"]}
+        self.assertEqual((steps["measure"]["how"], steps["measure"]["seconds"]), ("done", 20.0))
+
     def test_a_step_under_way_and_one_refused(self):
         folder = self.folder / "cut"
         folder.mkdir()

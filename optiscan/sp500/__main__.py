@@ -8,6 +8,11 @@ takes a scanner made of code (simulated.py) for either.
 `python -m optiscan.sp500 record PATH`: whose record that is, and what `session` would hand the scanner out of it. No scanner is
 touched.
 
+`python -m optiscan.sp500 service`: the service menu, Fujifilm's maintenance tools one by one and what this driver does of each
+(service.py). `python -m optiscan.sp500 service PATH`: the unit's sheet, every setting the scanner keeps of itself (unit.py), out of the record it
+gave: the file, or the folder of a session; with the carrier's files beside it, also the carrier's number and its faults.
+`--against OTHER` lists what differs from another record of the unit. No scanner is touched.
+
 `python -m optiscan.sp500 read RECORDING` and `compare RECORDING RECORDING`: what Fujifilm's program said to a scanner, from a file of
 Wireshark's (capture.py). No scanner is touched.
 
@@ -26,6 +31,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import message as m
+from . import service, unit
 from .blocks import BlockError
 from .client import Client, Undelivered
 from .link import Link, LinkError
@@ -88,6 +94,32 @@ def show_record(path: Path, out) -> int:
     return 0
 
 
+def show_service(path: Path, against: Path | None, out) -> int:
+    """The unit's sheet, and the carrier's when its files lie beside the record. A session that went on from an earlier one has the
+    carrier's files only."""
+    try:
+        beside = unit.carrier(path if path.is_dir() else path.parent)
+    except (OSError, ValueError) as e:
+        print(f"The carrier's files cannot be read: {e}", file=out)
+        beside = None
+    try:
+        record = unit.read(path)
+        other = unit.read(against) if against else None
+    except (OSError, ValueError) as e:
+        print(f"The record cannot be read: {e}", file=out)
+        if beside is None or against:
+            return 1
+        record = other = None
+    if record is not None:
+        print("\n".join(unit.sheet(record)), file=out)
+    if beside is not None:
+        print("\n".join(beside.sheet()), file=out)
+    if other is not None:
+        differs = unit.changes(other, record)
+        print(f"Against {unit.find(against)}:" + ("".join(f"\n  {line}" for line in differs) if differs else " the same"), file=out)
+    return 0
+
+
 def run_session(args, open_pipes, faults: tuple, out, ask=input) -> int:
     def say(words):
         print(words, file=out, flush=True)
@@ -134,8 +166,9 @@ def main(argv: list[str] | None = None, out=sys.stdout, ask=input) -> int:
         from .capture import main as recording
         return recording(argv, out)
     parser = argparse.ArgumentParser(prog="python -m optiscan.sp500", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=["status", "session", "record", "watch"])
-    parser.add_argument("path", type=Path, nargs="?", help="record: the unit's file or folder")
+    parser.add_argument("command", choices=["status", "session", "record", "service", "watch"])
+    parser.add_argument("path", type=Path, nargs="?", help="record: the unit's file or folder; service: the unit's file or a session's folder")
+    parser.add_argument("--against", type=Path, help="service: another record of the unit, to list what differs")
     parser.add_argument("--simulate", action="store_true", help="a scanner made of code, not the one on USB")
     parser.add_argument("--speed", type=float, default=20.0, help="of the time of that scanner in a session")
     parser.add_argument("--log", action="store_true", help="status: print every message")
@@ -144,10 +177,17 @@ def main(argv: list[str] | None = None, out=sys.stdout, ask=input) -> int:
     parser.add_argument("--folder", type=Path, default=Path("local/sp500"), help="session: where its folder goes; watch: where the sessions are (local/sp500)")
     parser.add_argument("--port", type=int, default=8157, help="watch: of the page, on this computer only")
     args = parser.parse_args(argv)
-    if (args.command == "record") != (args.path is not None):
-        parser.error("`record` takes the unit's file or folder, and nothing else does")
+    if args.path is None and args.command == "record" or args.path is not None and args.command not in ("record", "service"):
+        parser.error("`record` takes the unit's file or folder, `service` may, and nothing else does")
+    if args.against and args.path is None:
+        parser.error("`--against` goes with `service PATH`")
     if args.command == "record":
         return show_record(args.path, out)
+    if args.command == "service":
+        if args.path is None:
+            print("\n".join(service.menu()), file=out)
+            return 0
+        return show_service(args.path, args.against, out)
     if args.command == "watch":
         from .watch import watch
         return watch(args.folder, args.port, out)

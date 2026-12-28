@@ -221,11 +221,36 @@ class Guard(unittest.TestCase):
                 self.assertTrue(self.goes(scan(**fields), {"frames", "trial"}))
         self.refused(Message(m.SCAN_PROGRAM, m.MAIN, m.FINE, r.plain()))
 
+    def test_a_measurement_goes_in_its_own_step_and_says_nothing_but_who_asks(self):
+        for code in (m.MEASURE_LEDS, m.MEASURE_DRAIN):
+            with self.subTest(m.called(code)):
+                asked = Message(m.SCAN_PROGRAM, m.MAIN, code, r.measure())
+                self.assertEqual(asked.body.hex(), "31013301")
+                self.assertTrue(self.goes(asked, {"measure"}))
+                self.refused(asked, self.ALL - {"measure"})
+                self.refused(Message(m.SCAN_PROGRAM, m.ENGINE, code, r.measure()))
+                self.refused(Message(m.SCAN_PROGRAM, m.MAIN, code, r.measure() + bytes(4)))
+                self.refused(Message(m.SCAN_PROGRAM, m.MAIN, code, r.plain()))
+        for code in (0x33BE, 0x33BF, 0x33C1, 0x33C6, 0x33BB, 0x33BC, 0x338C, 0x338E, 0x338F, 0x3390, 0x3391, 0x312B, 0x312C):
+            with self.subTest(f"{code:04x}"):  # what would keep, set or move: no step has them
+                self.refused(Message(m.SCAN_PROGRAM, m.MAIN, code, r.measure()))
+
     def test_every_request_belongs_to_a_step_that_is_explained(self):
         self.assertLessEqual({step for _, step in guard._REQUESTS.values()}, {guard.ALWAYS, *guard.STEPS})
 
 
 class Bodies(unittest.TestCase):
+    def test_the_numbers_of_a_measurement(self):
+        def reply(body):
+            return Message(m.MAIN, m.SCAN_PROGRAM, m.reply_to(m.MEASURE_LEDS), bytes.fromhex(body))
+        seven = "0043 009b 008c 0083 0009 0010 0009".replace(" ", "")
+        self.assertEqual(r.measured(reply("33013101" "0000" + seven), 7), (67, 155, 140, 131, 9, 16, 9))
+        self.assertEqual(r.measured(reply("33013101" "0000" "0068" "00a3" "0000"), 2), (104, 163))
+        for body, words in (("330131010154" + seven, "status 0x154"), ("3301310100000068", "too short"),
+                            ("320131010000" + seven, "not the engine's reply"), ("330131020000" + seven, "not the engine's reply")):
+            with self.subTest(words), self.assertRaisesRegex(r.ScannerError, words):
+                r.measured(reply(body), 7)
+
     def test_a_units_record_comes_from_its_file(self):
         self.assertEqual(r.UnitRecord.from_file(unit_file()), UNIT)
         self.assertEqual(r.initialise(UNIT).hex(), "31013201" + "00000000" * 2 + "000004b0" "00000154" "00000005" "000002a6" + "00000000" + "07d60403")

@@ -11,6 +11,8 @@ update; and when a carrier asks for its program all the same (0x3125), it gets n
 
 from __future__ import annotations
 
+import struct
+
 from . import message as m
 from .message import Message
 from .requests import is_trial
@@ -20,6 +22,7 @@ STEPS = {
     "start": "start the application of a scanner just switched on (USB goes and comes back)",
     "power": "power, carrier, the unit's files, the light warming up",
     "calibrate": "the calibration without film, 45 s",
+    "measure": "the scanner finds its LEDs' currents or its sensor's drain voltage again and tells them; it is not told to keep them",
     "film": "take a strip in, find its frames, preview them",
     "frames": "focus and scan the frames",
     "trial": "a fine scan with fields set as nobody was seen to set them",
@@ -37,6 +40,8 @@ _REQUESTS = {  # code: addressee, step
     m.INITIALISE: (m.MAIN, "power"),
     m.ENGINE_START: (m.MAIN, "power"),
     m.CALIBRATE: (m.MAIN, "calibrate"),
+    m.MEASURE_LEDS: (m.MAIN, "measure"),
+    m.MEASURE_DRAIN: (m.MAIN, "measure"),
     m.LIVE_START: (m.MAIN, "film"),
     m.LIVE_GET: (m.MAIN, "film"),
     m.LIVE_END: (m.MAIN, "film"),
@@ -80,6 +85,8 @@ def check(message: Message, steps: frozenset[str] | set[str]) -> None:
         raise Refused(f"not sent, it belongs to the step \"{step}\" ({STEPS[step]}), which was not asked for: {message}")
     if code == m.CARRIER_ON and any(message.body[4:]):
         raise Refused("not sent: a table of versions that is not empty makes the carrier ask for a new program")
+    if code in (m.MEASURE_LEDS, m.MEASURE_DRAIN) and message.body != struct.pack(">2H", m.SCAN_PROGRAM, m.ENGINE):
+        raise Refused("not sent: a measurement is asked for with who asks and the engine, and nothing more")
     if code == m.FINE and len(message.body) != 0x64:
         raise Refused(f"not sent: a fine scan of {len(message.body)} bytes")
     if code == m.FINE and is_trial(message.body) and "trial" not in steps:
