@@ -11,6 +11,8 @@ SOURCES = {".py", ".js", ".mjs", ".css", ".html", ".sh", ".c", ".java", ".rb"}
 SECTIONS = {re.sub(r"\s+", " ", p.read_text(encoding="utf-8")) for p in (ROOT / "docs/protocol").glob("*.md")}
 # Named in notes of the past, gone since (the history of git has them).
 GONE = {"optiscan/replay.py", "tests/test_replay.py", "tools/dusttrain.py"}
+# Of sp500-native, named in docs/sp500.md: they lie in its repository.
+ELSEWHERE = {"docs/PROTOCOL.md", "docs/VMWARE_LOG_TRACE_DECODED.md"}
 
 
 def files(*suffixes):
@@ -69,7 +71,7 @@ class Documents(unittest.TestCase):
     def test_paths_named_are_there(self):
         name = re.compile(r"(?<![\w/.-])((?:optiscan|app|tests|tools|packaging|docs)/[\w./-]*\w\.(?:py|js|mjs|css|html|sh|md|c|java|json|rb))\b")
         for path in [*documents(), *files(*SOURCES), *sorted((ROOT / ".github").rglob("*.yml"))]:
-            for named in sorted(set(name.findall(path.read_text(encoding="utf-8"))) - GONE):
+            for named in sorted(set(name.findall(path.read_text(encoding="utf-8"))) - GONE - ELSEWHERE):
                 with self.subTest(f"{path.relative_to(ROOT).as_posix()}: {named}"):
                     self.assertTrue((ROOT / named).exists(), "no such file")
 

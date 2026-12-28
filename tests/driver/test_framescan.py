@@ -485,7 +485,7 @@ class OnA135i(unittest.TestCase):
         io = Model135i()
         for passes, options in (
             ([{"first_line": 0, "lines": 3018, "exposure": 1, "dpi": 300, "home": True}], {}),  # faster than its curve goes
-            ([{"first_line": 3338, "lines": 500, "exposure": 2}], {"dpi": 7200}),               # both rows: not written
+            ([{"first_line": 3338, "lines": 500, "exposure": 2}], {"dpi": 7200}),               # both rows: the driver's run only
         ):
             with self.assertRaises(ValueError):
                 framescan.FramePasses(io, None, passes, **options)

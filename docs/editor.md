@@ -221,14 +221,15 @@ The page is a 135's. What is the scanner's own, by its driver (`optiscan/plustek
   switched on comes an inch out: it is taken out and pushed in again. One left deep inside takes several presses of Eject.
 - After Eject the next holder is loaded by itself only in a build with the step `reload`; else Connect is pressed first.
 - Frames at 3600 and 1800, exposure 8 at the longest. A whole pass, 7200 dpi and Calibrate are refused before anything is
-  planned; the calibration of the sensor is made from an open scan. What the driver had to change of the exposures asked for
+  planned (7200 is offered in a build with the step `ultra-frames`, written 2026-12-28 and run on no scanner: the holder
+  comes home from where the preview left it, and the frames are a run of their own from the home sensor, every pass forward); the calibration of the sensor is made from an open scan. What the driver had to change of the exposures asked for
   is told as a note and kept in `scan.json`.
 - Infrared is a pass of its own for each frame, at 1800 when nothing is chosen. The preview takes the white lines it needs: when
   Infrared is switched on between Preview and Scan, the scan goes on without it and says so, and the next Preview puts it right.
   The vendor's way (Toggle) is a step of the command line and the Scanner Tester, not of the editor.
 - Stop during a pass on its way home is answered at the home sensor: the page says "Stopping: the holder comes home first", and the
   button "Stopping…" until the scanner is done (an 8200i's and 8300i's too).
-- With the holder left inside, Eject is the button of the next step, an inch a press. 7200 and Calibrate are not on the page.
+- With the holder left inside, Eject is the button of the next step, an inch a press. Calibrate is not on the page, 7200 only in a build with `ultra-frames`.
 - Settings, General, Infrared shows only the ways the scanner can take it; "Choose…" there means that the way chosen earlier is not
   one of them, and scans go without infrared until another is chosen.
 - Scan quality says "Pixel not measured on this model": only the converter's fill is known.

@@ -110,8 +110,8 @@ OF8300I = Model("OpticFilm 8300i", 0x181F, False, "", infrared=True)
 TRIAL_MODELS = {m.product_id: m for m in (OF8200I, OF8300I)}
 
 NOT_WRITABLE = (
-    "this is an %s: only `status` works with it. Nothing in this driver was ever "
-    "sent to one, and its registers differ from the 135's (docs/protocol.md)"
+    "this is an %s: the 135's own commands are not sent to it, its registers are different. "
+    "`status` reads any model; what else runs on this one: docs/driver.md"
 )
 
 # A model that is not writable as a whole is written to step by step (docs/plan.md, item 3): a step is one
@@ -121,16 +121,18 @@ NOT_WRITABLE = (
 # "preview" and "frames" are not the vendor's: the 135's passes of a strip (optiscan/plustek/sequences/framescan.py) on that model
 # "out": a holder left inside, an inch out (start.BringOut135i); "infrared": the vendor's scan with infrared lines in turn (optiscan/plustek/model135i/toggle.py)
 # "again": passes from the state a pass leaves, without a new load; "reload": the load after an eject, without the
-# scanner switched off; "ultra": 7200 dpi, both rows of the sensor.
+# scanner switched off; "ultra": 7200 dpi, both rows of the sensor, the vendor's whole scan; "ultra-frames": frames at
+# 7200 by passes of our own on that line (optiscan/plustek/model135i/driver135i.py; written 2026-12-28, run on no scanner).
 # The 8200i's and the 8300i's have names of their own, so that a trial of one model opens nothing on another.
 # "restart": the start sent to a scanner that was started before; "home": the carriage brought home by the start-up block;
 # "fine": a pass in eighth steps of the motor, where the vendor's makes quarter ones (of8200i.image_pass)
 STEPS = ("start", "load", "calibrate", "scan", "infrared", "eject", "quit", "out", "preview", "frames", "again", "reload", "ultra",
+         "ultra-frames",
          "8200i-start", "8200i-scan", "8200i-infrared", "8200i-restart", "8200i-home", "8200i-fine",
          "8300i-start", "8300i-scan", "8300i-infrared")
 # What each of these ran on: docs/plan.md, item 3 and 5.3. Released as experimental at the author's word (2026-12-22), from
 # one owner's 135i and two 8200i's (an Ai and an SE); the 8300i's (2026-12-26) from one owner's SE. Not among them, and still
-# for a trial build only: "calibrate" of the 135i and "8200i-fine".
+# for a trial build only: "calibrate" and "ultra-frames" of the 135i and "8200i-fine".
 PROVEN: dict = {
     0x1436: frozenset({"start", "load", "scan", "infrared", "eject", "quit", "out", "preview", "frames", "again", "reload", "ultra"}),
     0x1825: frozenset({"8200i-start", "8200i-scan", "8200i-infrared", "8200i-restart", "8200i-home"}),

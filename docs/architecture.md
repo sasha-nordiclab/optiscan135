@@ -12,6 +12,7 @@ files and classes; what a file does in detail is said at its top, and what the s
 |---|---|---|
 | `optiscan/` | the driver, the `optiscan` command and the picture maths; it does not know the editor | [optiscan/README.md](../optiscan/README.md) |
 | `optiscan/plustek/` | the part of it that talks to Plustek's scanners, by chip, sequence and model | [optiscan/plustek/README.md](../optiscan/plustek/README.md) |
+| `optiscan/sp500/` | the Fujifilm Frontier SP-500, being written; the editor does not know it yet | [optiscan/sp500/README.md](../optiscan/sp500/README.md) |
 | `app/` | the editor: its server and its page (`app/static/`) | [app/README.md](../app/README.md) |
 | `tests/` | the tests and what they share | [tests/README.md](../tests/README.md) |
 | `tools/` | programs run by hand: reading passes, trials and the vendor's program, the tester for owners | [tools/README.md](../tools/README.md) |
@@ -278,5 +279,5 @@ places `app/system/desktop.py` names for each system.
 | the 8200i and the 8300i (a frame at a time, the holder pushed by hand) | `of8200i.py` (a profile for each), `driver8200i.py`, `editor8200i.py` in `optiscan/plustek/model8200i/`; `Station.frame` in `app/scanning/scanner.py`; [their notes](protocol/opticfilm-8200i.md) |
 | which steps a build may send to a model | `optiscan/plustek/models.py` (`STEPS`, `PROVEN`, `step_allowed`) |
 | what an owner of another model tries | `tools/tester/plan.py`, `drive.py` |
-| a scanner of another maker | a folder of its own beside `optiscan/plustek/`; what is known of the way: [how-to.md](how-to.md) |
+| a scanner of another maker | a folder of its own beside `optiscan/plustek/`, as `optiscan/sp500/`; what is known of the way: [how-to.md](how-to.md) |
 | working without a scanner | `SimulatedDriver` and one for each other model in `app/scanning/simulated.py`; `app/server.py --simulate <pass.raw>`, with `--simulate-model 135i`, `8200i` or `8300i` |

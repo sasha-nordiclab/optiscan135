@@ -4,14 +4,17 @@ The tests lie in folders (tests/README.md) and a file is named without its folde
 `python -m unittest discover -s tests -t .`, which goes on working and takes about three times as long:
 much of the time is waiting for simulated passes. Every process loads all the files, as the one process does, and
 takes the next few tests of a class when it is done with the last ones; a class with a setUpClass stays whole. The run
-fails when a test fails, when a file does not load, when a process dies, and when fewer tests ran than there are."""
+fails when a test fails, when a file does not load, when a process dies, and when fewer tests ran than there are.
+The temporary files of a run lie in one folder of its own, which goes with the run: `own_folder`."""
 
 import argparse
 import ctypes
 import faulthandler
 import io
 import os
+import shutil
 import sys
+import tempfile
 import time
 import unittest
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -24,7 +27,41 @@ AT_ONCE = 6     # tests of a class one process takes before it looks for the nex
 STUCK = 300.0   # seconds after which a part says where it hangs and ends the run
 FIRST = ("FrameByFrame", "RoundsOfTheTester", "AFilmThroughTheStation")  # the longest classes: begun last they would be waited for
 LITTLE = 12 << 30  # bytes: with less (a computer of 8 GB) two processes; six ran into the watchdog there (issue 29)
+OWN = "optiscan-tests-"  # the folder of a run's temporary files in the system's one, the number of its process after it
 _tests = {}     # of this process: id -> test
+
+
+def gone(pid: int) -> bool:
+    """Whether no process has this number. Asked the POSIX way only: on Windows os.kill would end the process."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        pass
+    return False
+
+
+def own_folder() -> Path:
+    """A new folder for every temporary file of this run; the processes of the tests and what they start are told of it.
+
+    A test removes its own temporary folder when its process ends well. A process that is ended does not: the watchdog
+    (`STUCK`), a pool that broke (its other processes are ended with it), a run stopped from outside. Each such run left
+    up to some gigabytes of made-up scans in the system's temporary folder, 8 GB in two days of 2026-12. So the run
+    removes its folder when it is over, however it went, and when it begins the folders of runs whose process is gone."""
+    base = Path(tempfile.gettempdir())
+    if os.name == "posix":
+        for left in base.glob(OWN + "*"):
+            pid = left.name[len(OWN):]
+            if pid.isdigit() and gone(int(pid)):
+                shutil.rmtree(left, ignore_errors=True)
+    folder = base / f"{OWN}{os.getpid()}"
+    shutil.rmtree(folder, ignore_errors=True)  # of a run long gone that had this number
+    folder.mkdir()
+    for name in ("TMPDIR", "TEMP", "TMP"):  # what tempfile reads, in its order; node and Chrome read them too
+        os.environ[name] = str(folder)
+    tempfile.tempdir = None  # asked again, in this process too
+    return folder
 
 
 def memory() -> int:
@@ -99,22 +136,26 @@ def main(argv=None) -> int:
     for name in args.files:
         if not any(HERE.rglob(name)):  # a slip in a name would pass as "OK" beside files that are there
             ap.error(f"no test file {name} in {HERE}")
-    began, tests = time.monotonic(), load(args.files)
+    folder = own_folder()
     ran = skipped = 0
     left, bad = {}, []
-    with ProcessPoolExecutor(args.jobs, mp_context=get_context("spawn"), initializer=begin, initargs=(args.files,)) as pool:
-        for ids in parts(tests):
-            left[pool.submit(part, ids)] = ids
-        for f in as_completed(list(left)):
-            try:
-                n, s, well, said = f.result()
-            except BrokenProcessPool:
-                break
-            ids = left.pop(f)
-            ran, skipped = ran + n, skipped + s
-            if not well:
-                bad.append(ids)
-                print(said, flush=True)
+    try:
+        began, tests = time.monotonic(), load(args.files)
+        with ProcessPoolExecutor(args.jobs, mp_context=get_context("spawn"), initializer=begin, initargs=(args.files,)) as pool:
+            for ids in parts(tests):
+                left[pool.submit(part, ids)] = ids
+            for f in as_completed(list(left)):
+                try:
+                    n, s, well, said = f.result()
+                except BrokenProcessPool:
+                    break
+                ids = left.pop(f)
+                ran, skipped = ran + n, skipped + s
+                if not well:
+                    bad.append(ids)
+                    print(said, flush=True)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
     if left:
         print("A process of the tests died or hung; these were not finished:\n  " + "\n  ".join(i for ids in left.values() for i in ids))
     well = not bad and not left and ran == len(tests) > 0

@@ -175,9 +175,10 @@ def channel_period(channel_ticks: int, lperiod: int) -> str:
 def scan_table(step_select: int, exposure: int = 1, dpi: int = 3600, shape=None) -> tuple:
     """The scan table of CAsic::SetSTEPNO: the curve cut off at the step
     period that moves the holder one line of `dpi` per line period. `shape`: another model's tick and curve
-    (session.Shape); a line period at which its curve never gets the holder fast enough is refused."""
+    (session.Shape), and the line periods its line lasts (two at a 135i's 7200: 28000 ticks a half step, as its vendor's
+    table has it); a line period at which its curve never gets the holder fast enough is refused."""
     tick, curve = (shape.tick_ns, shape.curve) if shape is not None else (TICK_NS, motor_tables.CURVE)
-    period = exposure_ticks(exposure) * dpi // (MOTOR_DPI << step_select)
+    period = exposure_ticks(exposure) * (shape.line_periods if shape is not None else 1) * dpi // (MOTOR_DPI << step_select)
     if motor_tables.curve_table(tick, fast=False, curve=curve, step_select=step_select)[-1] > period:
         raise ValueError("the holder cannot go a line of %d dpi in a line period of exposure %g: take a longer exposure" % (dpi, exposure))
     return motor_tables.curve_table(tick, fast=False, curve=curve, step_select=step_select, slowest_period=period)
@@ -263,11 +264,13 @@ class Scan(FrontEnd):
         # directions) by the vendor's arithmetic on that model's tick, curve and registers, with our levels.
         vendors = step_select == HALF and levels is None and exposure == 1
         self.own = self.vendor_only and not vendors
-        if self.own and (levels is None or dpi > 3600):
-            raise ValueError(f"a pass of our own on the {self.model.name} takes our levels, at 3600 dpi or below")
+        if self.own and levels is None:
+            raise ValueError(f"a pass of our own on the {self.model.name} takes our levels")
         if self.vendor_only:  # the model's own line; the 135's stay what the classes say (optiscan/plustek/sequences/widescan.py has its own)
             # the vendor's scan: ValueError where no recording has that resolution; ours: the line of 3600 at any
-            self.shape = session.shape(self.model, 3600 if self.own else dpi)
+            # resolution up to it, above it the vendor's line of both rows (a 135i at 7200: written 2026-12-28 from its
+            # vendor's whole scan at 7200, which ran on owners' scanners; a pass of our own on that line ran on none)
+            self.shape = session.shape(self.model, 3600 if self.own and dpi <= 3600 else dpi)
             self.pass_line_bytes = self.shape.line_bytes
         self.step_select = step_select
         self.pixel_gain = self.profile.pixel_gain

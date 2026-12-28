@@ -16,6 +16,7 @@ Start from what you want to do.
 | know what a word means here | [glossary.md](glossary.md) |
 | know what a part of the editor does and why | [editor.md](editor.md) |
 | know how the scanner works and what it is sent | [protocol.md](protocol.md): the contents of the notes in [protocol/](protocol) |
+| know how the Fujifilm Frontier SP-500 works | [sp500.md](sp500.md) |
 | see the evidence | [captures/](../captures/README.md), the author's 135; [recordings/](../recordings/README.md), owners' scanners |
 | see what comes next | [plan.md](plan.md) |
 | see what changed | [CHANGELOG.md](../CHANGELOG.md) |

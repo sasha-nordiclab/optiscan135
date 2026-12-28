@@ -692,6 +692,7 @@ class FramePasses(Scan):
     # both rows of the sensor (widescan.WideFramePasses): a run of 3600 dpi may have passes at 7200 too, made in the
     # same eighth steps (ultra resolution in a strip left open by the preview; ran with one frame, 2026-12-13)
     two_rows = False
+    more_dpis: tuple = ()  # of a run besides the model's own (optiscan/plustek/model135i/driver135i.py: a 135i's 7200)
 
     def __init__(self, io, sink, passes, sleep=time.sleep, clock=time.monotonic, lamp_on: bool = False,
                  after_pass: bool = False, dpi: int = 3600, open_end: bool = False, infrared: bool = False):
@@ -718,7 +719,7 @@ class FramePasses(Scan):
         white lines taken under that light in the calibration. `infrared`: take those lines although no pass of
         `passes` asks for them, for a pass of `more` later."""
         model = getattr(io, "model", models.OF135)
-        self.pass_dpis = model.profile.pass_dpis
+        self.pass_dpis = model.profile.pass_dpis + self.more_dpis
         if dpi not in self.pass_dpis:
             raise ValueError("a scan frame by frame is made at %s dpi" % " or ".join(map(str, self.pass_dpis)))
         self.flat = flat(model)
@@ -751,6 +752,9 @@ class FramePasses(Scan):
                     raise ValueError("an infrared pass is made at one of %s dpi" % (INFRARED_DPIS,))
             elif dpi not in self.pass_dpis or (dpi > self.run_dpi and not (self.two_rows and self.run_dpi >= 3600)):
                 raise ValueError("a pass of this run is made at %d dpi or below, at one of %s" % (self.run_dpi, self.pass_dpis))
+            if self.own and self.shape.line_periods > 1 and (dpi != self.run_dpi or infrared):
+                # a 135i's run of both rows: its line, calibration and shading table are those of 7200 only
+                raise ValueError("every pass of a run at %d dpi on the %s is made at %d dpi, by the lamp" % (self.run_dpi, self.model.name, self.run_dpi))
             per_line = 3600 / dpi  # a line of the pass in lines of 3600 dpi
             if p.get("home", False):
                 if not (first and n == 0) or p.get("here") or p.get("reverse") or p["first_line"] != 0:

@@ -402,16 +402,27 @@ class ScanMatchesRecordings(unittest.TestCase):
     def test_only_the_vendors_scan(self):
         io = Cold()
         # with the vendor's levels only its own scan; a pass of our own (tests/driver/test_framescan.py) takes ours
-        for options in ({"step_select": scan.EIGHTH}, {"dpi": 300}, {"dpi": 900}, {"exposure": 2},
-                        {"levels": scan.flat(models.OF135I), "dpi": 7200, "step_select": scan.QUARTER}):
+        for options in ({"step_select": scan.EIGHTH}, {"dpi": 300}, {"dpi": 900}, {"exposure": 2}, {"dpi": 7200, "step_select": scan.EIGHTH}):
             with self.assertRaises(ValueError):
                 scan.Scan(io, None, **options)
+        # above 3600 a pass of our own is made on the vendor's line of both rows
+        ours = scan.Scan(io, None, levels=scan.flat(models.OF135I), dpi=7200, step_select=scan.EIGHTH)
+        self.assertEqual((ours.own, ours.shape.line_pixels, ours.shape.line_periods), (True, 10512, 2))
         self.assertTrue(scan.Scan(io, None, levels=scan.flat(models.OF135I), step_select=scan.EIGHTH, exposure=2).own)
         self.assertFalse(scan.Scan(io, None).own)
         with self.assertRaises(ValueError):
             calibrate.FrontEnd(io, sensor_speed=1)
         self.assertEqual(scan.Scan(io, None).pixel_gain, (0x14000, 0x14800, 0x15600))
         self.assertEqual(scan.Scan(io, None).line_gain, (0xD600,) * 3)
+
+    def test_our_arithmetic_gives_the_vendors_pass_at_7200(self):
+        # a line of two line periods: the half-step table and the registers of the vendor's whole scan, to the byte
+        shape, plain = session.shape(models.OF135I, 7200), session.shape(models.OF135I)
+        table = scan.scan_table(scan.HALF, 1, 7200, shape)
+        self.assertEqual(table, shape.scan_table)
+        self.assertEqual(scan.pass_registers(table, 1, 7200, shape.lines, shape.line_bytes, shape.pass_, shape.channel_ticks), shape.pass_)
+        self.assertEqual(scan.scan_table(scan.EIGHTH, 1, 7200, shape)[-1], 7000)  # a quarter of it in eighth steps
+        self.assertEqual((plain.line_periods, scan.scan_table(scan.HALF, 1, 3600, plain)), (1, plain.scan_table))
 
     @recorded
     def test_whole_scans(self):

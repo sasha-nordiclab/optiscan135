@@ -17,7 +17,9 @@ Mac: `brew install libusb`):
 `run.py` takes about 3 to 5 minutes with six processes on a Mac. Plain `unittest` runs the same tests and takes three to
 four times as long. `run.py -j N` sets the number of processes (without it: one a core, from 2 to 6, and 2 with less
 than 12 GB of memory). It fails when a test fails, when a file does not load, when a process dies, and when fewer tests
-ran than there are.
+ran than there are. A run keeps its temporary files in a folder of its own, `optiscan-tests-<its process number>` in the
+system's temporary folder, and removes it when it is over; a run that was stopped from outside leaves the folder, and
+the next run removes it. Plain `unittest` has no such folder: a test process that is ended there leaves its folders.
 
 The page's scripts can be checked for syntax on their own: `node --input-type=module --check < FILE.js`.
 
@@ -71,6 +73,7 @@ none had, to test that a step is then refused before anything is written.
 |---|---|
 | `driver/` | the OpticFilm 135 and what every driver shares |
 | `models/` | the 135i, 8200i and 8300i |
+| `sp500/` | the Fujifilm Frontier SP-500 |
 | `editor/` | the editor's server, its scanner side, scans and exports |
 | `page/` | the page in `app/static/` |
 | `picture/` | frames and the maths of the picture, on made-up data |
@@ -142,6 +145,17 @@ in the table below: `tooling/test_docs.py` fails when it is missing there.
 | `test_driver8200i.py` | The 8200i driver on a made-up scanner, and against recorded lines |
 | `test_editor8200i.py` | The editor's side of an 8200i and 8300i: sensor rows, infrared, exposure, a film frame by frame |
 
+### `sp500/`
+
+| File | What it tests |
+|---|---|
+| `test_sp500.py` | The layers of the driver one by one, and together on the scanner made of code. |
+| `test_sp500_capture.py` | Recordings of USB traffic read back: USBPcap, usbmon, a session of our own. |
+| `test_sp500_session.py` | A whole session on the scanner made of code, and what becomes of it when something goes wrong. |
+| `test_sp500_trace.py` | What the driver sends against the recorded exchange of Fujifilm's program, byte for byte. |
+
+`sp500_trace.json` is the exchange of Fujifilm's program with a scanner ([docs/sp500.md](../docs/sp500.md)).
+
 ### `editor/`
 
 | File | What it checks |
@@ -204,6 +218,7 @@ in the table below: `tooling/test_docs.py` fails when it is missing there.
 | `test_develop_speed.py` | The faster ways of developing give the same bits as the plain ones |
 | `test_framefind.py` | Frames and the holder found by the picture |
 | `test_frames.py` | Frame cutting at several resolutions, and the TIFF writer |
+| `test_honeycomb.py` | The picture of a Frontier SP-500 from its shots: a made-up scene taken apart and put together. |
 | `test_infrared.py` | Dust from an infrared pass, on synthetic film |
 | `test_merge.py` | Merging passes of different exposures |
 | `test_meter.py` | The measurement of a prescan and the plan of exposures |

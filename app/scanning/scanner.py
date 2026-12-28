@@ -2017,6 +2017,12 @@ class Station(LivePicture):
         # on from where the holder stands (framescan.preview_weave: forward first past the last frame when one lies
         # beyond it, then backward) and stays too.
         strip = self._strip_open()
+        if ultra and strip and self._limits.get("ultra_from_home"):
+            # A 135i: the strip left open by its preview is calibrated for one row of the sensor, and frames at 7200 are
+            # a run of their own from the home sensor (Driver135i.scan_frames): the holder comes home first.
+            if not self._strip_home():
+                return
+            strip = False
         position = getattr(self._driver, "strip_position", None) or framescan.far_end()
         if not strip and not self._strip_home():
             return

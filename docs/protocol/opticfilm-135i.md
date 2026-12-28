@@ -552,8 +552,9 @@ brings the holder home) run on a 135i's numbers (`scan.Scan.own`, `session.Shape
   bit, the lamp off); the bit is set again before the next pass (reg 0x15 = 90, as the scan-mode table sets it).
   While an open run waits for the person the bit is cleared too (`FramePasses._rest`). Reg 0xa0 is written back
   to 09 after a return: the vendor's quit and eject do not write it and reckon their moves in half steps.
-- One row of the sensor only, 300 and 3600 dpi: the passes over both rows (`widescan.py`) are not written for a 135i; at 7200
-  there is the vendor's whole scan only.
+- One row of the sensor only, 300 and 3600 dpi: the passes over both rows (`widescan.py`) are not written for a 135i. At 7200
+  there is the vendor's whole scan, and since 2026-12-28 frames by passes of our own on its line
+  (["Frames at 7200 dpi"](#frames-at-7200-dpi-written-2026-12-28-on-no-scanner)).
 - **In the editor** (`optiscan/plustek/model135i/driver135i.py`; `driver.Driver.connect` becomes it when the scanner is a 135i):
   the calls the editor makes on a 135, with the same results and files. Start, load, quit and eject are the
   vendor's steps above with their stage checks; Preview, the frames and the way home are these passes. The data
@@ -765,6 +766,32 @@ frame, forward; the round with its preview took 80.8 s). The other resolutions h
 - **Not known** (a scanner's to answer): which of the two reg 0x101 reads; the level of the infrared white lines
   at our gain codes on another scanner; whether the infrared pass back lies on the colour as the 135's passes do.
 
+### Frames at 7200 dpi (written 2026-12-28, on no scanner)
+
+Frames with both rows of the sensor kept, lines of 10368 pixels: the editor's Ultra 7200 for a 135i. Behind the step
+`ultra-frames`, which is in no build but one made for its trial (`OPTISCAN_TRIAL=ultra-frames`); the made-up scanner of the
+tests is all it has run on (`tests/models/test_driver135i.py`, `tests/editor/test_station135i.py`).
+
+- **What is the vendor's**: the line, the calibration and the shading table of its whole scan at 7200 (`session.shape` of
+  7200: config "Speed1", 10512 pixels, reg 0x1d = 01, one table of 128144 bytes for both rows), which ran whole on two
+  owners' scanners (2026-12-22 and 25). `scan.Scan` takes that shape for a pass of our own above 3600.
+- **What is ours**: the 135's passes frame by frame on it (`framescan.FramePasses` as `driver135i.AsBothRows`): a fast move
+  to the frame, the pass in eighth steps, the chip's return, the exposure by the line period as at 3600, a shading table
+  for every exposure. A line of 7200 lasts two line periods (`Shape.line_periods`), so the step period is twice what the
+  line period alone gives: with that our arithmetic gives the vendor's table (28000 ticks a half step) and its registers of
+  the pass to the byte (`tests/models/test_135i.py`); in eighth steps 7000 ticks, regs 0xa5 and 0xab = 02, reg 0x2b = 10.
+- **A run of its own from the home sensor**, every pass forward, the holder home after it. Not in the strip a preview leaves
+  open: that run is calibrated for one row. The editor brings the holder home first (`limits` says `ultra_from_home`), and
+  the run is then a later scan of the session (the step `again`). No infrared pass and no infrared white lines in it.
+- **The two rows**: the even pixels see a place 4 lines of 7200 earlier than the odd ones, as on the 135. Measured on the
+  pieces of 1024 x 1024 of both owners' whole scans, the fine detail along the film only: even against the mean of its odd
+  neighbours fits best 4 lines later, correlation 0.47 to 0.65 on one unit (-0.2 to -0.3 unshifted) and 0.04 to 0.17 on the other,
+  a flatter piece. `driver135i.aligned` takes the even pixels from line y - 4 (`wide.picked` without levels: the chip has
+  shaded the lines already); frame-N.raw is the first 10368 pixels of the line.
+- **Not known**: whether a line of two periods gathers light over both (then exposure 4 at 7200 is what 8 is at 3600, and
+  red may run full earlier than at 3600); how even and odd columns differ in level after one table for both (0.2 to 0.6 %
+  in the whole scans); the time of a frame (by the line: 82 s at exposure 1).
+
 ### Everything on an owner's 135i (2026-12-21, Scanner Tester 0.8.0) **[hw]**
 
 The first owner ran every step (`local/owners/135i-schabert68/run5`; small copies of the scans, one pixel and one line in 12).
@@ -955,8 +982,9 @@ ours did twice on the first unit.
   through `optiscan/plustek/model135i/driver135i.py` (Connect, the holder in, Preview to the far end, frames on the way back).
 
 Not written: the load with the lamp on; a pass again with no new calibration; a load after a scan at 7200 and its eject; the
-scan with infrared below 3600; the vendor's own separate infrared pass (`NegativeIR`, on no recording); 7200 and passes over
-the whole holder in the editor.
+scan with infrared below 3600; the vendor's own separate infrared pass (`NegativeIR`, on no recording); passes over
+the whole holder in the editor. Frames at 7200 are written and not tried
+(["Frames at 7200 dpi"](#frames-at-7200-dpi-written-2026-12-28-on-no-scanner)).
 
 No open project drives a 135i (searched 2026-12-19: SANE lists neither it nor its chip; VueScan is closed), so the
 owners' recordings and the vendor's driver stay the only sources.

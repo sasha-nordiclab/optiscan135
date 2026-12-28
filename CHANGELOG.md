@@ -3,7 +3,9 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
-## Not released yet
+## 0.3.6 (2026-12-27)
+
+Tried on models of the scanners and on simulated scans; this version has not run on a scanner yet.
 
 - **For those who work from the sources: the code is in folders.** The driver, the editor, the page, the tools and the tests are sorted by
   what they are for, each folder has a README that names every file in it, and docs/README.md says what to read for what. The program
@@ -69,6 +71,8 @@ Settings › General › About and in `optiscan --version`.
 - **TIFFs name the program and the scanner**, as the JPEGs do. Asked for by sipkewoudstra.
 - **Windows**: folders inside the home folder are shown from "~" again, and when run from source a folder with an umlaut in its name
   can be chosen. Not run on Windows yet. Reported by sipkewoudstra.
+- For developers: a driver for the Fujifilm Frontier SP-500 is being written in `optiscan/sp500` (docs/sp500.md). It has not met a scanner, and the
+  application does not know it.
 - For developers: the tests run two at a time on a computer with less than 12 GB of memory, and several no longer hold files open or assume
   a Mac's paths and encoding (first repairs for Windows, not tried there).
 

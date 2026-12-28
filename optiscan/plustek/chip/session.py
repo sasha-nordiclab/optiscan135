@@ -252,6 +252,7 @@ class Shape(NamedTuple):
     curve: tuple = motor_tables.CURVE
     back_ratio: int | None = None  # per cent of the curve in fast moves; None: optiscan/plustek/chip/moves.py's (the 135)
     channel_ticks: int = 0   # regs 0x90-0x92 at the vendor's line period (0: the registers stay zero)
+    line_periods: int = 1    # line periods a line of the pass lasts (2: a 135i at 7200, reg 0x1d = 01)
 
     @property
     def line_bytes(self) -> int:
@@ -362,7 +363,7 @@ def _shape_135i(dpi: int) -> Shape:
         pass_=_with(m.pass_, {**lines, "01d": 1 if both_rows else 0, "0a5": d.pass_[0], "0ab": d.pass_[0], "02b": d.pass_[1],
                               **dict(zip(("025", "026", "027"), d.lines.to_bytes(3, "big")))}),
         scan_table=motor_tables.curve_table(266, fast=False, curve=models.OF135I_CURVE, slowest_period=d.period),
-        lines=d.lines, read_lines=d.read_lines,
+        lines=d.lines, read_lines=d.read_lines, line_periods=2 if both_rows else 1,
     )
 
 

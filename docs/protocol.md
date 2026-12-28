@@ -209,6 +209,7 @@ What the vendor's driver does for a 135i, the recordings of owners, the 135i's o
 - [The 135i's own sequences (written 2026-12-19)](protocol/opticfilm-135i.md#the-135is-own-sequences-written-2026-12-19)
   - [The scan with infrared (Toggle), written 2026-12-19](protocol/opticfilm-135i.md#the-scan-with-infrared-toggle-written-2026-12-19)
   - [An infrared pass of its own (written 2026-12-19, on no recording)](protocol/opticfilm-135i.md#an-infrared-pass-of-its-own-written-2026-12-19-on-no-recording)
+  - [Frames at 7200 dpi (written 2026-12-28, on no scanner)](protocol/opticfilm-135i.md#frames-at-7200-dpi-written-2026-12-28-on-no-scanner)
   - [Everything on an owner's 135i (2026-12-21, Scanner Tester 0.8.0)](protocol/opticfilm-135i.md#everything-on-an-owners-135i-2026-12-21-scanner-tester-080-hw)
   - [The second run of our driver on that 135i (2026-12-22, Scanner Tester 0.10.0)](protocol/opticfilm-135i.md#the-second-run-of-our-driver-on-that-135i-2026-12-22-scanner-tester-0100-hw)
   - [Pins that differ from one 135i to another (2026-12-21)](protocol/opticfilm-135i.md#pins-that-differ-from-one-135i-to-another-2026-12-21)

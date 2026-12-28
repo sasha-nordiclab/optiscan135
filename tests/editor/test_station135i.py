@@ -650,6 +650,25 @@ class Simulated(Rounds):
         self.until(lambda: station.snapshot()["holder"])   # the next one, pushed in a moment later
         self.said(wait(station), "Ready.")
 
+    def test_a_frame_at_7200_in_a_build_for_its_trial(self):
+        """Ultra on a 135i (the step "ultra-frames"): the page is offered 7200, and the holder that waits at the far end
+        after the preview comes home first, the frames being a run of their own from the home sensor."""
+        whole, preview = self.stored(self.folder / "whole.raw", 3600, 6), self.stored(self.folder / "preview.raw", 300, 1, 2, 3, 4, 5, 6)
+        with mock.patch.dict(os.environ, {models.TRIAL_VARIABLE: "ultra-frames"}):
+            station = scanner.Station(lambda report: simulated.SimulatedDriver135i(whole, report, 0.1, 0.2, preview), self.folder / "scans")
+            station.prepare()
+            self.said(wait(station), "Ready.")
+            self.assertEqual(station.snapshot()["limits"]["dpis"], [1800, 3600, 7200])
+            name = Path(self.preview(station)["last_scan"]).name
+            self.assertTrue(station._driver.strip_open)
+            station.scan_frames({"name": name, "exposures": [0, 0, 0, 0, 0, 1], "mirror": False, "ultra": True})
+            s = wait(station)
+            self.assertIsNone(s["error"])
+            self.assertIn("ultra resolution", s["message"])
+            self.assertFalse(station._driver.strip_open)   # home, and nothing left open
+            about = json.loads((Path(s["last_scan"]) / "pass.json").read_text())
+            self.assertEqual((about["line_pixels"], about["dpi"]), (10368, 7200))
+
     def test_it_refuses_what_the_driver_refuses(self):
         d = simulated.SimulatedDriver135i(self.stored(self.folder / "whole.raw", 300, 1), seconds=0.01, load_seconds=0.01)
         d.connect()
