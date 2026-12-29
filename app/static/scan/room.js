@@ -43,7 +43,7 @@ async function open() {
   const copies = room.copies || [];
   $("room-ask-text").textContent = copies.length
     ? "All frames of these scans are also in a newer scan of the same film, with the same corrections. Removing them is for good. On a Mac's disk the copies share much of their data, so less than the sizes said may come free."
-    : "No scan here is only an earlier copy of another. To make room, delete a scan you no longer need (open it, then Export › Delete project), or move files elsewhere.";
+    : "No scan here is only an earlier copy of another. To make room, delete a scan you no longer need (open it, then Export › Delete project) and empty the Trash, or move files elsewhere.";
   remove.hidden = !copies.length;
   for (const c of copies) {
     const row = document.createElement("label"), box = document.createElement("input"), text = document.createElement("span"), much = document.createElement("small");

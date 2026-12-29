@@ -257,7 +257,7 @@ class Shell(unittest.TestCase):
         self.assertFalse(self.app.on_closing())
         self.window.destroy.assert_called_once()
 
-    def test_a_scan_open_is_asked_about_as_before(self):
+    def test_with_a_scan_open_the_page_saves_what_is_not_saved_yet(self):
         server.Handler.scan = object()
         self.assertFalse(self.app.on_closing())
         self.window.evaluate_js.assert_called_once()

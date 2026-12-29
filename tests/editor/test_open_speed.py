@@ -139,6 +139,30 @@ class Lazy(unittest.TestCase):
         with self.assertRaises(KeyError):
             d[3]
 
+    def test_densities_nobody_asks_for_go_and_are_made_again(self):
+        read = []
+
+        def again(n):
+            read.append(n)
+            return np.full((2, 2, 3), n, np.float32)
+
+        d = openscan.Densities(lambda n, preview: preview * 2, again)
+        for n in (1, 2, 3):
+            d.offer(n, np.full((2, 2, 3), n, np.float32))
+        d[4] = np.zeros((1, 1, 3))  # not from a preview
+        with mock.patch.object(openscan.time, "monotonic") as now:
+            for n, at in ((1, 100.0), (2, 150.0), (3, 199.0), (4, 100.0)):
+                now.return_value = at
+                d[n]
+            now.return_value = 210.0
+            self.assertFalse(d.let_go(120.0))
+            now.return_value = 221.0
+            self.assertTrue(d.let_go(120.0))  # frame 2 rests more than half as long and goes with frame 1
+            self.assertEqual([d.held(n) for n in (1, 2, 3, 4)], [False, False, True, True])
+            self.assertFalse(d.let_go(0.0, but=3))
+            self.assertTrue(np.array_equal(d[2], np.full((2, 2, 3), 4, np.float32)))
+        self.assertEqual((read, sorted(d), d.shape(1)), ([2], [1, 2, 3, 4], (2, 2, 3)))
+
     def test_a_cache_file_is_whole_or_not_there(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "preview-1-p.npy"
@@ -187,6 +211,39 @@ class Opened(unittest.TestCase):
             scan.load()
         self.assertIsNone(scan.error)
         return scan
+
+    def test_after_an_export_only_the_frame_on_the_screen_stays_in_memory(self):
+        scan = self.opened()
+        levels = {(n, k): scan.level(n, k).copy() for n in (1, 3, 2) for k in (0, 1, 2, 3)}
+        whole, thumb = scan.detail_fit(1, scan.settings(1), 200), scan.thumb(1, 14)
+        scan.level(2, 0)
+        before = sorted((p.name, p.stat().st_size) for p in scan.cache.iterdir())
+        files = scan.export([1, 3], "jpeg")
+        self.assertEqual(len(files), 2)
+        self.assertEqual([scan.density.held(n) for n in (1, 2, 3)], [False, True, False])
+        self.assertEqual(({n for n, k in scan.levels if k < openscan.SMALL}, scan.fit_cache, scan.crops), ({2}, {}, {}))
+        scan.thumbs.clear()
+        self.assertEqual(scan.thumb(1, 14), thumb)
+        np.testing.assert_array_equal(scan.level(1, 3), levels[1, 3])
+        self.assertFalse(scan.density.held(1))  # what the page shows first and the thumbnail are made of the small ones that stay
+        self.assertEqual(sorted((p.name, p.stat().st_size) for p in scan.cache.iterdir()), before)  # nothing on the disk goes
+        (scan.cache / f"preview-3-{scan.tag()}.npy").unlink()  # and without its file a frame is made from the pass
+        for key, want in levels.items():
+            np.testing.assert_array_equal(scan.level(*key), want)
+        self.assertEqual(scan.detail_fit(1, scan.settings(1), 200), whole)
+
+    def test_what_nobody_asks_for_goes_after_a_while(self):
+        scan = self.opened()
+        with mock.patch.object(openscan.time, "monotonic", return_value=1000.0) as now:
+            for n in (1, 2, 3):
+                scan.level(n, 1)
+            scan.detail_crop(3, scan.settings(3), 0.5, 0.5, 60, 40)
+            now.return_value += openscan.RESTS - 1
+            self.assertFalse(scan.let_go(openscan.RESTS, openscan.RESTS))
+            now.return_value += 1
+            self.assertTrue(scan.let_go(openscan.RESTS, openscan.RESTS))
+            self.assertEqual(([n for n in (1, 2, 3) if scan.density.held(n)], len(scan.crops)), ([3], 0))
+            self.assertFalse(scan.let_go(openscan.RESTS, openscan.RESTS))
 
     def test_a_cache_that_cannot_be_read_is_made_again(self):
         """Files an earlier version wrote in place, or a disk that lost them: a scan opened with any of them broken is
@@ -261,7 +318,7 @@ class Opened(unittest.TestCase):
             self.assertTrue(np.array_equal(scan.density[n], densities[n - 1]), n)
             self.assertTrue(np.array_equal(np.load(scan.cache / f"preview-{n}-{scan.tag()}.npy"), previews[n - 1]), n)
             self.assertTrue(np.array_equal(scan.level(n, 0), densities[n - 1]), n)
-            self.assertTrue(np.array_equal(scan.level(n, 2), negative.binned(densities[n - 1], 4).astype(np.float32)), n)
+            self.assertTrue(np.array_equal(scan.level(n, 2), develop.smaller(densities[n - 1], 4, numbers["exposure"])), n)
         self.assertEqual(json.loads((scan.cache / f"meta-{scan.ktag()}.json").read_text())["numbers"], numbers)
         self.assertEqual([p.name for p in scan.cache.iterdir() if p.name.endswith(".tmp")], [])
         info = scan.info()

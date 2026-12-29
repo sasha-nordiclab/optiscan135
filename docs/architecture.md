@@ -149,6 +149,11 @@ resolutions and longest exposure), `by_hand` and `offers` (a scanner fed by hand
 Errors of the page itself go from a plain script in `index.html` to `POST /api/page-error` and into the program's log.
 The page draws a frame itself (WebGL) from the densities the server sends; the detail preview, the small pictures
 and the exports are developed by the server.
+- A picture laid over the canvas is burned as the canvas is: on a wide screen to Display P3 with the profile in it (`space=p3` of
+  `detail.jpg`), with the sRGB proof on to sRGB. Until 2026-12-29 it was always sRGB, and saturated blues and greens changed when it came.
+- What is made smaller is averaged in light, not in density or in encoded values: the levels of a frame and the small pictures
+  (`develop.smaller`), the preview fitted into the window (`develop.fitted`). Averaged otherwise a frame is darker from far than from near.
+  The reduced exports (`develop.reduced`) are averaged as encoded, as most programs do.
 
 ## Where an OpticFilm 135 can stand
 

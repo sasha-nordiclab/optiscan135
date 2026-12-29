@@ -44,6 +44,7 @@ const scale = () => (mode === "whole" ? fitZoom() : mode === "width" ? widthZoom
 const loupeSw = loupeSwitch($("cut-loupe-on"), "cutview-loupe", () => paintLoupe());
 const middle = (r, m = mode) => r.height / 2 + (m === "whole" ? (TOP - MARGIN) / 2 : TOP / 2);  // the height of the frame's middle in the view
 function place() {  // where the picture lies in the view, and the small window's rectangle
+  if (frame && typeof mode === "number" && mode < fitZoom()) mode = "whole";  // a small frame (a preview) is not shown smaller than the view
   const r = view.getBoundingClientRect(), z = scale();
   const w = full[0] * z, h = full[1] * z;
   const sw = Math.min(1, r.width / w), sh = Math.min(1, (r.height - TOP) / h);  // the frame is seen below the bar

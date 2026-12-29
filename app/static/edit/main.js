@@ -7,7 +7,7 @@ import { createDetail } from "./detail.js";
 import { count, noteOf, paint } from "./histogram.js";
 import { pref, setPref } from "../shared/prefs.js";
 import { action } from "../shared/settings.js";
-import { clampPatch, clean, CURVES, curveTable, displayed, fullText, geometry, hitSector, isIdentity, modeText, mono, slide, normalizeCmy, panPatch, patchAtScale, PATCH_SIZE, RANGES, rangeDelta, scaleOf, sectorSettings, shownRect, sourceUv, TILE_ROUND, zoomPatch } from "./ring.js";
+import { clampPatch, clean, CURVES, curveTable, displayed, fineWorth, fullText, geometry, hasColour, hitSector, isIdentity, modeText, mono, slide, normalizeCmy, panPatch, patchAtScale, PATCH_SIZE, RANGES, rangeDelta, scaleOf, sectorSettings, shownRect, sourceUv, TILE_ROUND, withoutColour, zoomPatch } from "./ring.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("gl");
@@ -76,7 +76,7 @@ function filmTaken(to) {
   state.hover = -1;
   updateUi(); requestRedraw();
   askLearned();
-  if (detailView) detailView.request(0);
+  if (detailView) { detailView.forget(); detailView.request(0); }
 }
 const frameInfo = () => state.scan.frames[state.frame - 1];
 const sectors = () => state.scan.sectors[state.mode];
@@ -160,7 +160,9 @@ function fineFor() {
   const [dw] = displayed(frameInfo(), cur().rotation);
   if (state.lod >= 0 || (geom.frame.w * pixelRatio()) / dw <= 1.05) return null;
   // the whole frame when all of it is on screen (a small frame, such as one of a preview pass, is enlarged even then)
-  const whole = !geom.patch, need = whole ? [0, 0, 1, 1] : sourceRect(shownRect(geom)), have = fine.frame === state.frame && fine.tex ? fine.rect : null;
+  const whole = !geom.patch, need = whole ? [0, 0, 1, 1] : sourceRect(shownRect(geom));
+  if (!fineWorth(need, frameInfo().full, (geom.frame.w * pixelRatio()) / fullWidth())) return null;
+  const have = fine.frame === state.frame && fine.tex ? fine.rect : null;
   const covered = have && need[0] >= have[0] - 1e-6 && need[1] >= have[1] - 1e-6 && need[2] <= have[2] + 1e-6 && need[3] <= have[3] + 1e-6;
   if (!covered) {
     const want = whole ? need : sourceRect(shownRect(geom, 1.6)), key = `${state.frame}:${want.map((v) => v.toFixed(4))}`;
@@ -230,7 +232,12 @@ function draw() {
     pivot: info.pivot, range: scan.strip.range, purity: scan.strip.purity,
   });
   const scale = scaleNow();
-  document.querySelectorAll("#zoom button").forEach((b) => b.classList.toggle("on", b.dataset.z === "fit" ? state.view === "whole" : Math.abs(scale / +b.dataset.z - 1) < 0.01));
+  // the view is never larger than the frame: of a small frame (a preview) the small sizes cannot be shown
+  const least = geom.ref && state.view === "zoom" ? scaleOf(geom, patchAtScale(geom, [0.5, 0.5, 1], fullWidth(), pixelRatio(), 1e-6)[2], fullWidth(), pixelRatio()) : (geom.frame.w * pixelRatio()) / fullWidth();
+  document.querySelectorAll("#zoom button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.z === "fit" ? state.view === "whole" : Math.abs(scale / +b.dataset.z - 1) < 0.01);
+    b.disabled = +b.dataset.z < 0.99 * least;
+  });
   $("zoom-now").textContent = scale ? `${Math.round(scale * 100)} %` : "";
   updateStatus();
   updateGuides(s);
@@ -369,7 +376,7 @@ async function bring(n) {
 }
 
 // ---------- settings, saved by themselves ----------
-// One step back for Reset frame and Copy to all frames: the settings of every frame as they were. Any other change, or
+// One step back for Reset frame, Reset colour and Copy to all frames: the settings of every frame as they were. Any other change, or
 // another frame, ends it.
 let undo = null, copiedLast = "";  // what the last Copy to all frames wrote, as text: it is nobody's own work in the others
 function undoLast() {
@@ -475,6 +482,10 @@ function updateUi() {
     $(id).title = tip[on ? 1 : 0];
     $(id).style.boxShadow = on ? "inset 0 -2px 0 var(--accent)" : "";  // lit while the next click takes the step back
   }
+  const colour = $("reset-colour"), back = undo?.kind === "colour";
+  colour.textContent = back ? "Undo colour reset" : "Reset colour";
+  colour.title = back ? "Put back the colour this frame had before the reset" : "Cyan, magenta and yellow of this frame back to 0, in the whole picture and in the shadows, mids and highs. Everything else stays";
+  colour.disabled = !back && !hasColour(s);
   $("frame-title").textContent = `Frame ${label(state.frame)}`;
   drawLearned();
   for (const k of ["brightness", "contrast", "saturation", ...DETAIL]) {
@@ -482,6 +493,9 @@ function updateUi() {
     $(k).nextElementSibling.textContent = k === "brightness" ? String(Math.round(s[k])) : DETAIL.includes(k) ? String(Math.round(s[k])) : s[k].toFixed(2);
   }
   document.querySelectorAll("#dprev button").forEach((b) => b.classList.toggle("on", b.dataset.v === state.dprev));
+  const unseen = state.scan?.preview ? "Sharpness and Grain show only on a scanned frame. What is set here goes over to the scans" : state.dprev === "off" && DETAIL.some((k) => cur()?.[k]) ? "Press 100 % or Fit to see it" : "";
+  $("detail-unseen").textContent = unseen;
+  $("detail-unseen").hidden = !unseen;
   $("preview").classList.toggle("on", state.preview === "proof");
   document.querySelectorAll("#pack .f b").forEach((b, i) => { b.textContent = `${["Cyan", "Magenta", "Yellow"][i]} ${+s.cmy[i].toFixed(2)}`; });
   document.querySelectorAll("#step button").forEach((b) => b.classList.toggle("on", +b.dataset.v === state.step));
@@ -531,18 +545,18 @@ async function askLearned() {
   drawLearned();
 }
 window.addEventListener("optiscan:learn", askLearned);  // settings.js: switched on or off, or forgotten
-// The frame with `settings` in place of its corrections; the button Reset takes the step back.
-function resetTo(settings) {
+// The frame with `settings` in place of its corrections; the button of that `kind` (Reset frame, Reset colour) takes the step back.
+function resetTo(settings, kind = "reset") {
   const before = structuredClone(state.settings);
   state.settings[state.frame] = clean(inPlace(settings));
   changed(true);
-  undo = { kind: "reset", before, frame: state.frame };
+  undo = { kind, before, frame: state.frame };
   updateUi();
 }
 let away = false;  // another window of the editor is shown
 function buildControls() {
   document.querySelectorAll("#dprev button").forEach((b) => (b.onclick = () => { state.dprev = b.dataset.v; updateUi(); requestRedraw(); detailView.request(0); }));
-  $("preview").onclick = () => { state.preview = state.preview === "proof" ? "display" : "proof"; updateUi(); requestRedraw(); };
+  $("preview").onclick = () => { state.preview = state.preview === "proof" ? "display" : "proof"; updateUi(); requestRedraw(); detailView.request(0); };
   for (const k of ["brightness", "contrast", "saturation", ...DETAIL]) {
     $(k).addEventListener("input", () => { cur()[k] = +$(k).value; changed(); });
     $(k).addEventListener("change", () => $(k).blur());
@@ -585,6 +599,9 @@ function buildControls() {
   $("rot-right").onclick = () => { cur().rotation = (cur().rotation + 90) % 360; changed(true); };
   $("reset").onclick = () => {
     if (undo?.kind === "reset") undoLast(); else resetTo({});
+  };
+  $("reset-colour").onclick = () => {
+    if (undo?.kind === "colour") undoLast(); else if (!bw && hasColour(cur())) resetTo(withoutColour(cur()), "colour");
   };
   document.querySelectorAll("#learned-seg button").forEach((b) => (b.onclick = () => { if (!b.classList.contains("on")) resetTo(b.dataset.v === "learned" ? offer.settings : {}); }));
   $("copy").onclick = () => {
@@ -668,6 +685,7 @@ function buildKeys() {
     action(`${name}-less`, `Less ${name}, by the step`, less, bump(0), { repeat: true });
   });
   action("reset", "Reset frame", "", click("#reset"));
+  action("reset-colour", "Reset colour", "", here(click("#reset-colour")));
   action("export", "Export this frame", "", () => window.optiscanExport?.([state.frame]));
   window.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.plain && !document.querySelector("dialog[open]")) setPlain(false); });
 }
@@ -915,7 +933,7 @@ async function start() {
   buildControls();
   buildNavigator();
   renderer = createRenderer(canvas);
-  detailView = createDetail({ state, cur, geom: () => geom, canvas, frameInfo, moved, before: setBefore });
+  detailView = createDetail({ state, cur, geom: () => geom, canvas, frameInfo, moved, before: setBefore, space: () => (outputMode() === 1 ? "p3" : "srgb") });
   resize();
   await openScan();
 }
@@ -942,7 +960,9 @@ async function openScan(want = 1) {  // want: the frame to show first
       for (const e of textures.values()) if (e.tex) renderer.free(e.tex);
       textures.clear();
       if (fine.tex) renderer.free(fine.tex);
-      Object.assign(fine, { frame: 0, rect: null, tex: null, wanted: "" });
+      clearTimeout(fine.timer);
+      Object.assign(fine, { frame: 0, rect: null, tex: null, wanted: "", serial: fine.serial + 1 });  // a part of the old one still on its way is not taken
+      detailView.forget();
     };
     if (!had && state.scan) forget();  // before the first frame of the new scan is asked for: the old one's is not taken for it
     if (news.some((f) => f.number === want) && !hidden()) loadFrame(want).catch(() => {});  // its bytes come while the settings are asked for

@@ -108,6 +108,29 @@ def unpure(d: np.ndarray) -> np.ndarray:
     return (d + k * d.mean(axis=-1, keepdims=True)) / (1.0 + k)
 
 
+def from_light(y: np.ndarray, exposure: float) -> np.ndarray:
+    """The light 0..1 the chain has after the exposure and its shoulder -> the density it came from, as the chain has it after its step
+    of purity: the first steps of chain.render_wide backwards."""
+    x = 2.0 * y / ((1.0 - y) + np.sqrt((1.0 - y) ** 2 + 4.0 * y / exposure**2)) / exposure
+    floor = 10.0**-chain.RANGE
+    return 1.0 + np.log10(np.maximum(x * (1.0 - floor) + floor, 1e-9)) / chain.RANGE
+
+
+def smaller(d: np.ndarray, k: int, exposure: float) -> np.ndarray:
+    """A frame's density made `k` times smaller each way (negative.binned) for a small picture of it: the light of the picture is
+    averaged, as the eye does with the large one from further off, not the density. The mean of the densities is a darker picture:
+    by up to 12 of 255 in the mean of a preview's frame made 8 times smaller, by 2 in one of 3900 dpi (2026-12-29). The light is
+    taken after the exposure and its shoulder, so that a burnt place counts for no more than white; the contrast comes after it,
+    which leaves up to 2 of these 12. `exposure`: of the film (numbers["exposure"])."""
+    if k == 1:
+        return d
+    e, floor = np.float32(exposure), np.float32(10.0**-chain.RANGE)
+    x = d + 3.0 * chain.PURITY * (d - d.mean(axis=-1, keepdims=True))
+    x = e * (np.exp(np.float32(np.log(10.0) * chain.RANGE) * (x.astype(np.float32) - 1.0)) - floor) / (1.0 - floor)
+    y = negative.binned(x * (1.0 + x / (e * e)) / (1.0 + x), k)
+    return np.clip(unpure(from_light(y, float(exposure))), 0.0, 1.0).astype(np.float32)
+
+
 def film_balance(low, high) -> np.ndarray:
     """The balance table (negative.bend) of measure_auto between `low` and `high`: one row per density of green, the
     densities of red and blue that AUTO_LINE gives a grey place there, each as a share of its own span. The offsets
@@ -246,8 +269,8 @@ def render_wide(d: np.ndarray, numbers: dict, frame_number: int, settings: dict)
 
 
 def burn(v: np.ndarray, space: str | None) -> np.ndarray:
-    """Extended values -> 0..1 in the space of a file: "prophoto", else sRGB (None too)."""
-    return colour.to_prophoto(v) if space == "prophoto" else colour.to_srgb(v)
+    """Extended values -> 0..1 in the space of a file: "prophoto", else sRGB (None too); "p3": of a wide screen, for the page."""
+    return {"prophoto": colour.to_prophoto, "p3": colour.to_display_p3}.get(space, colour.to_srgb)(v)
 
 
 def tiff_profile(space: str | None) -> bytes | None:
@@ -392,6 +415,21 @@ def reduced(words: np.ndarray, scale: float) -> np.ndarray:
     return np.clip(np.round(small), 0, 65535).astype("<u2")
 
 
+def fitted(words: np.ndarray, size: tuple) -> np.ndarray:
+    """A 16-bit picture of the page (sRGB's curve) as 8 bits of `size` (columns, rows), made smaller in light: grain and fine lines
+    averaged as they are encoded came out up to 3 of 255 darker than the same place at 100 %. Needs Pillow."""
+    from PIL import Image
+
+    if (words.shape[1], words.shape[0]) == tuple(size):
+        return to_8bit(words)
+    light = colour.linear(np.arange(65536, dtype=np.float32) / 65535.0)
+    out = np.empty((size[1], size[0], 3), dtype=np.uint8)
+    for c in range(3):  # one after the other: a frame of 7200 dpi is 280 MB a colour here
+        small = Image.fromarray(light[words[..., c]], "F").resize(size, Image.LANCZOS, reducing_gap=3.0)
+        out[..., c] = np.round(255.0 * colour.encode(np.asarray(small)))
+    return out
+
+
 def _words(data, window, dpi, gains, numbers, frame_number, settings, block, space, progress=None) -> np.ndarray:
     """The frame without detail controls as 16-bit words, not yet mirrored or turned: every block burned and
     rounded on the thread that developed it, so the frame is never held in float."""
@@ -412,7 +450,7 @@ def _words(data, window, dpi, gains, numbers, frame_number, settings, block, spa
 def developed(data, window, dpi, mirror, gains, numbers, frame_number, settings, grain=None, block=BLOCK, space=None,
               progress=None) -> np.ndarray:
     """The whole frame at full size as uint16 (H, W, 3), mirrored and turned, as the export writes it.
-    space "prophoto": burned to ProPhoto RGB, else to sRGB, in float, after the detail work.
+    `space`: as burn takes it; done in float, after the detail work.
     `progress(done, in all)`: called here, in order, as the work goes (rows; with detail controls on the frame
     is gone over twice, to render and to burn, and `in all` is twice its rows)."""
     s = chain.clean(settings)
@@ -480,7 +518,7 @@ def to_8bit(words: np.ndarray) -> np.ndarray:
 
 def page_picture(rgb8, kind: str = "JPEG", **how) -> bytes:
     """An 8-bit picture (an array, or a picture of Pillow) as the bytes the editor's page shows; `how`: what Pillow
-    takes ("quality", "subsampling", "compress_level"). Without a profile: the page takes it as sRGB."""
+    takes ("quality", "subsampling", "compress_level", "icc_profile"). Without a profile: the page takes it as sRGB."""
     from PIL import Image
     out = io.BytesIO()
     (Image.fromarray(rgb8) if isinstance(rgb8, np.ndarray) else rgb8).save(out, kind, **how)

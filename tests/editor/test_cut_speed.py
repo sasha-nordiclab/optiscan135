@@ -5,6 +5,7 @@ app/static/cut/cut.js, cutview.js, detail.js): the pictures and numbers are thos
 
 import gc
 import http.client
+import io
 import json
 import os
 import re
@@ -17,6 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 import numpy as np
+from PIL import Image
 
 from app import server
 from app.scanning import joins, scanner
@@ -487,6 +489,20 @@ class Crops(Table):
             self.assertEqual(rendered.call_count, 1)
             self.assertEqual(scan.detail_fit(1, s, 100), a)  # kept: the same settings are not rendered again
             self.assertEqual(rendered.call_count, 1)
+
+    def test_the_picture_over_the_canvas_is_in_its_colours(self):
+        """space "p3": burned to Display P3 as the canvas of a wide screen is, and saying so; read back through its profile it is the
+        sRGB picture where that holds the colour."""
+        scan = self.opened()
+        s = scan.settings(1)
+        for make in (lambda space: scan.detail_crop(1, s, 0.5, 0.5, 200, 100, None, space), lambda space: scan.detail_fit(1, s, 200, None, space)):
+            plain, wide = (Image.open(io.BytesIO(make(space))) for space in (None, "p3"))
+            self.assertEqual(make(None), make(None))
+            self.assertNotIn("icc_profile", plain.info)
+            self.assertEqual(wide.info["icc_profile"], colour.display_p3_profile())
+            self.assertEqual(wide.size, plain.size)
+        v = scan.render(1, scan.density[1], s, "p3")
+        np.testing.assert_allclose(v, develop.burn(develop.render_wide(scan.density[1], scan.numbers, 1, scan.look(s)), "p3"), atol=1e-6)
 
     def test_a_fit_given_up_while_it_renders_leaves_no_picture_under_its_key(self):
         scan, real = self.opened(), develop.developed

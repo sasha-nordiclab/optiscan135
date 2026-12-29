@@ -90,7 +90,7 @@ async function loadList() {
 async function openChosen() {
   const v = $("scan-list").value;
   if (!v || v.startsWith("path:")) return;
-  const { status, data } = await openOnServer({ name: v, earlier: true });  // the corrections of the scan on screen are kept first
+  const { status, data } = await openOnServer({ name: v });  // the corrections of the scan on screen are kept first
   if (status >= 400) {  // the one on screen stays
     $("scan-folder").textContent = data?.error || "Could not open that scan";
     $("scan-list").value = opened?.name ?? (opened ? `path:${opened.path}` : "");
@@ -105,7 +105,7 @@ $("scan-list").onchange = () => { if ($("scan-list").value !== (opened?.name ?? 
 // Any folder with a pass.raw: the server asks macOS for it. A cancelled dialog changes nothing.
 $("open-folder").onclick = async () => {
   await window.optiscanSave?.();
-  const { status, data } = await post("/api/open-folder", { earlier: true });
+  const { status, data } = await post("/api/open-folder", {});
   if (data.cancelled) return;
   if (status >= 400) { $("scan-folder").textContent = data.error || "Could not open that folder"; return; }
   location.reload();

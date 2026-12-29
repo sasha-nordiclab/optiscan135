@@ -1,5 +1,5 @@
 """What the editor asks of the operating system, on macOS, Linux and Windows: a dialog to choose a folder, a folder or
-file shown in the file manager, a text file opened, and where the log and the settings of the application live.
+file shown in the file manager, a text file opened, a folder put into the Trash, and where the log and the settings of the application live.
 
 The application (packaging/optiscan_app.py) sets CHOOSER to the dialog of its own window, which works on every system;
 the editor run from a checkout has no window of its own and falls back on what the system offers (AppleScript on
@@ -17,6 +17,7 @@ from pathlib import Path
 MAC, WINDOWS = sys.platform == "darwin", sys.platform == "win32"
 NAME = "OptiScan 135"
 FILE_MANAGER = "Finder" if MAC else "Explorer" if WINDOWS else "the file manager"
+TRASH = "Recycle Bin" if WINDOWS else "Trash"  # what the system calls it
 
 # A function (prompt) -> str | None of the application's window: the folder picked, None when the dialog was closed.
 CHOOSER = None
@@ -52,6 +53,60 @@ def choose_folder(prompt: str) -> Path | None:
     if not picked:
         return None
     return Path(picked.rstrip("/\\") or "/")
+
+
+class NoTrash(Exception):
+    """The system did not take it into its Trash; the text says why. It lies where it was."""
+
+
+def to_trash(path: Path) -> None:
+    """Puts a file or folder into the system's Trash, from where the person can take it back. Raises NoTrash when that did not
+    happen (a disk without a Trash, a system without the means): nothing is ever deleted here in its place. Windows itself asks
+    the person before it deletes for good what is too large for its Recycle Bin. Tried on macOS only."""
+    path = Path(path).absolute()
+    if WINDOWS:
+        why = _recycle(path)
+    elif MAC:
+        why = _trash_of_a_mac(path)
+    elif shutil.which("gio"):
+        why = _told(["gio", "trash", str(path)])
+    else:
+        why = "install gio (glib) for a Trash"
+    if why or os.path.lexists(path):
+        raise NoTrash(why or "the system left it where it was")
+
+
+def _told(command: list) -> str:
+    """Runs a program of the system: "" when it did its work, else what it said."""
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, errors="replace", check=False)
+    except OSError as e:
+        return str(e.strerror or e)
+    return "" if done.returncode == 0 else " ".join(done.stderr.split()) or f"{Path(command[0]).name} ended with {done.returncode}"
+
+
+def _trash_of_a_mac(path: Path) -> str:
+    try:
+        from Foundation import NSURL, NSFileManager
+    except ImportError:  # run from a checkout without pyobjc: the program macOS has for it since 15
+        return _told(["/usr/bin/trash", str(path)])
+    done, _, error = NSFileManager.defaultManager().trashItemAtURL_resultingItemURL_error_(NSURL.fileURLWithPath_(str(path)), None, None)
+    return "" if done else str(error.localizedDescription()) if error is not None else "macOS did not say why"
+
+
+def _recycle(path: Path) -> str:
+    import ctypes
+    from ctypes import wintypes
+
+    class Operation(ctypes.Structure):  # SHFILEOPSTRUCTW of a 64-bit Windows
+        _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", ctypes.c_void_p), ("pTo", ctypes.c_void_p), ("fFlags", ctypes.c_uint16),
+                    ("fAnyOperationsAborted", wintypes.BOOL), ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", ctypes.c_void_p)]
+
+    names = ctypes.create_unicode_buffer(str(path), len(str(path)) + 2)  # a list of names, ended by an empty one
+    delete, undo, quiet, warn = 3, 0x40, 0x04 | 0x10 | 0x400, 0x4000  # FO_DELETE; FOF_ALLOWUNDO; _SILENT, _NOCONFIRMATION, _NOERRORUI; _WANTNUKEWARNING
+    what = Operation(None, delete, ctypes.addressof(names), None, undo | quiet | warn, 0, None, None)
+    said = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(what))
+    return f"Windows says {said:#x}" if said else "it was not agreed to" if what.fAnyOperationsAborted else ""
 
 
 def _start(target: str) -> None:

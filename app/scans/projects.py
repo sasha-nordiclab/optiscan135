@@ -6,11 +6,10 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 from pathlib import Path
 
 from app.scanning import scanner
-from app.system import jsonfile
+from app.system import desktop, jsonfile
 from optiscan.film import frames
 from optiscan.picture import defects
 from optiscan.plustek.chip import session
@@ -84,15 +83,15 @@ def exports_inside(folder: Path, scans: Path) -> bool:
     return False
 
 
-def project_info(folder: Path, scans: Path, earlier: bool = False) -> dict:
-    """What the page asks before it offers to delete the scan open in `folder`. `earlier`: it was opened from the list of
-    scans, so closing the app does not ask whether to delete it."""
+def project_info(folder: Path, scans: Path) -> dict:
+    """What the page asks before it offers to delete the scan open in `folder`. `trash`: what this system calls the place it goes to."""
     return {"folder": str(folder), "name": folder.name, "bytes": folder_bytes(folder), "exports_inside": exports_inside(folder, scans),
-            "earlier": earlier}
+            "trash": desktop.TRASH}
 
 
 def delete_project(folder: Path | None, confirm, scans: Path, busy, working: bool = False) -> tuple[int, dict]:
-    """Removes the scan folder for good (shutil.rmtree): (status, document). Only the scan open, named by `confirm`, in a
+    """Puts the scan folder into the system's Trash (desktop.to_trash): (status, document). It is never deleted for good here:
+    a scan of a film cannot always be made again. Where the system has no Trash it stays, and the person is told. Only the scan open, named by `confirm`, in a
     folder directly inside the scans folder, with the scanner idle, no export or dust repair at work on it (`working`), and
     no exported files inside it. `folder` is the
     scan's folder as it was opened (Scan.dir, kept resolved): when it leads somewhere else by now, because a link took
@@ -112,8 +111,12 @@ def delete_project(folder: Path | None, confirm, scans: Path, busy, working: boo
         return 400, {"error": "Only a scan directly inside the scans folder can be deleted."}
     if exports_inside(folder, scans):
         return 409, {"error": "Exported files lie inside this scan's folder: move them out first, or keep the project."}
-    shutil.rmtree(folder)
-    return 200, {"deleted": folder.name}
+    size = folder_bytes(folder)
+    try:
+        desktop.to_trash(folder)
+    except desktop.NoTrash as e:
+        return 500, {"error": f"It could not be put into the {desktop.TRASH} ({e}). The scan is where it was: {folder}"}
+    return 200, {"deleted": folder.name, "bytes": size}
 
 
 def scan_list(scans: Path) -> tuple:

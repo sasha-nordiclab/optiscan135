@@ -1,13 +1,15 @@
 """Deleting the project (app/scans/projects.py project_info, delete_project): only the scan open, by its name, directly inside the
-scans folder, with the scanner idle and no exported files inside. Temporary folders only."""
+scans folder, with the scanner idle and no exported files inside; into the Trash, here a folder of the test's own. Temporary folders only."""
 
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from app.scanning import scanner
 from app.scans import openscan, projects
+from app.system import desktop
 
 openscan.AUTO_TURN = False  # the tests open scans without asking the turn model about every frame
 openscan.BACKGROUND = False  # and without work done ahead in a thread
@@ -19,6 +21,11 @@ class Project(unittest.TestCase):
         self.scans = Path(self.tmp.name).resolve() / "scans"  # resolved, as the folder of a scan open is kept (a Mac's temporary folder lies behind a link)
         self.open = self.make(self.scans / "20261212-100000")
         self.other = self.make(self.scans / "20261212-110000")
+        self.trash = Path(self.tmp.name).resolve() / "trash"
+        self.trash.mkdir()
+        put = mock.patch.object(desktop, "to_trash", lambda path: path.rename(self.trash / path.name))
+        put.start()
+        self.addCleanup(put.stop)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -32,13 +39,25 @@ class Project(unittest.TestCase):
 
     def test_the_info_names_the_folder_and_its_size(self):
         info = projects.project_info(self.open, self.scans)
-        self.assertEqual((info["name"], info["folder"], info["bytes"], info["exports_inside"]), (self.open.name, str(self.open), 1002, False))
+        self.assertEqual((info["name"], info["folder"], info["bytes"], info["exports_inside"], info["trash"]), (self.open.name, str(self.open), 1002, False, desktop.TRASH))
 
-    def test_it_deletes_the_scan_open_and_only_that(self):
+    def test_it_puts_the_scan_open_into_the_trash_and_only_that(self):
         status, doc = projects.delete_project(self.open, self.open.name, self.scans, None)
-        self.assertEqual((status, doc), (200, {"deleted": self.open.name}))
+        self.assertEqual((status, doc), (200, {"deleted": self.open.name, "bytes": 1002}))
         self.assertFalse(self.open.exists())
+        self.assertEqual((self.trash / self.open.name / "pass.raw").stat().st_size, 1000)  # whole: it can be put back
         self.assertTrue((self.other / "pass.raw").exists())
+
+    def test_without_a_trash_the_scan_stays_and_the_person_is_told(self):
+        with mock.patch.object(desktop, "to_trash", side_effect=desktop.NoTrash("the disk has none")):
+            status, doc = projects.delete_project(self.open, self.open.name, self.scans, None)
+        self.assertEqual(status, 500)
+        self.assertIn("the disk has none", doc["error"])
+        self.assertIn(str(self.open), doc["error"])
+        self.assertTrue((self.open / "pass.raw").exists())
+
+    def test_nothing_of_the_program_deletes_a_scan_for_good_but_the_earlier_copies(self):
+        self.assertNotIn("rmtree", Path(projects.__file__).read_text(encoding="utf-8"))
 
     def test_a_wrong_name_deletes_nothing(self):
         for name in (None, "", self.other.name, "x", self.open.name + "/"):

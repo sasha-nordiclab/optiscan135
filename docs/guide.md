@@ -217,11 +217,12 @@ The list of earlier scans is the same as in the Scan window: see Scan › Scans.
 - **Learned**: Apply what was learned from your exports to this frame, in place of its corrections. Reset takes the step back.
 - What Learned sets, as the sliders show it, and from how many of your exports. The more like frames you export, the nearer it comes to what you do with them.
 - Red, green and blue of the picture as it is shown, after every correction: shadows on the left, highlights on the right. In a zoomed view: of the part shown.
-- How much of each colour stands at the black or the white end of the scale.
+- How much of each colour stands at the black or the white end of the scale. A black border round the whole picture counts too.
 - **Brightness**: Brightness of the whole frame. Double click: back to the default.
 - **Contrast**: Contrast of the positive. Double click: back to the default.
 - **Saturation**: Saturation of the colours; 0 is black and white. Double click: back to the default.
 - The colour correction of the frame: cyan, magenta, yellow.
+- **Reset colour**: Cyan, magenta and yellow of this frame back to 0, in the whole picture and in the shadows, mids and highs. Everything else stays.
 - **Rotate left**: Rotate left.
 - **Rotate right**: Rotate right.
 - **Reset frame**: Reset every correction of this frame.
@@ -236,7 +237,7 @@ The list of earlier scans is the same as in the Scan window: see Scan › Scans.
 - **Grain**: Sharpness of the grain itself (negative: softer, edges kept). Double click: back to the default.
 - **Microcontrast**: Local contrast at a large radius, without halos. Double click: back to the default.
 - **Preview**: How the detail sliders are shown.
-- **Off**: The wedges on the reduced picture.
+- **Off**: The detail sliders are not shown.
 - **100 %**: A crop at full size, as the export writes it.
 - **Fit**: The whole frame rendered at full size, then reduced (seconds).
 
@@ -306,7 +307,7 @@ Mark dust and scratches on the frames of the open scan, repair them and check th
 ### Repair
 
 - **Preview only: not scanned at full size yet. Marks stay with the preview**: The open scan is the quick, small pass that finds the frames. Marks and repairs made here are of the small picture and do not go over to the scan.
-- **Repair this frame**: Replace everything marked in this frame; then the repaired pieces are shown to check.
+- **Repair this frame**: Replace everything marked in this frame. The view stays as it is; Check shows the repaired pieces one by one.
 - **All frames**: Repair every frame of this scan that has marks not repaired yet, one after another.
 - **Stop**: End the repair: the frame at work stays as it was, the marks too; frames repaired before it stay repaired. Pressed again, Repair goes on from the pieces already made.
 
@@ -336,7 +337,7 @@ Writes the ticked frames in every ticked format.
 - **Preview only: not scanned at full size yet. The files will be small**: The open scan is the quick, small pass that finds the frames. Scan them in the Scan window for files at full size.
 - **Export**: Export the ticked frames in every ticked format.
 - **Stop**: Stop the export: the files already written stay, the one in work is left out.
-- **Delete project…**: The strip just scanned is temporary: delete its folder (the raw pass and the files beside it) for good. Exported files are never touched. Asks first.
+- **Delete project…**: Put the folder of the open scan (the raw pass and the files beside it) into the Trash. Exported files are never touched. Asks first.
 
 ### The frames and the preview
 
@@ -442,7 +443,7 @@ The version of the program, newer versions and where to say that something went 
 
 ### Delete project?
 
-- **Delete**: Delete the scan folder for good. This cannot be undone.
+- **Move to Trash**: Put the scan folder where deleted files go; it can be put back from there.
 - **Keep**: Keep the project as it is.
 
 ### Earlier copies
@@ -458,7 +459,7 @@ The version of the program, newer versions and where to say that something went 
 
 ### Close OptiScan?
 
-- **Stop and close**: Bring the scanner to rest, the holder out, then close.
+- **Stop and close**: Bring the scanner to rest, then close.
 - **Close now**: Close at once: what is not written yet is not made.
 - **Keep open**: Do not close: the work goes on.
 

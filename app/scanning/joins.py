@@ -705,10 +705,18 @@ def whole_frames(out: Path, passes: list, chosen: list) -> tuple | None:
 
 
 def film_numbers(windows: list, listed) -> list[int]:
+    """told_numbers, and for a window no entry names the lowest number not taken."""
+    out = told_numbers(windows, listed)
+    taken = {n for n in out if n}
+    free = (n for n in range(1, 10 ** 6) if n not in taken)
+    return [n if n else next(free) for n in out]
+
+
+def told_numbers(windows: list, listed) -> list:
     """The number on the film of the frame in each of `windows` (x0, x1, y0, y1 of the pass), from the frames scan.json
     lists (`listed`): a scan made frame by frame has frames 2, 3 and 5 of the holder where its windows are 1, 2, 3.
     An entry with a "window" names the window that overlaps it along the pass by more than half; without windows, the
-    numbers in order when there are as many. A window no entry names gets the lowest number not taken."""
+    numbers in order when there are as many. None for a window no entry names."""
     listed = [f for f in listed if isinstance(f, dict)] if isinstance(listed, list) else []
     num = lambda f: f.get("number") if isinstance(f.get("number"), int) and not isinstance(f.get("number"), bool) and f.get("number") > 0 else None  # noqa: E731
     placed = [(num(f), f["window"]) for f in listed if num(f) and isinstance(f.get("window"), list) and len(f["window"]) == 4]
@@ -725,9 +733,7 @@ def film_numbers(windows: list, listed) -> list[int]:
         out = [num(f) for f in listed]
     else:
         out = [None] * len(windows)
-    taken = {n for n in out if n}
-    free = (n for n in range(1, 10 ** 6) if n not in taken)
-    return [n if n else next(free) for n in out]
+    return out
 
 
 def cut_windows(base: Path, before: dict) -> dict:

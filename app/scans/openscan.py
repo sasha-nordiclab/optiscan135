@@ -23,7 +23,7 @@ import numpy as np
 from PIL import Image
 
 from app.scanning import joins, scanner
-from app.scanning.joins import CUT_FILE, film_numbers
+from app.scanning.joins import CUT_FILE, film_numbers, told_numbers
 from app.scans import learn, orient
 from app.scans.exports import Exports
 from app.scans.projects import link_inside, linked
@@ -52,8 +52,13 @@ BASE_MOVED = "The new frame changed what is known of the film's base: every fram
 MOST_TRIM = 10          # per cent a side: the most Auto crop takes off on top of what it finds
 
 
-def jpeg(rgb: np.ndarray, quality: int = 85) -> bytes:
-    return develop.page_picture(chain.to_bytes(rgb), quality=quality)
+def jpeg(rgb: np.ndarray, quality: int = 85, space: str | None = None) -> bytes:
+    return develop.page_picture(chain.to_bytes(rgb), quality=quality, icc_profile=page_profile(space))
+
+
+def page_profile(space: str | None) -> bytes | None:
+    """Of a picture for the page burned to `space`: sRGB needs none."""
+    return colour.display_p3_profile() if space == "p3" else None
 
 
 def measure_binning(dpi: int) -> int:
@@ -250,17 +255,21 @@ class Superseded(Exception):
 
 
 STALE = re.compile(r"(?:preview-\d+-|meta-|strip-|sharpness-\d+|noise-\d+|gains|auto-crop)")
+RESTS, SOON = 120.0, 10.0  # seconds a frame nobody asks for stays in memory, and when memory is short (Scan.let_go)
+SMALL = 4  # times smaller than its density: such pictures of a frame stay (2 MB of 37), it is on the screen at once and its thumbnail needs no more
 CROPS_KEPT = 48 << 20  # bytes of full-size crops kept in memory (Scan.detail_crop): a place looked at again costs nothing
 PRUNED = re.compile(r"^(?:preview-\d+-|meta-|strip-|sharpness-\d+|noise-\d+|table-).*?-w([0-9a-f]{8})(?=[-.])")  # the cache files of one cut
 
 
 class Densities:
     """The balanced density of every frame that can be shown (develop.density of its preview), made when it is first
-    asked for and kept: a scan opened again shows its first frame without the others being developed before it. Read
-    as the dict it stands for: `n in`, sorted(), [n]. A frame is in it from `offer`; `shape` does not develop it."""
+    asked for and kept while it is asked for: a scan opened again shows its first frame without the others being
+    developed before it. Read as the dict it stands for: `n in`, sorted(), [n]. A frame is in it from `offer`; `shape`
+    does not develop it. `again(n)`: its preview once more, for a frame that was let go (let_go)."""
 
-    def __init__(self, develop_frame):
-        self._develop, self._made, self._from, self._locks, self._shapes = develop_frame, {}, {}, {}, {}
+    def __init__(self, develop_frame, again=None):
+        self._develop, self._again, self._made, self._from, self._locks, self._shapes = develop_frame, again, {}, {}, {}, {}
+        self._used: dict = {}  # frame that was offered: when its density was last asked for (time.monotonic)
 
     def offer(self, n: int, preview) -> None:
         self._from[n], self._locks[n] = preview, threading.Lock()
@@ -283,12 +292,33 @@ class Densities:
             raise KeyError(n)
         with self._locks[n]:  # two requests for a frame: it is developed once
             if n not in self._made:
-                self._made[n] = self._develop(n, self._from[n])
-                del self._from[n]  # the preview is not needed again: only the density stays in memory
+                offered = self._from.get(n)
+                self._made[n] = self._develop(n, self._again(n) if offered is None else offered)
+                self._from.pop(n, None)  # only the density stays in memory
+                self._used[n] = 0.0
+            if n in self._used:
+                self._used[n] = time.monotonic()
             return self._made[n]
+
+    def let_go(self, after: float, but=None) -> bool:
+        """The densities not asked for in `after` seconds out of memory, but for frame `but`; whether there were any. Those that rest
+        half as long go with them: frames looked through one after another go in one go, not one a second."""
+        now = time.monotonic()
+        rested = {n: now - at for n, at in list(self._used.items()) if n != but}
+        if max(rested.values(), default=-1.0) < after:
+            return False
+        for n in [n for n, for_ in rested.items() if for_ >= after / 2]:
+            with self._locks[n]:
+                self._made.pop(n, None)
+                self._used.pop(n, None)
+        return True
+
+    def held(self, n: int) -> bool:
+        return n in self._made
 
     def __setitem__(self, n: int, d: np.ndarray) -> None:
         self._locks.setdefault(n, threading.Lock())
+        self._used.pop(n, None)  # not from a preview: it cannot be made again
         self._made[n], self._shapes[n] = d, tuple(d.shape)
 
 
@@ -311,8 +341,9 @@ class Scan(Exports):
         self.lock = threading.RLock()  # the settings and who turned a frame; taken again by the turn that writes both
         self.ready, self.error, self.stage, self.done, self.total = False, None, "starting", 0, 0
         self.export_lock = threading.Lock()
-        self.levels, self.stats, self.windows, self.edits = {}, {}, [], {}
-        self.density = Densities(lambda n, preview: develop.density(preview, self.numbers, n))
+        self.levels, self.stats, self.windows, self.edits = {}, {}, [], {}  # levels: (frame, times smaller) -> its density (smaller_of)
+        self.density = Densities(lambda n, preview: develop.density(preview, self.numbers, n), self._preview_again)
+        self.looked = None  # the frame Edit asked for last: it stays in memory (let_go)
         self.shown = False  # the film's numbers are known: frames can be shown one by one before `ready` (info)
         self.turning, self.turned = False, []  # the automatic turn is at work after `ready`; the frames it has turned
         # until that turn has ended: the frames whose settings the page has saved (left alone). From the start: a frame
@@ -330,6 +361,7 @@ class Scan(Exports):
         # full-size crop takes none: a picture that is already made never waits behind one being rendered.
         self.grain, self.fit_cache, self.detail_lock = {}, {}, threading.Lock()
         self.grain_lock, self.table_lock = threading.Lock(), threading.Lock()
+        self.crops_at = self.fit_at = 0.0  # when a crop and the frame of Fit were last asked for (time.monotonic)
         self.crops, self.crops_lock = {}, threading.Lock()  # (frame_key, box): JPEG of detail_crop, the last ones (CROPS_KEPT)
         self.asked, self.asked_lock = {}, threading.Lock()  # kind of picture: the number of its newest request (latest)
         self.export_note = ""
@@ -552,7 +584,7 @@ class Scan(Exports):
         found = [[t[0] - w[0], w[1] - t[1], t[2] - w[2], w[3] - t[3]] for w, (t, _) in zip(windows, tight)]  # before the trim
         inside = lambda t: (lambda dx, dy: (t[0] + dx, t[1] - dx, t[2] + dy, t[3] - dy))(round((t[1] - t[0]) * trim / 100), round((t[3] - t[2]) * trim / 100))
         tight = [(inside(t), ok) for t, ok in tight]
-        self.put_cut([list(t) for t, _ in tight], list(range(1, len(tight) + 1)) if len(tight) == len(self.windows) else None)
+        self.put_cut([list(t) for t, _ in tight], self._came_from([t for t, _ in tight]))
         self.windows = [t for t, _ in tight]  # for strip_window below; the caller opens the scan again
         return {"found": found, "trim": trim, "strip": list(self.strip_size),
                 # where the page draws each frame on the strip: with the trim, and as found (the page moves the
@@ -563,6 +595,13 @@ class Scan(Exports):
                 "windows_untrimmed": [[w[0] + f[0], w[1] - f[1], w[2] + f[2], w[3] - f[3]] for w, f in zip(windows, found)],
                 "taken": [[t[0] - w[0], w[1] - t[1], t[2] - w[2], w[3] - t[3]] for w, (t, _) in zip(windows, tight)],
                 "unsure": [n for n, (_, ok) in enumerate(tight, 1) if not ok]}
+
+    def _came_from(self, windows) -> list | None:
+        """For put_cut: the frame there is now that lies where each of the new `windows` does; None when as many lie in the same order."""
+        now = [{"number": n, "window": list(w)} for n, w in enumerate(self.windows, 1)]
+        origin = told_numbers([list(w) for w in windows], now)
+        # a box moved far off its frame is still that frame, as long as none was taken out or added
+        return None if len(windows) == len(now) and all(n in (None, i) for i, n in enumerate(origin, 1)) else origin
 
     def _find(self, samples, data, dpi: int) -> tuple:
         """(windows, about): where the frames of this pass lie with no cut of the person's."""
@@ -577,8 +616,10 @@ class Scan(Exports):
         return not self.by_hand and isinstance(about, dict) and about.get("grid") is False and meta.get("finder") != framefind.FINDER
 
     def reset_cut(self) -> None:
-        """Back to the frames found in the pass (_find); the settings stay with the frame numbers. The base kept of a
+        """Back to the frames found in the pass (_find); the settings stay with the frames. The base kept of a
         film scanned by hand is found anew too: the way back from one that was taken of something else than film."""
+        if self.by_hand and self.windows and (found := self.with_pass(lambda samples, data: self._find(samples, data, self.dpi)[0])) and (origin := self._came_from(found)):
+            self.put_cut([list(w) for w in found], origin)
         atomic.remove(self.dir / CUT_FILE, missing_ok=True)
         for path in self.cache.glob("meta-*.json"):  # frames an earlier finder found are not read back
             try:
@@ -605,9 +646,11 @@ class Scan(Exports):
     def tag(self) -> str:
         return ("m" if self.mirror else "p") + self.ckey
 
-    def ktag(self) -> str:
-        """tag() for what depends on the numbers of the film (the meta, the strip): a positive film has its own."""
-        return self.tag() + ("-pos" if self.positive else "")
+    def ktag(self, numbers: dict | None = None) -> str:
+        """tag() for what depends on the numbers of the film (the meta, the strip): a positive film has its own. `numbers`: what was made of these goes under their name; the film may have been said to be another
+        while they were measured (set_film)."""
+        positive = self.positive if numbers is None else numbers.get("positive")
+        return self.tag() + ("-pos" if positive else "")
 
     def load(self):
         try:
@@ -768,6 +811,17 @@ class Scan(Exports):
         except Exception:  # the window that asks for it makes it then, and shows what went wrong
             pass
 
+    def _preview_of(self, data, n: int, dpi: float) -> np.ndarray:
+        """The preview of frame n from the pass."""
+        return negative.binned(negative.window(data, *self.windows[n - 1], dpi, self.mirror, self.gains), 3)
+
+    def _preview_again(self, n: int) -> np.ndarray:
+        """The preview of a frame whose density was let go: from the cache, else from the pass as the first time."""
+        try:
+            return np.load(self.cache / f"preview-{n}-{self.tag()}.npy")
+        except UNREADABLE:
+            return self.with_pass(lambda samples, data: self._preview_of(data, n, self.dpi))
+
     def _cached(self):
         """(meta, previews) from the cache; (None, {}) when there is none, it
         is of an older version or a file is missing: everything is then made
@@ -778,6 +832,8 @@ class Scan(Exports):
         try:
             meta = json.loads(meta_path.read_text())
             if meta.get("cache") != CACHE_VERSION or "numbers" not in meta or meta.get("width") != self.width:
+                return None, {}
+            if self.ktag(meta["numbers"]) != self.ktag():  # the numbers of another kind of film under this one's name: written so before 2026-12-29
                 return None, {}
             if not self.cut and not self.edits and self._found_before(meta):  # (settings stay with their frame numbers: Find again finds those anew)
                 return None, {}
@@ -857,7 +913,7 @@ class Scan(Exports):
                     except UNREADABLE:
                         made = None
                 if made is None:
-                    made = negative.binned(negative.window(data, *self.windows[n - 1], dpi, self.mirror, self.gains), 3)
+                    made = self._preview_of(data, n, dpi)
                 with counted:
                     self.done += 1
                     self.stage = f"preview of frame {min(self.done + 1, len(numbers))}"
@@ -902,7 +958,8 @@ class Scan(Exports):
             self.alive()
             self.stage = "the strip"
             self.strip_jpg = strip_jpg = self._strip(data)
-        tag, ktag, text, strip_path = self.tag(), self.ktag(), json.dumps(meta), self.strip_path()
+        tag, ktag, text = self.tag(), self.ktag(self.numbers), json.dumps(meta)
+        strip_path = self.strip_path(self.numbers)
 
         def late():
             # The meta says the cache is whole, so it is written last and an old one is taken away first: a stop in
@@ -1032,9 +1089,9 @@ class Scan(Exports):
         """Pixels of the sensor between two columns of the strip."""
         return STRIP_PIXELS * self.width // frames.WIDTH
 
-    def strip_path(self) -> Path:
+    def strip_path(self, numbers: dict | None = None) -> Path:
         """The strip in the cache. 3: every frame with its own shift, the way round of Edit; one kept before that is not shown again."""
-        return self.cache / f"strip-3-{self.ktag()}.jpg"
+        return self.cache / f"strip-3-{self.ktag(numbers)}.jpg"
 
     def _strip(self, data) -> bytes:
         """The whole pass, rough: every k-th line and pixel, the colours on one
@@ -1270,18 +1327,31 @@ class Scan(Exports):
             return self.sharp[key]
 
     def level(self, n: int, level: int) -> np.ndarray:
-        d = self.density[n]  # developed under the frame's own lock: the settings are not held up meanwhile
-        with self.lock:
-            key = (n, level)
-            if key not in self.levels:
-                self.levels[key] = negative.binned(d, 2**level).astype(np.float32, copy=False)  # level 0 is the density itself
-            return self.levels[key]
+        self.looked = n
+        return self.smaller_of(n, 2**level)
+
+    def smaller_of(self, n: int, k: int) -> np.ndarray:
+        """The density of frame n made `k` times smaller, kept (1: the density itself)."""
+        kept = self.levels.get((n, k)) if k >= SMALL else None  # a larger one is asked of the density, which so counts as in use
+        if kept is None:
+            d = self.density[n]  # developed under the frame's own lock, and made smaller under none: nothing else is held up
+            kept = self.levels.get((n, k))
+            if kept is None:
+                kept = self.smaller(d, k).astype(np.float32, copy=False)
+                with self.lock:
+                    kept = self.levels.setdefault((n, k), kept)
+        return kept
+
+    def smaller(self, d: np.ndarray, k: int) -> np.ndarray:
+        """develop.smaller of a frame's density or a part of it."""
+        return develop.smaller(d, k, self.exposure)
 
     def density_crop(self, n: int, u0: float, v0: float, u1: float, v1: float):
         """The balanced density at full size of a part of frame n, for the page's close views: (u0, v0) to
         (u1, v1) are shares of the columns and rows of the frame as the page's texture has it (rows turned
         over for a mirrored pass, not rotated). At most FINE_SIDE pixels a side, cut round the middle.
         Returns the array and the shares it really covers."""
+        self.looked = n
         rows, cols = develop.frame_size(self.windows[n - 1], self.dpi, self.width)
 
         def span(a, b, size):
@@ -1426,9 +1496,10 @@ class Scan(Exports):
 
         return check
 
-    def detail_crop(self, n: int, settings: dict, cx: float, cy: float, w: int, h: int, kind: str | None = None) -> bytes:
+    def detail_crop(self, n: int, settings: dict, cx: float, cy: float, w: int, h: int, kind: str | None = None,
+                    space: str | None = None) -> bytes:
         """JPEG of w x h full-size pixels of the developed, turned frame round (cx, cy) (0..1): exactly
-        what the export writes there. The region is rendered with the margin the filters read.
+        what the export writes there; `space` "p3": as a wide screen shows it, for the page to lay over its canvas. The region is rendered with the margin the filters read.
         No lock is held: crops, the table picture and the thumbnails do not wait for one another, and the last
         crops are kept (the same frame, settings and place: the same bytes). `kind`: latest()."""
         check = self.latest(kind)
@@ -1436,7 +1507,7 @@ class Scan(Exports):
         W, H = self.final_size(n, s["rotation"])
         w, h = max(1, min(w, W)), max(1, min(h, H))
         x0, y0 = min(max(round(cx * W - w / 2), 0), W - w), min(max(round(cy * H - h / 2), 0), H - h)
-        key = (self.frame_key(n, s), x0, y0, w, h)
+        key, self.crops_at = (self.frame_key(n, s), x0, y0, w, h, space), time.monotonic()
         with self.crops_lock:
             kept = self.crops.get(key)
             if kept is not None:
@@ -1453,47 +1524,56 @@ class Scan(Exports):
         v = self.with_pass(lambda samples, data: develop.render_float(
             data, self.windows[n - 1], self.dpi, self.gains, self.numbers, n, s, region, grain, pitch, progress=check))
         # burned per pixel, so in blocks on threads (develop.burn_rows) and before the turn: the same values
-        crop = develop.orient(develop.burn_rows(v[r0 - region[0] : r1 - region[0], c0 - region[2] : c1 - region[2]], progress=check), self.mirror, s["rotation"])
-        body = jpeg(crop, 92)
+        crop = develop.orient(develop.burn_rows(v[r0 - region[0] : r1 - region[0], c0 - region[2] : c1 - region[2]], space, progress=check), self.mirror, s["rotation"])
+        body = jpeg(crop, 92, space)
         with self.crops_lock:
             self.crops[key] = body
             while len(self.crops) > 1 and sum(len(b) for b in self.crops.values()) > CROPS_KEPT:
                 del self.crops[next(iter(self.crops))]  # the oldest
         return body
 
-    def let_go(self) -> bool:
-        """What is kept only to be shown again sooner, let go; whether there was anything. Not waited for: a picture being made
-        is in use."""
-        had = bool(self.crops)
-        with self.crops_lock:
-            self.crops.clear()
-        if self.fit_cache and self.detail_lock.acquire(blocking=False):
+    def let_go(self, pictures: float = 0.0, frames: float = 0.0) -> bool:
+        """What is kept only to be shown again sooner, let go; whether there was anything: the crops and the frame of Fit not
+        asked for in `pictures` seconds, the density of every frame not asked for in `frames` seconds (35 of 37 MB a frame of 3900 dpi:
+        the SMALL ones stay; made again from the cache in 0.1 to 0.6 s), but for the frame Edit shows. Nothing on the disk. Not waited
+        for: a picture being made is in use."""
+        now, had = time.monotonic(), False
+        if self.crops and now - self.crops_at >= pictures:
+            with self.crops_lock:
+                self.crops.clear()
+            had = True
+        if self.fit_cache and now - self.fit_at >= pictures and self.detail_lock.acquire(blocking=False):
             try:
                 self.fit_cache.clear()
                 had = True
             finally:
                 self.detail_lock.release()
+        if self.kept.is_set():  # the previews are in the cache
+            had = self.density.let_go(frames, self.looked) or had
+            with self.lock:
+                for key in [(n, k) for n, k in self.levels if k < SMALL and not self.density.held(n)]:
+                    del self.levels[key]
         return had
 
-    def detail_fit(self, n: int, settings: dict, fit: int, kind: str | None = None) -> bytes:
+    def detail_fit(self, n: int, settings: dict, fit: int, kind: str | None = None, space: str | None = None) -> bytes:
         """JPEG of the whole frame rendered at full size with the settings (the last render is kept per
-        frame and settings), reduced with Lanczos to fit a square of `fit` pixels. `kind`: latest(); a request
+        frame and settings), reduced with Lanczos to fit a square of `fit` pixels (develop.fitted). `space`: detail_crop. `kind`: latest(); a request
         that waited for the render of an older one and is itself no longer the newest renders nothing."""
         check = self.latest(kind)
         s = self.look(chain.clean(settings))
-        key = (n, json.dumps({k: v for k, v in s.items() if k not in ("patch",)}, sort_keys=True))
+        key = (n, json.dumps({k: v for k, v in s.items() if k not in ("patch",)}, sort_keys=True), space)
         grain = self.grain_level(n, s) if self.needs_grain(s) else None
         with self.detail_lock:  # one whole frame is kept (107 MB): one render at a time
             check()
             if self.fit_cache.get("key") != key:
                 self.fit_cache.clear()  # before the render: a render given up leaves no picture under another's key
                 words = self.with_pass(lambda samples, data: develop.developed(
-                    data, self.windows[n - 1], self.dpi, self.mirror, self.gains, self.numbers, n, s, grain, progress=check))
+                    data, self.windows[n - 1], self.dpi, self.mirror, self.gains, self.numbers, n, s, grain, space=space, progress=check))
                 self.fit_cache["key"], self.fit_cache["words"] = key, words
-            words = self.fit_cache["words"]
+            words, self.fit_at = self.fit_cache["words"], time.monotonic()
         k = min(1.0, fit / max(words.shape[:2]))
         size = (max(1, round(words.shape[1] * k)), max(1, round(words.shape[0] * k)))
-        return develop.page_picture(Image.fromarray(develop.to_8bit(words)).resize(size, Image.LANCZOS), quality=92)
+        return develop.page_picture(develop.fitted(words, size), quality=92, icc_profile=page_profile(space))
 
     def upright(self, n: int) -> int | None:
         """The turn that puts frame n upright, or None when it is not sure (the turn already set is then left alone)."""
@@ -1624,9 +1704,8 @@ class Scan(Exports):
         key = (n, size, self.frame_key(n, self.look(s)))
         kept = self.thumbs.get(key)
         if kept is None:  # the same frame with the same settings is the same picture: every strip of the page asks for it
-            d = self.density[n]
-            k = max(1, round(d.shape[1] / size))
-            kept = jpeg(np.rot90(self.render(n, negative.binned(d, k)), -s["rotation"] // 90), 85)
+            k = max(1, round(self.density.shape(n)[1] / size))
+            kept = jpeg(np.rot90(self.render(n, self.smaller_of(n, k)), -s["rotation"] // 90), 85)
             if len(self.thumbs) > 200:
                 self.thumbs.clear()
             self.thumbs[key] = kept

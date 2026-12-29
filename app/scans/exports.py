@@ -289,6 +289,8 @@ class Exports:
             _running.remove(self.dir)
             _at_work.remove(self)
             self.export_lock.release()
+            self.let_go()  # the frames are written: only the one Edit shows stays in memory
+            dust.lama_done()
 
     def _to_mend(self, n: int, s: dict) -> bool:
         """Whether the dust repair of frame n is still to be made (no patch kept for the frame as it is now)."""
@@ -358,7 +360,7 @@ class Exports:
         what is known of the dust: "repaired", "marks" (marked, no current patch) or None."""
         d = self.density[n]
         s = self.look(self.settings(n))
-        rgb = chain.to_bytes(self.render(n, negative.binned(d, max(1, -(-max(d.shape[:2]) // size)) if size else 1)))
+        rgb = chain.to_bytes(self.render(n, self.smaller(d, max(1, -(-max(d.shape[:2]) // size)) if size else 1)))
         rgb = np.ascontiguousarray(np.rot90(rgb, -s["rotation"] // 90))
         state = None
         marks = dust.marks_of(self)

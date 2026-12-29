@@ -85,11 +85,12 @@
         <div id="learned-note" class="note" title="What Learned sets, as the sliders show it, and from how many of your exports. The more like frames you export, the nearer it comes to what you do with them"></div>
       </div>
       <canvas id="histogram" title="Red, green and blue of the picture as it is shown, after every correction: shadows on the left, highlights on the right. In a zoomed view: of the part shown"></canvas>
-      <div id="histogram-note" class="note" title="How much of each colour stands at the black or the white end of the scale"></div>
+      <div id="histogram-note" class="note" title="How much of each colour stands at the black or the white end of the scale. A black border round the whole picture counts too"></div>
       <div class="slider" title="Brightness of the whole frame. Double click: back to the default"><span>Brightness</span><input id="brightness" type="range" min="-60" max="60" step="1"><output></output></div>
       <div class="slider" title="Contrast of the positive. Double click: back to the default"><span>Contrast</span><input id="contrast" type="range" min="1" max="3" step="0.05"><output></output></div>
       <div class="slider" title="Saturation of the colours; 0 is black and white. Double click: back to the default"><span>Saturation</span><input id="saturation" type="range" min="0" max="2" step="0.05"><output></output></div>
       <div class="pack" id="pack" title="The colour correction of the frame: cyan, magenta, yellow"></div>
+      <div class="row" id="colour-row"><button id="reset-colour" data-act="reset-colour" title="Cyan, magenta and yellow of this frame back to 0, in the whole picture and in the shadows, mids and highs. Everything else stays" disabled>Reset colour</button></div>
       <div class="row"><button id="rot-left" data-icon="left" data-act="rotate-left" title="Rotate left">Rotate left</button><button id="rot-right" data-icon="right" data-act="rotate-right" title="Rotate right">Rotate right</button><button id="reset" data-icon="reset" data-act="reset" title="Reset every correction of this frame">Reset frame</button><button id="copy" data-icon="copy" title="Copy the corrections of this frame to all frames">Copy to all frames</button></div>
     </section>
     <section id="detail-section">
@@ -97,7 +98,8 @@
       <div class="slider" title="Crispness of structure that does not feed the grain. Double click: back to the default"><span>Sharpness</span><input id="sharpen" type="range" min="0" max="100" step="1"><output></output></div>
       <div class="slider" title="Sharpness of the grain itself (negative: softer, edges kept). Double click: back to the default"><span>Grain</span><input id="grain" type="range" min="-100" max="100" step="1"><output></output></div>
       <div class="slider" title="Local contrast at a large radius, without halos. Double click: back to the default"><span>Microcontrast</span><input id="microcontrast" type="range" min="0" max="100" step="1"><output></output></div>
-      <div class="field" title="How the detail sliders are shown">Preview <span class="seg" id="dprev"><button data-v="off" title="The wedges on the reduced picture">Off</button><button data-v="100" title="A crop at full size, as the export writes it">100 %</button><button data-v="fit" title="The whole frame rendered at full size, then reduced (seconds)">Fit</button></span></div>
+      <div class="field" title="How the detail sliders are shown">Preview <span class="seg" id="dprev"><button data-v="off" title="The detail sliders are not shown">Off</button><button data-v="100" title="A crop at full size, as the export writes it">100 %</button><button data-v="fit" title="The whole frame rendered at full size, then reduced (seconds)">Fit</button></span></div>
+      <div id="detail-unseen" class="note" hidden></div>
     </section>
     <section id="steps-section">
       <details id="curves-box"><summary title="Tone curves of the frame">Curves</summary>
@@ -116,7 +118,7 @@
       <div class="row"><button id="ex-go" class="big" title="Export the ticked frames in every ticked format">Export</button></div>
       <div id="ex-progress" hidden><progress max="1" value="0"></progress><div class="what"></div><div class="frame" data-fit="elide"></div><div class="time"></div><div class="dust"></div><button id="ex-stop" title="Stop the export: the files already written stay, the one in work is left out">Stop</button></div>
       <div id="ex-note" class="note"></div>
-      <div id="ex-project"><button id="ex-delete" hidden title="The strip just scanned is temporary: delete its folder (the raw pass and the files beside it) for good. Exported files are never touched. Asks first">Delete project…</button></div>
+      <div id="ex-project"><button id="ex-delete" hidden title="Put the folder of the open scan (the raw pass and the files beside it) into the Trash. Exported files are never touched. Asks first">Delete project…</button></div>
     </section>
     <div class="spacer"></div>
     <div id="base-note" class="note" title="A film scanned frame by frame shows its base and its darkest places only as its frames come: a new frame can change how the ones before it are developed" hidden></div>
@@ -255,7 +257,7 @@
 <dialog id="project-ask" aria-labelledby="project-ask-title">
   <h3 id="project-ask-title">Delete project?</h3>
   <div id="project-ask-text" class="note"></div>
-  <div class="row"><button id="project-delete" title="Delete the scan folder for good. This cannot be undone">Delete</button><button id="project-keep" title="Keep the project as it is" autofocus>Keep</button></div>
+  <div class="row"><button id="project-delete" title="Put the scan folder where deleted files go; it can be put back from there">Move to Trash</button><button id="project-keep" title="Keep the project as it is" autofocus>Keep</button></div>
   <div id="project-ask-error" class="note err" hidden></div>
 </dialog>
 <dialog id="room-ask" aria-labelledby="room-ask-title">
@@ -276,7 +278,7 @@
 <dialog id="closing-ask" aria-labelledby="closing-ask-title">
   <h3 id="closing-ask-title">Close OptiScan?</h3>
   <div id="closing-ask-text" class="note"></div>
-  <div class="row" id="closing-ask-row"><button id="closing-go" title="Bring the scanner to rest, the holder out, then close">Stop and close</button><button id="closing-now" title="Close at once: what is not written yet is not made" hidden>Close now</button><button id="closing-keep" title="Do not close: the work goes on" autofocus>Keep open</button></div>
+  <div class="row" id="closing-ask-row"><button id="closing-go" title="Bring the scanner to rest, then close">Stop and close</button><button id="closing-now" title="Close at once: what is not written yet is not made" hidden>Close now</button><button id="closing-keep" title="Do not close: the work goes on" autofocus>Keep open</button></div>
 </dialog>
 </body>
 </html>

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 
 import numpy as np
 from PIL import Image
@@ -15,6 +16,8 @@ MEAN, STD = np.array([0.485, 0.456, 0.406], np.float32), np.array([0.229, 0.224,
 SURE = 0.90  # the mean probability of the answer over the four turns of the picture that is asked for
 
 _session = None
+_used = 0.0  # when it was last asked (time.monotonic)
+RESTS = 60  # seconds without a question after which the model is let go
 _lock = threading.Lock()
 
 
@@ -39,13 +42,24 @@ def prepare(picture: np.ndarray) -> np.ndarray:
 
 def run(batch: np.ndarray) -> np.ndarray:
     """The logits of the model for a batch (N, 3, 384, 384): (N, 4). One session for the process."""
-    global _session
+    global _session, _used
     with _lock:
+        _used = time.monotonic()
         if _session is None:
             import onnxruntime
             _session = onnxruntime.InferenceSession(str(MODEL), providers=["CPUExecutionProvider"])
         session = _session
     return session.run(None, {"input": batch})[0]
+
+
+def let_go(short: bool = False) -> bool:
+    """The model out of memory when nothing has asked it for RESTS seconds; whether it was. The next question loads it again (0.2 s)."""
+    global _session
+    with _lock:
+        if _session is None or time.monotonic() - _used < RESTS:
+            return False
+        _session = None
+        return True
 
 
 def turn(picture: np.ndarray, score=None) -> tuple[int | None, float]:

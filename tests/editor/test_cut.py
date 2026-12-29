@@ -143,6 +143,17 @@ class Cutting(unittest.TestCase):
                 self.assertEqual(t.windows, [(a[0], last, a[2], a[3])])
                 self.assertEqual(t.with_pass(lambda samples, data: negative.window(data, *t.windows[0], 300)).shape[1], last - a[0])
 
+    def test_auto_crop_after_a_frame_was_taken_out_leaves_the_settings_with_their_frames(self):
+        s = self.scan()
+        (self.folder / "edit.json").write_text(json.dumps({"frames": {"1": {"brightness": 1}, "2": {"brightness": 2}}}))
+        s = self.scan()
+        s.put_cut([list(w) for w in self.found[1:]], origin=list(range(2, len(self.found) + 1)))  # frame 1 taken out: 2 is 1 now
+        s = openscan.Scan(self.folder, False)
+        s.dpi, s.windows = 300, list(self.found[1:])
+        s.cache.mkdir(exist_ok=True)
+        s.auto_cut()  # finds all of them again
+        self.assertEqual(json.loads((self.folder / "edit.json").read_text())["frames"], {"2": {"brightness": 2}})
+
     def test_settings_follow_their_frame(self):
         s = self.scan()
         (self.folder / "edit.json").write_text(json.dumps({"frames": {"1": {"brightness": 1}, "2": {"brightness": 2}, "3": {"brightness": 3}}}))
@@ -232,6 +243,11 @@ class Served(unittest.TestCase):
         self.addCleanup(loading.finish)  # cleanups run last first: before the folder is removed
         self.folder = self.dir / "elsewhere" / "my scan"
         self.folder.mkdir(parents=True)
+        self.trash = self.dir / "trash"
+        self.trash.mkdir()
+        put = mock.patch.object(server.desktop, "to_trash", lambda path: path.rename(self.trash / path.name))  # never the person's own
+        put.start()
+        self.addCleanup(put.stop)
         self.found = film_pass(self.folder / "pass.raw")
 
     def call(self, path, body=None, method=None):
@@ -507,30 +523,32 @@ class Served(unittest.TestCase):
         self.assertEqual(code, 400, d)
         self.assertEqual((keep / "note.txt").read_text(), "KEEP")
 
-    def test_a_scan_opened_from_the_list_is_kept_when_the_app_closes(self):
-        mine, made = self.scans / "20261201-100000", self.scans / "20261202-100000"
-        for folder in (mine, made):
-            shutil.copytree(self.folder, folder)
-        self.addCleanup(setattr, server.Handler, "earlier", None)
-        self.assertEqual([s["name"] for s in self.j("/api/scans")[1]], [made.name, mine.name])
-        self.j("/api/open", {"name": mine.name, "earlier": True})
+    def test_a_deleted_scan_is_in_the_trash_and_in_the_log(self):
+        mine = self.scans / "20261201-100000"
+        shutil.copytree(self.folder, mine)
+        self.j("/api/open", {"name": mine.name})
         self.ready()
-        self.assertTrue(self.j("/api/project")[1]["earlier"])
-        self.j("/api/open", {"name": mine.name, "mirror": True})  # turned over: still the one of before
-        self.ready()
-        self.assertTrue(self.j("/api/project")[1]["earlier"])
-        self.assertEqual(self.j("/api/open", {"name": "20261203-100000", "earlier": True})[0], 404)  # gone: the one open stays
-        self.assertEqual(self.j("/api/project")[1]["name"], mine.name)
-        self.assertTrue(self.j("/api/project")[1]["earlier"])
-        self.j("/api/open", {"name": made.name})  # the scan just made, opened by the page itself
-        self.ready()
-        self.assertFalse(self.j("/api/project")[1]["earlier"])
+        self.assertEqual(self.j("/api/open", {"name": "20261203-100000"})[0], 404)  # gone: the one open stays
+        with mock.patch.object(server.support, "note") as note, mock.patch.object(server.desktop, "to_trash", side_effect=server.desktop.NoTrash("none here")):
+            self.assertEqual(self.j("/api/project/delete", {"confirm": mine.name})[0], 500)
+            self.assertEqual(self.j("/api/project")[1]["name"], mine.name)  # it stays open
+            note.assert_not_called()
+        with mock.patch.object(server.support, "note") as note:
+            self.assertEqual(self.j("/api/project/delete", {"confirm": mine.name})[0], 200)
+        self.assertRegex(note.call_args[0][0], rf"^deleted: the scan {mine.name} \(0\.\d\d GB\) is in the {server.desktop.TRASH} now$")
+        self.assertTrue((self.trash / mine.name / "pass.raw").exists())
+        self.assertEqual(self.j("/api/project")[0], 404)
+
+    def test_the_earlier_copies_removed_are_in_the_log(self):
+        with mock.patch.object(server.support, "note") as note, mock.patch.object(server.room, "remove", return_value=["20261201-100000"]), \
+                mock.patch.object(server.Handler, "in_use", return_value=set()):
+            self.assertEqual(self.j("/api/room", {"names": ["20261201-100000", "20261202-100000"]})[1]["removed"], ["20261201-100000"])
+        self.assertEqual([c[0][0] for c in note.call_args_list], ["deleted for good: the scan 20261201-100000, an earlier copy that a newer scan holds whole"])
 
     def two(self):
         mine, other = self.scans / "20261201-100000", self.scans / "20261202-100000"
         for folder in (mine, other):
             shutil.copytree(self.folder, folder)
-        self.addCleanup(setattr, server.Handler, "earlier", None)
         self.j("/api/open", {"name": mine.name})
         self.ready()
         return mine, other
@@ -611,8 +629,7 @@ class Served(unittest.TestCase):
     def test_a_scan_being_exported_is_not_deleted(self):
         mine = self.scans / "20261201-100000"
         shutil.copytree(self.folder, mine)
-        self.addCleanup(setattr, server.Handler, "earlier", None)
-        self.j("/api/open", {"name": mine.name, "earlier": True})
+        self.j("/api/open", {"name": mine.name})
         self.ready()
         scan, inside, go = server.Handler.scan, threading.Event(), threading.Event()
         self.addCleanup(go.set)
@@ -644,11 +661,10 @@ class Served(unittest.TestCase):
         mine, strip = self.scans / "20261201-100000", self.scans / "20261202-100000"
         for folder in (mine, strip):
             shutil.copytree(self.folder, folder)
-        self.addCleanup(setattr, server.Handler, "earlier", None)
         station = server.Handler.station
         station._strip_root = strip.name
         for folder, root in ((mine, strip.name), (strip, None)):
-            self.j("/api/open", {"name": folder.name, "earlier": True})
+            self.j("/api/open", {"name": folder.name})
             self.ready()
             self.assertEqual(self.j("/api/project/delete", {"confirm": folder.name})[0], 200)
             self.assertEqual(station._strip_root, root)

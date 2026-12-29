@@ -73,13 +73,17 @@ def _desc(text: str) -> bytes:
     return b"desc\x00\x00\x00\x00" + struct.pack(">L", len(raw)) + raw + struct.pack(">LL", 0, 0) + struct.pack(">HB", 0, 0) + b"\x00" * 67
 
 
-def _curve(gamma: float) -> bytes:
+def _curve(gamma: float | None) -> bytes:
+    """A power, or (None) the curve of sRGB as a table."""
+    if gamma is None:
+        table = np.round(65535 * linear(np.linspace(0.0, 1.0, 1024))).astype(">u2")
+        return b"curv\x00\x00\x00\x00" + struct.pack(">L", len(table)) + table.tobytes()
     return b"curv\x00\x00\x00\x00" + struct.pack(">LH", 1, int(round(gamma * 256))) + b"\x00\x00"
 
 
-def icc_matrix_profile(description: str, primaries_xy, white_xy, gamma: float) -> bytes:
+def icc_matrix_profile(description: str, primaries_xy, white_xy, gamma: float | None) -> bytes:
     """A minimal ICC v2.1 display profile (header, desc, cprt, wtpt, rXYZ, gXYZ, bXYZ
-    adapted to D50 with Bradford, and r/g/bTRC as one-entry 'curv' gamma curves)."""
+    adapted to D50 with Bradford, and r/g/bTRC as 'curv': one gamma, or (None) the curve of sRGB)."""
     m = colorants(primaries_xy, white_xy)
     tags = [(b"desc", _desc(description)), (b"cprt", _text("No copyright, made by NordicLab OptiScan 135")),
             (b"wtpt", _xyz_tag(xyz_of(D50))),
@@ -110,6 +114,11 @@ SRGB_LUMA = np.array([0.2126, 0.7152, 0.0722])  # the weights chain.LUMA has (D6
 SRGB_TO_P3 = np.linalg.inv(rgb_to_xyz(DISPLAY_P3_PRIMARIES, D65)) @ rgb_to_xyz(SRGB_PRIMARIES, D65)
 P3_LUMA = rgb_to_xyz(DISPLAY_P3_PRIMARIES, D65)[1]
 PROPHOTO_LUMA = PROPHOTO_TO_XYZ50[1]
+
+
+def display_p3_profile() -> bytes:
+    """Of a picture as to_display_p3 gives it."""
+    return icc_matrix_profile("Display P3", DISPLAY_P3_PRIMARIES, D65, None)
 
 
 def linear(v: np.ndarray) -> np.ndarray:

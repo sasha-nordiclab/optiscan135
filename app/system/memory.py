@@ -6,6 +6,7 @@ when it is made to. So a thread here (Keeper) looks once a second:
 
   the program rests   what the allocator keeps is handed back (hand_back); work goes on at full speed, because nothing is
                       handed back between two steps of it while there is room
+  a while unused      what nobody has asked for lately is let go whatever the limit (each of Keeper.spares knows its own time)
   over the limit      handed back at once, and when that is not enough, what can be made again is let go, in the order it
                       was named (Keeper.spare): pictures kept for the page, then the model of the dust repair when it rests
   no room left        less is done side by side (room(), asked by openscan.workers and threads.in_order)

@@ -170,7 +170,9 @@ button.small { padding: 3px 6px; margin-left: 3px; }
 button[data-icon] { padding: 4px 8px; }
 .seg button[data-icon] { padding: 3px 8px; }
 .seg button, .seg button[data-icon], .row button, .field button, .row select, .field select { height: 26px; padding-top: 0; padding-bottom: 0; }
-.pack button { height: 22px; }
+.pack button, #colour-row button { height: 22px; }
+#colour-row { margin-top: 0; }
+#colour-row button { flex: 1; }  /* the only one of its row, as wide as the steps above it */
 .row.tools button { flex: none; }
 .field > .seg + button { margin-left: 4px; }
 :disabled { pointer-events: none; }
@@ -182,7 +184,7 @@ button[data-icon] { padding: 4px 8px; }
 .q-num.under { color: #e0c070; }
 .q-num.over { color: #e8a0a0; }
 #app.bw :is(#strip-img, #sv-upright), #app.next-bw #live, #app.bw .card img, #app.bw #nav-img { filter: grayscale(1); }
-#app.bw #pack, #app.bw .slider:has(#saturation), #app.bw .tool:has(#mode), #app.bw #curve-which { display: none; }
+#app.bw #pack, #app.bw #colour-row, #app.bw .slider:has(#saturation), #app.bw .tool:has(#mode), #app.bw #curve-which { display: none; }
 
 /* the windows of the editor: Scan and Dust (tabs.js) */
 /* The bar on top: the name of the program over the panel, then the windows in the order of the work */

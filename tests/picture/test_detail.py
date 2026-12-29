@@ -215,6 +215,29 @@ class Colour(unittest.TestCase):
 
 
 @unittest.skipIf(np is None, "numpy is not installed")
+class ForTheScreen(unittest.TestCase):
+    def test_a_display_p3_picture_says_so_and_reads_as_the_same_colours(self):
+        import io
+        from PIL import ImageCms
+        srgb = np.array([[[0.5, 0.5, 0.5], [0.8, 0.4, 0.3], [0.2, 0.5, 0.7], [0.05, 0.05, 0.05], [0.9, 0.85, 0.7]]], dtype=np.float32)  # in the core of both
+        p3 = Image.fromarray(np.round(255 * colour.to_display_p3(srgb)).astype(np.uint8))
+        profile = ImageCms.ImageCmsProfile(io.BytesIO(colour.display_p3_profile()))
+        back = np.asarray(ImageCms.profileToProfile(p3, profile, ImageCms.createProfile("sRGB")), dtype=float)
+        self.assertLess(float(np.abs(back - 255 * colour.to_srgb(srgb)).max()), 2.0)
+        self.assertGreater(float(np.abs(np.asarray(p3, dtype=float) - 255 * colour.to_srgb(srgb)).max()), 8.0)  # without its profile it would not
+
+    def test_a_picture_made_smaller_keeps_its_light(self):
+        rng = np.random.default_rng(2)
+        lin = np.clip(0.25 + 0.2 * rng.standard_normal((400, 600, 3)), 0.0, 1.0)
+        words = np.round(65535 * colour.encode(lin)).astype("<u2")
+        out = develop.fitted(words, (100, 67))
+        self.assertEqual((out.shape, out.dtype), ((67, 100, 3), np.uint8))
+        self.assertLess(abs(float(colour.linear(out / 255.0).mean() - lin.mean())), 0.002)
+        plain = np.asarray(Image.fromarray(develop.to_8bit(words)).resize((100, 67), Image.LANCZOS))
+        self.assertLess(float(plain.mean()), float(out.mean()) - 5)  # averaged as encoded it is darker
+        self.assertTrue(np.array_equal(develop.fitted(words, (600, 400)), develop.to_8bit(words)))
+
+
 class Wide(unittest.TestCase):
     """The extended-range working chain and the output conversions."""
 

@@ -252,7 +252,7 @@ Walked through by the author on a real strip, start to export; each point is "as
 - **Cut**: changing Trim after frames were set by hand asks first and puts the choice back on No; after a plain Auto
   crop it does not ask. `Find again` and `Auto crop` still replace hand-set frames without asking: decide whether
   they should.
-- **Edit**: `Reset frame` and `Copy to all frames` are taken back by a second click on the same button, until
+- **Edit**: `Reset frame`, `Reset colour` and `Copy to all frames` are taken back by a second click on the same button, until
   anything else is changed or another frame is chosen. Is the lit edge under the icon enough to see that the next
   click takes the step back? A double click must not look like "nothing happened".
 - **Dust**: opens on the frame chosen in Edit, on a scan whose film numbers are not 1, 2, 3 (frames 2, 3 and 5

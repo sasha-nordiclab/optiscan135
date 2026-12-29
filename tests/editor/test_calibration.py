@@ -209,6 +209,13 @@ class Served(Base):
         self.assertAlmostEqual(s["saturation"], 1.0)
         self.assertTrue(server.Handler.scan.set_film("colour"))
 
+    def test_the_scan_of_before_gives_up_when_the_film_is_another(self):
+        d = self.make_scan()
+        server.Handler.scan = scan = openscan.Scan(d, False)
+        self.assertEqual(self.call("/api/film", {"film": "positive"})[0], 200)
+        self.assertIsNot(server.Handler.scan, scan)
+        self.assertEqual((scan.dropped, server.Handler.scan.dropped), (True, False))  # it measures no frame and writes no cache any more
+
     def test_a_page_of_another_site_is_refused(self):
         url = f"http://127.0.0.1:{self.http.server_address[1]}/api/scanner/eject"
         req = urllib.request.Request(url, method="POST", data=b"{}", headers={"Origin": "http://example.com"})

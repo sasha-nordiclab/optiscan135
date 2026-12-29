@@ -74,8 +74,8 @@ A layer imports from itself and from the layers to its right, not from the left.
 
 | File | What it does |
 |---|---|
-| `desktop.py` | Asks the operating system: folder dialog, file manager, notifications, staying awake, cloud folders, where logs and settings live. |
-| `memory.py` | Measures the memory the program takes and lets things go when it is over the limit set in Settings. |
+| `desktop.py` | Asks the operating system: folder dialog, file manager, the Trash, notifications, staying awake, cloud folders, where logs and settings live. |
+| `memory.py` | Measures the memory the program takes and lets go what nobody has asked for in a while, and more when it is over the limit set in Settings. |
 | `jsonfile.py` | Reads and changes the small JSON files (`scan.json`, `cut.json`, `editor.json` and others). |
 | `support.py` | The log file, the zip of a problem report, the look for a newer release on GitHub, the project's links. |
 | `actions.py` | The journal of what was pressed in the page: a local file, off until switched on in Settings. |
@@ -119,7 +119,7 @@ server and read by `shared/prefs.js`.
 | `gl.js` | The WebGL fragment shader that draws the frame; the same maths as `optiscan/picture/chain.py`. |
 | `ring.js` | The settings of a frame, the correction cells around the picture and their geometry. Also used by `cut.js`. |
 | `curves.js` | The curves editor: master, red, green, blue. |
-| `detail.js` | The detail preview: a picture rendered by the server, laid over the canvas. |
+| `detail.js` | The detail preview: a picture rendered by the server in the colours of the canvas, laid over it. |
 | `histogram.js` | The histogram of the picture as shown. |
 | `check.js` | Compares the shader with the server's render (`/api/frame/N/pixel`). Run from the console or with `/?check`. |
 

@@ -1,13 +1,15 @@
 """app/system/memory.py: what the program takes, the limit the person sets, and what is let go to stay under it."""
 
 import sys
+import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
 
-from app.scans import dust, openscan
+from app.scans import dust, openscan, orient
 from app.system import memory
 from optiscan.picture import threads
 
@@ -130,7 +132,8 @@ class Look(unittest.TestCase):
 
 class LetGo(unittest.TestCase):
     def test_the_model_stays_between_repairs_and_goes_when_it_has_rested(self):
-        with mock.patch.object(dust, "_lama", object()), mock.patch.object(dust, "_lama_used", 1000.0), mock.patch.object(dust.time, "monotonic") as now:
+        with mock.patch.object(dust, "_lama", object()), mock.patch.object(dust, "_lama_used", 1000.0), mock.patch.object(dust, "_lama_done", False), \
+                mock.patch.object(dust.time, "monotonic") as now:
             now.return_value = 1000.0 + dust.LAMA_WAITS + 1
             self.assertFalse(dust.let_lama_go())
             now.return_value = 1000.0 + dust.LAMA_WAITS - 1
@@ -139,6 +142,35 @@ class LetGo(unittest.TestCase):
             self.assertTrue(dust.let_lama_go(True))
             self.assertIsNone(dust._lama)
             self.assertFalse(dust.let_lama_go(True))
+
+    def test_after_an_export_the_model_goes_soon_unless_it_is_asked_again(self):
+        with mock.patch.object(dust, "_lama", object()), mock.patch.object(dust, "_lama_used", 1000.0), mock.patch.object(dust, "_lama_done", False), \
+                mock.patch.object(dust, "_lama_chip", None), mock.patch.object(dust.time, "monotonic", return_value=1000.0) as now:
+            dust.lama_done()
+            self.assertFalse(dust.let_lama_go())
+            dust.lama()  # another repair
+            now.return_value = 1000.0 + dust.LAMA_WAITS + 1
+            self.assertFalse(dust.let_lama_go())
+            dust.lama_done()
+            self.assertTrue(dust.let_lama_go())
+
+    def test_the_model_that_turns_the_frames_goes_when_it_has_rested(self):
+        with mock.patch.object(orient, "_session", object()), mock.patch.object(orient, "_used", 1000.0), mock.patch.object(orient.time, "monotonic") as now:
+            now.return_value = 1000.0 + orient.RESTS - 1
+            self.assertFalse(orient.let_go())
+            now.return_value = 1000.0 + orient.RESTS
+            self.assertTrue(orient.let_go())
+            self.assertIsNone(orient._session)
+            self.assertFalse(orient.let_go())
+
+    def test_the_pieces_of_a_repair_go_when_it_has_ended_and_not_before(self):
+        marks = SimpleNamespace(shared={"crops": {1: b"png"}}, job={"running": True, "at": time.monotonic() - dust.PIECES_REST - 1})
+        with mock.patch.object(dust, "_open", {Path("a"): marks}):
+            self.assertFalse(dust.let_pieces_go())
+            marks.job["running"] = False
+            self.assertTrue(dust.let_pieces_go())
+            self.assertEqual(marks.shared["crops"], {})
+            self.assertFalse(dust.let_pieces_go())
 
     def test_blocks_are_made_one_at_a_time_when_memory_is_short_with_the_same_result(self):
         import threading

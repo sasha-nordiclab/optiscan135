@@ -1,4 +1,4 @@
-"""Wiring of the one-step undo (Reset frame, Copy to all frames) and of the question before Trim cuts again, read from the page files."""
+"""Wiring of the one-step undo (Reset frame, Reset colour, Copy to all frames) and of the question before Trim cuts again, read from the page files."""
 import unittest
 from pathlib import Path
 
@@ -9,7 +9,7 @@ class UndoPage(unittest.TestCase):
     def test_reset_and_copy_keep_the_settings_they_replace(self):
         js = (STATIC / "edit/main.js").read_text(encoding="utf-8")
         self.assertEqual(js.count("structuredClone(state.settings)"), 2)
-        for name in ("Undo reset", "Undo copy"):
+        for name in ("Undo reset", "Undo colour reset", "Undo copy"):
             self.assertIn(name, js)
 
     def test_any_change_or_another_frame_ends_the_undo(self):

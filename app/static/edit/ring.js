@@ -22,6 +22,10 @@ export function normalizeCmy(cmy) {
   return cmy.map((v) => round4(v - low));
 }
 
+// The colour correction alone, of the whole frame and of the three ranges: whether there is any, and the settings without it.
+export const hasColour = (s) => s.cmy.some(Boolean) || RANGES.some((r) => s.ranges[r].cmy.some(Boolean));
+export const withoutColour = (s) => ({ ...s, cmy: [0, 0, 0], ranges: Object.fromEntries(RANGES.map((r) => [r, { ...s.ranges[r], cmy: [0, 0, 0] }])) });
+
 export function cleanRanges(ranges) {
   const out = {};
   for (const r of RANGES) {
@@ -346,6 +350,14 @@ export function shownRect(g, margin = 1) {
   const cx = (g.sc[0] - g.frame.x) / g.frame.w, cy = (g.sc[1] - g.frame.y) / g.frame.h;
   return [clamp(cx - hx, 0, 1), clamp(cy - hy, 0, 1), clamp(cx + hx, 0, 1), clamp(cy + hy, 0, 1)];
 }
+
+// Whether the full-size pixels of a part of the frame are worth asking for. `need`: the part on the screen, as shares (u0, v0, u1,
+// v1) of the source picture, whose columns and rows are `full`; `scale`: scaleOf. The server sends FINE_SIDE pixels a side
+// (openscan.FINE_SIDE), cut out of the middle. Where more is shown the middle would stand there in coarser grain than the rim, so
+// the reduced picture serves for all of it; from SHARP on, a middle at its full sharpness is worth that.
+export const FINE_SIDE = 2048;
+const SHARP = 0.75;
+export const fineWorth = (need, full, scale) => scale >= SHARP || Math.max((need[2] - need[0]) * full[0], (need[3] - need[1]) * full[1]) <= FINE_SIDE + 1;
 
 // A new patch after dragging the picture by (dx, dy) canvas pixels.
 export const panPatch = (g, patch, dx, dy) => clampPatch(g, [Math.min(1, Math.max(0, patch[0] - dx / g.frame.w)), Math.min(1, Math.max(0, patch[1] - dy / g.frame.h)), patch[2]]);

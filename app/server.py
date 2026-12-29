@@ -33,7 +33,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from app.scanning import scanner, simulated  # noqa: E402
-from app.scans import dust, exports, handover, learn, room  # noqa: E402
+from app.scans import dust, exports, handover, learn, openscan, orient, room  # noqa: E402
 from app.scans.exports import PREVIEW, export_options  # noqa: E402
 from app.scans.openscan import FILMS, Scan, Superseded, colours_aligned, crop_window, jpeg  # noqa: E402
 from app.scans.projects import delete_project, link_inside, linked, project_info, scan_list  # noqa: E402
@@ -168,7 +168,6 @@ class Handler(BaseHTTPRequestHandler):
     scan: Scan | None = None
     station: scanner.Station
     mirror = False  # the default for an opened scan that has no scan.json
-    earlier = None  # the folder of the scan open when it was chosen among those made before (Path, resolved)
     early = None    # the scan of a pass whose lines are all in, made while the holder is on its way back (lines_in)
     handed = None   # (key, Scan) opened for GET /api/scanner/negative (app/scans/handover.py), not shown by the page
     handed_lock = threading.Lock()
@@ -242,7 +241,7 @@ class Handler(BaseHTTPRequestHandler):
     def project(self, query: dict):
         if self.scan is None:
             return self.json({"error": "No scan is open."}, 404)
-        return self.json(project_info(self.scan.dir, scanner.SCANS, Handler.earlier == self.scan.dir))
+        return self.json(project_info(self.scan.dir, scanner.SCANS))
 
     @staticmethod
     def work() -> dict:
@@ -276,6 +275,8 @@ class Handler(BaseHTTPRequestHandler):
         if any(self.work().values()):
             return self.json({"error": "An export or a dust repair is running: remove the copies when it has ended."}, 409)
         gone = room.remove(scanner.SCANS, names, self.in_use())
+        for name in gone:
+            support.note(f"deleted for good: the scan {name}, an earlier copy that a newer scan holds whole")
         return self.json({"removed": gone, **room.disk(scanner.SCANS)})
 
     def project_deleted(self, query: dict):
@@ -284,6 +285,7 @@ class Handler(BaseHTTPRequestHandler):
                                      Handler.station.snapshot().get("busy"),
                                      self.scan is not None and (exports.exporting(self.scan.dir) or dust.repairing(self.scan.dir)))
         if status == 200:
+            support.note(f"deleted: the scan {doc['deleted']} ({doc['bytes'] / 1e9:.2f} GB) is in the {desktop.TRASH} now")
             with Handler.swap_lock:
                 Handler.scan = Handler.early = None
             if ours:  # a scan made before is none of the strip in the scanner
@@ -347,14 +349,13 @@ class Handler(BaseHTTPRequestHandler):
     def again(scan: "Scan", prior=False, first=()) -> bool:
         """The open scan opened anew, after a change of what it is made with; False when another was opened (or it was put
         away) meanwhile: that one stays. The same one opened meanwhile (turned over, say) is opened once more: it may have
-        been read before the change. `prior`: the scan of before gives up the work it has left and lends its previews
+        been read before the change. The scan of before gives up the work it has left; `prior`: it lends its previews
         (Scan(prior=)); `first`: the frames to begin with."""
         with Handler.swap_lock:
             now = Handler.scan
             if now is None or now.dir != scan.dir:
                 return False
-            if prior:
-                scan.dropped = now.dropped = True
+            scan.dropped = now.dropped = True
             scan = now
             new = Scan(scan.dir, scan.mirror, prior=scan) if prior else Scan(scan.dir, scan.mirror)
             new.first = list(first) if prior else new.first
@@ -424,11 +425,15 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 settings = json.loads(query["settings"]) if "settings" in query else scan.settings(n)
                 kind = query.get("for")  # the view that asks: a newer request of the same view takes this one's place
+                space = query.get("space", "srgb")  # that of the canvas the picture is laid over
+                if space not in ("srgb", "p3"):
+                    raise ValueError("space: srgb or p3")
+                space = None if space == "srgb" else space
                 if "fit" in query:
-                    body = scan.detail_fit(n, settings, qint(query, "fit", None, 16, 16384), kind)
+                    body = scan.detail_fit(n, settings, qint(query, "fit", None, 16, 16384), kind, space)
                 else:
                     body = scan.detail_crop(n, settings, qfloat(query, "x", 0.5), qfloat(query, "y", 0.5),
-                                            qint(query, "w", 900, 16, 4096), qint(query, "h", 900, 16, 4096), kind)
+                                            qint(query, "w", 900, 16, 4096), qint(query, "h", 900, 16, 4096), kind, space)
             except Superseded:  # the page has asked for another picture since, and dropped this request
                 return self.json({"error": "superseded"}, 409)
             except (ValueError, KeyError) as e:
@@ -952,10 +957,6 @@ class Handler(BaseHTTPRequestHandler):
         else:  # the person turned the film over in the page: the scan keeps it
             if jsonfile.read(d / "scan.json").get("mirror") != bool(mirror):
                 jsonfile.change(d / "scan.json", mirror=bool(mirror))
-        if body.get("earlier"):  # chosen among the scans made before; it stays one when it is only turned over
-            Handler.earlier = d.resolve()
-        elif Handler.earlier != d.resolve():
-            Handler.earlier = None
         early, Handler.early = Handler.early, None
         station = getattr(Handler, "station", None)
         if station is not None:
@@ -1060,10 +1061,13 @@ def memory_now() -> dict:
 
 
 def look_after_memory() -> None:
-    """The memory limit of the settings held (app/system/memory.py): the pictures kept of the open scan go first, then the model."""
+    """What nobody has asked for in a while let go, and the memory limit of the settings held (app/system/memory.py): the pictures and
+    frames of the open scan first, then the models."""
     keeper = memory.keeper
     keeper.chosen = lambda: jsonfile.read(scanner.SCANS / scanner.PREFS_FILE).get("memory")
-    keeper.spares = [lambda short: bool(short and Handler.scan is not None and Handler.scan.let_go()), dust.let_lama_go]
+    rest = openscan.RESTS
+    keeper.spares = [lambda short: Handler.scan is not None and Handler.scan.let_go(0.0 if short else rest, openscan.SOON if short else rest),
+                     lambda short: dust.let_pieces_go(), dust.let_lama_go, orient.let_go]
     threads.tight = lambda: keeper.short
     keeper.start()
 

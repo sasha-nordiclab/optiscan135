@@ -27,9 +27,7 @@ one from anywhere. Tried in the simulation only.
 
 - The corrections of the scan on screen are saved before another is opened (`openOnServer` in `scanner.js`). One that cannot be
   opened is said under the list, and the scan on screen stays.
-- Such a scan is one of "before" (`Handler.earlier`) until the page opens another by itself: closing the app does not offer to
-  delete it, and Delete project… in Export does not forget the strip in the scanner unless it was a scan of it
-  (`Station.works_with`).
+- Delete project… in Export does not forget the strip in the scanner unless the scan deleted was one of it (`Station.works_with`).
 - The Frames table stays that of the strip in the scanner (`Station.plan`), so the next frames are scanned as if nothing else were
   open. A scan that ends is opened in the place of the one on screen, whose corrections are saved.
 
@@ -92,6 +90,13 @@ Written 2026-12-22, tried on the model of the scanner and in the simulation only
   comes out (`Station.release`). With nothing at work but a holder inside the window stays too, until the holder is out.
   An export or a dust repair at work (`GET /api/work`) is asked about as well: Close when done, Close now, or Keep open; and a
   scan it works on is not deleted (409). Stop and close waits for the export too.
+- Closing with a scan open and nothing at work asks nothing: the corrections made a moment ago are saved and the window closes (`closeNow`
+  in `export.js`). Until 2026-12-29 it asked "Delete project?" about a scan just made. That evening a film of 20 frames went from the disk in
+  the second the window closed, most likely by that question, and its last frame had not been exported.
+- A scan is deleted by Export › Delete project… only, and goes into the Trash (the Recycle Bin of Windows, `desktop.to_trash`). Where the system has
+  none, a network disk for one, it stays and the page says so. Its room on the disk is free when the Trash is emptied. Earlier copies… removes for
+  good, as before: it is there to make room, and a newer scan holds every line. Both are written into the log ("deleted: …", "deleted for good: …").
+  Tried on macOS; the calls for Windows and Linux are written from the documents of these systems.
 
 ## The step of the quick moves
 
@@ -344,7 +349,10 @@ and their mean probability is at least `SURE`.
 - The small picture of the whole frame at the upper right is there only when a part of the frame is shown.
 - While another window is shown Edit draws nothing and asks for no picture: choosing a frame in Cut cost 24 MB of density
   and the drawing of them before 2026-12-22.
-- Moving and zooming the view does not end the one step back of Reset frame and Copy to all frames.
+- **Reset colour**, under the steps of cyan, magenta and yellow (2026-12-29): puts these three back to 0 in the whole picture and in the
+  shadows, mids and highs. Brightness (of the ranges too), contrast, saturation, curves, detail and the turn stay (`withoutColour` in `ring.js`). A second
+  click takes it back, as with Reset frame. Grey while the frame has no colour correction; not there for a black and white film.
+- Moving and zooming the view does not end the one step back of Reset frame, Reset colour and Copy to all frames.
 - Copy to all frames asks first when another frame holds corrections of its own, other than those the last copy brought (issue 47).
 - A save that got no answer, or was refused, shows "Not saved" in red and is made again every two seconds, never while the frames get other numbers.
 - The Stop of a scan does not ask (considered in issue 47): it must work at once when something grinds, and the frames read to their end are kept.
@@ -444,6 +452,8 @@ What it was compared with, on the author's own edits (read only):
   fetched the developed frame again (12 MB, 2 s).
 - A repair goes on while another window is shown, and its bar is found again. Stop (in the place of Repair while it runs) ends
   it after the piece in work: the frame stays as it was, and the pieces already made are kept for the next Repair.
+- A repair that ends leaves the view as the person has it (since 2026-12-29; before, it went over to Check). In Whole and Mark the
+  frame is shown repaired, its repaired marks out of the way, until a view is chosen (`fresh` in the page); Check stays a button.
 - All frames (beside Repair, since 2026-12-26; `Marks.repair_all`, POST `/api/dust/repair`) repairs every frame that waits for it, one
   after another: marks that are not repaired as they are now, or an infrared picture nobody has looked through yet (its marks are
   put in first, by the same rule as when the frame is opened; not for black and white film). The frame's own Repair is what runs,
@@ -590,9 +600,16 @@ in the environment does, but every step then takes the memory anew (a frame's ex
 and freed push the large ones out of the allocator's queue (5.1 GB to 18 MB in 0.1 s): `hand_back`.
 
 - `Keeper.look`, once a second: hands back when the program has rested for three looks, or at once when it is over the
-  limit; then lets go what can be made again (the crops kept of the open scan, then the model of the dust repair).
+  limit; then lets go what can be made again: the crops and frames kept of the open scan, the pictures of a repair's pieces, the models.
+- Not only over the limit since 2026-12-29 (half of 48 GB was never reached): a frame nobody has asked for in two minutes goes out of
+  memory (`Scan.let_go`, `openscan.RESTS`; 37 MB each at 3900 dpi, a roll of 36 frames 1.3 GB), and at the end of an export every frame but
+  the one Edit shows. Its small pictures stay (`openscan.SMALL`, 2 MB a frame): it is on the screen at once and sharp when its density was
+  made again from the scan's cache (0.1 s or more). Nothing on the disk goes.
 - The model (1 GB, 2.5 s to load) stays between repairs. It goes after 10 minutes without one, or after 20 s when the
-  program is over its limit (`dust.let_lama_go`).
+  program is over its limit or an export has ended since (`dust.let_lama_go`, `lama_done`). The model that turns the frames goes after a minute.
+- Measured 2026-12-29 on an M4 Pro with 48 GB, a roll of 36 frames of an SP-500 at 3901 dpi: all looked at in Edit, three repaired in
+  Dust, all exported as JPEG. At rest after the export 2.7 GB before this and 0.25 GB with it; the export took the same time
+  (99 and 98 s) and the same at its peak (4.7 GB). A frame looked at again: on the screen in 0.004 s, sharp after 0.7 s (0.02 s before).
 - `openscan.workers` and `threads.in_order` do less side by side when there is little room. The result is the same.
 - The limit is `memory` in editor.json, in GB: 2 to the computer's memory, half of it when nothing is chosen. `/api/memory` says what
   the program takes now. It is an aim: with 3 GB the scans at 3600 dpi stayed under it (peak 3.0), one frame of 7200 dpi

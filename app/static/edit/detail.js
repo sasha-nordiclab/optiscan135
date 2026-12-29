@@ -9,17 +9,17 @@ import { clampCentre } from "./ring.js";
 const $ = (id) => document.getElementById(id);
 const DELAY = 60;  // ms after the last change (250 once: every step of a slider was felt that much later)
 
-// h: { state, cur(), geom(), canvas, frameInfo(), moved(), before(on) }
+// h: { state, cur(), geom(), canvas, frameInfo(), moved(), before(on), space(): "srgb" or "p3", what the canvas is drawn in }
 export function createDetail(h) {
   const img = $("detail-img"), note = $("detail-note");
-  let timer = 0, serial = 0, objectUrl = "", drag = null, asking = null;
+  let timer = 0, serial = 0, scene = 0, objectUrl = "", drag = null, asking = null;
   const dpr = () => h.canvas.width / h.canvas.clientWidth;
   const mode = () => (h.state.plain && h.state.dprev !== "off" ? "fit" : h.state.dprev);  // Space: Fit for the duration
   const on = () => h.state.dprev !== "off";
   // The frame the picture shown is of: until the first one of a frame has come the canvas stays in sight (not an empty
   // place, and not the frame before under this one's name).
   let has = "";
-  const key = () => `${h.state.scan?.name}:${h.state.frame}:${h.cur()?.rotation}`;
+  const key = () => `${h.state.scan?.name}:${h.state.frame}:${h.cur()?.rotation}:${h.space()}`;
 
   // full-size frame, as displayed (turned)
   function fullSize() {
@@ -64,6 +64,16 @@ export function createDetail(h) {
     timer = setTimeout(go, delay);
   }
 
+  // Another scan, or the open one with other numbers: no picture of before is shown any more, nor one still on its way.
+  function forget() {
+    clearTimeout(timer);
+    asking?.abort();
+    serial++;
+    scene++;
+    has = "";
+    layout();
+  }
+
   async function go() {
     const g = h.geom();
     if (!g || !on()) return;
@@ -75,19 +85,22 @@ export function createDetail(h) {
     asking?.abort();  // the picture asked for before is not waited for any more
     const ask = (asking = new AbortController());
     try {
-      const r = await fetch(`/api/frame/${n}/detail.jpg?${query}&for=edit&settings=${encodeURIComponent(JSON.stringify(s))}`, { signal: ask.signal });
+      const r = await fetch(`/api/frame/${n}/detail.jpg?${query}&for=edit&space=${h.space()}&settings=${encodeURIComponent(JSON.stringify(s))}`, { signal: ask.signal });
       if (mine !== serial) return;  // a newer request is on its way (this one came back superseded)
       if (!r.ok) throw new Error((await r.json()).error || r.status);
       const blob = await r.blob();
       if (mine !== serial) return;
-      const old = objectUrl;
+      const old = objectUrl, of = scene;
       objectUrl = URL.createObjectURL(blob);
-      img.onload = () => { has = want; layout(); img.style.transform = ""; drag = drag && { ...drag, ox: 0, oy: 0 }; if (old) URL.revokeObjectURL(old); };
+      img.onload = () => { if (of === scene) has = want; layout(); img.style.transform = ""; drag = drag && { ...drag, ox: 0, oy: 0 }; if (old) URL.revokeObjectURL(old); };
       img.src = objectUrl;
       note.dataset.idle = "1";
       note.hidden = true;
     } catch (e) {
-      if (mine === serial) note.textContent = `Preview failed: ${e.message}`;
+      if (mine !== serial) return;
+      has = "";  // the picture of before is not what was asked for: the canvas shows that
+      layout();
+      note.textContent = `Preview failed: ${e.message}`;
     }
   }
 
@@ -112,5 +125,5 @@ export function createDetail(h) {
   const up = () => { drag = null; };
   img.addEventListener("pointerup", up);
   img.addEventListener("pointercancel", up);
-  return { request, layout, share, on, crop };
+  return { request, layout, forget, share, on, crop };
 }

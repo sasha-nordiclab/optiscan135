@@ -284,7 +284,7 @@ class ScannerPanelTests(unittest.TestCase):
                 self.assertTrue(note.inside(need(self, section)))
         self.assertIn('$("preview-only").hidden = !scan.preview;', SCRIPTS["main.js"])
         self.assertIn('$("ex-preview-only").hidden = !scan?.preview;', SCRIPTS["export.js"])
-        self.assertIn("$('preview-only').hidden = !info.preview;", (STATIC / "dust.html").read_text(encoding="utf-8"))
+        self.assertIn("el.hidden = !info.preview && !small();", (STATIC / "dust.html").read_text(encoding="utf-8"))
 
     def test_the_memory_limit_is_a_slider(self):
         """General: the limit in GB, read by the server as "memory", its bounds and what is taken now from /api/memory."""
@@ -316,7 +316,7 @@ class ScannerPanelTests(unittest.TestCase):
         self.assertTrue(need(self, "sc-replace").inside(need(self, "sc-frames")))
 
     def test_the_project_can_be_deleted_after_an_export_with_an_asking_dialog(self):
-        """Export tab: Delete project... (hidden till an export is done), asked in a dialog with Delete and Keep, Keep focused."""
+        """Export tab: Delete project... (hidden while no scan is open), asked in a dialog with Delete and Keep, Keep focused."""
         button, ask = need(self, "ex-delete"), need(self, "project-ask")
         self.assertIn("hidden", button.attrs)
         self.assertTrue(button.attrs.get("title"))
@@ -367,7 +367,7 @@ class WordsTests(unittest.TestCase):
         """The Scans side tab has the list of scans; the corrections of the scan on screen are kept before another is opened."""
         self.assertNotIn("hidden", need(self, "scans").attrs)
         js = (STATIC / "scan/scanner.js").read_text(encoding="utf-8")
-        self.assertIn("openOnServer({ name: v, earlier: true })", js)
+        self.assertIn("openOnServer({ name: v })", js)
         for i in ("scan-list", "open-scan", "open-folder"):
             self.assertTrue(need(self, i).inside(need(self, "scans")))
 
@@ -538,6 +538,17 @@ class EditAndExportControlsTests(unittest.TestCase):
             self.assertIn(f".no-{name} ", css)
         self.assertIn(".no-grain .slider:has(#grain)", css)
 
+    def test_the_colour_has_a_reset_of_its_own_under_its_steps(self):
+        """Reset frame takes every correction. This one stands in words under cyan, magenta and yellow, and goes with them for a black and white film."""
+        order = [n.attrs.get("id") for n in need(self, "frame-section").children if n.attrs.get("id")]
+        self.assertEqual(order[order.index("pack") + 1], "colour-row")
+        button = need(self, "reset-colour")
+        self.assertTrue(button.inside(need(self, "colour-row")))
+        self.assertNotIn("data-icon", button.attrs)
+        self.assertIn(">Reset colour</button>", read("index.html"))
+        self.assertIn("#app.bw #colour-row", read("style.css"))
+        self.assertIn('action("reset-colour", "Reset colour"', SCRIPTS["main.js"])
+
     def test_a_double_click_puts_a_slider_back_to_its_default(self):
         """Every slider of Edit, on its whole row; the hint says so. The default is the one Reset frame uses (clean of ring.js)."""
         for i in ("brightness", "contrast", "saturation", "sharpen", "grain", "microcontrast"):
@@ -695,17 +706,29 @@ class EditAndExportControlsTests(unittest.TestCase):
         for name in re.findall(r'data-icon="(\w+)"', found):
             self.assertRegex(SCRIPTS["icons.js"], rf"\b{name}: `<")
 
-    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_the_formats_of_the_export_are_the_servers(self):
+        """docs/how-to.md: the page names the folder and the ending of a file as the server writes them."""
+        from app.scans import exports
+
+        js = SCRIPTS["export.js"]
+
+        def table(name):
+            return dict((k or q, v) for q, k, v in re.findall(r'(?:"([\w-]+)"|(\w+)): "([^"]*)"', re.search(rf"const {name} = \{{(.*?)\}}", js, re.S)[1]))
+
+        self.assertEqual(table("SUB"), exports.EXPORT_FOLDERS)
+        self.assertEqual(table("EXT"), {k: exports.EXPORT_EXT.get(k, "jpg") for k in exports.EXPORT_FOLDERS})
+        self.assertEqual((set(table("FORMATS")), set(table("SHORT"))), (set(exports.EXPORT_FOLDERS),) * 2)
+
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_closing_waits_for_an_export(self):
         js = SCRIPTS["export.js"]
         body = js[js.index("const leave = $("):js.index("window.optiscanLeaving = ")]
         code = """
-const nodes = {}, log = [];
+const nodes = {}, log = []; let slow = 0;
 const node = () => ({ open: false, addEventListener() {}, showModal() { this.open = true; }, close() { this.open = false; }, focus() {} });
 const $ = (id) => nodes[id] ??= node();
-const quit = () => log.push("quit"), askProject = (c) => log.push(`project ${c}`);
-globalThis.window = { pywebview: { api: { finish: () => log.push("finish") } } };
+globalThis.window = { pywebview: { api: { finish: () => log.push("finish"), quit: () => log.push("quit") } },
+  optiscanSave: async () => { await new Promise((r) => setTimeout(r, slow)); log.push("saved"); } };
 let work = { export: true, dust: false }, busy = null;
 globalThis.fetch = async (url) => ({ json: async () => (url === "/api/work" ? work : { busy }) });
 const later = () => new Promise((r) => setTimeout(r, 5));
@@ -713,7 +736,7 @@ const later = () => new Promise((r) => setTimeout(r, 5));
 const said = [], see = async () => { tellClosing(await scannerNow()); said.push([$("closing-ask-text").textContent, $("closing-go").hidden, $("closing-now").hidden]); };
 await askClosing(); await see();
 $("closing-go").onclick(); await later(); await see();
-work = {}; tellClosing(await scannerNow()); tellClosing(await scannerNow());
+work = {}; tellClosing(await scannerNow()); tellClosing(await scannerNow()); await later();
 const waited = [...log], shut = !leave.open; log.length = 0;
 await askClosing(); const plain = [...log]; log.length = 0;
 work = { dust: true }; await askClosing(); await see(); $("closing-now").onclick(); const last = [...log];
@@ -728,8 +751,30 @@ console.log(JSON.stringify({ said, waited, shut, plain, last, kept }));
         self.assertEqual(got["said"], [["Frames are being exported. Closing now leaves the frames not written yet out.", False, False],
                                        ["Frames are being exported. OptiScan closes when this is done.", True, False],
                                        ["Dust is being repaired. Closing now leaves the rest of the dust as it is.", False, False]])
-        self.assertEqual((got["waited"], got["shut"], got["plain"], got["last"]), (["project true"], True, ["project true"], ["quit"]))
+        self.assertEqual((got["waited"], got["shut"], got["plain"], got["last"]), (["saved", "quit"], True, ["saved", "quit"], ["quit"]))
         self.assertEqual(got["kept"], [])  # Keep open is meant: the end of the export closes nothing
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_closing_never_offers_to_delete_the_scan(self):
+        """A film scanned a moment ago went from the disk with the window (2026-12-29). Only the button of Export asks, and a save that hangs or fails
+        keeps the window no longer than SAVES."""
+        js = SCRIPTS["export.js"]
+        self.assertEqual(re.findall(r".*askProject.*", js), ["async function askProject() {", '$("ex-delete").onclick = askProject;'])
+        body = js[js.index("const quit = ("):js.index("const STOPS = ")]
+        code = """
+const log = [], timers = []; let save;
+globalThis.window = { pywebview: { api: { quit: () => log.push("quit") } }, optiscanSave: () => save() };
+globalThis.setTimeout = (f, ms) => timers.push([f, ms]);
+const settle = async () => { for (let i = 0; i < 9; i++) await null; };
+""" + body + """
+save = () => new Promise(() => {}); closeNow(); await settle();
+const held = [...log], [end, ms] = timers[0]; end(); await settle();
+const after = log.splice(0); save = async () => { throw new Error("disk"); }; await closeNow();
+console.log(JSON.stringify([held, ms, after, log]));
+"""
+        done = subprocess.run(["node", "--input-type=module", "-"], input=code, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(done.stderr, "")
+        self.assertEqual(json.loads(done.stdout), [[], 3000, ["quit"], ["quit"]])
 
     def test_closing_promises_no_way_out_of_a_holder_moved_by_hand(self):
         """The question at closing (issue 25): only a scanner that moves the holder brings it out."""
@@ -1233,6 +1278,19 @@ class OtherModelsTests(unittest.TestCase):
         self.assertIn('f.not_measured?.includes("well")', js)
         self.assertIn("not measured on this model", js)
         self.assertIn("Sensor fill as scanned", js)
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_the_sharpness_line_gives_the_dpi(self):
+        full, cut, none, flat, small = ({"status": s, "detail_dpi": 2900 if s == "cutoff" else None} for s in ("full", "cutoff", "none", "flat", "small"))
+        lines = [(full, full, "full, 3901 dpi"), (cut, full, "~2900 dpi across, 3901 along"), (full, cut, "3901 dpi across, ~2900 along"),
+                 (cut, none, "~2900 dpi across, none along"), (none, full, "none across, 3901 dpi along"),
+                 (none, none, "no detail above the noise"), (flat, flat, "flat picture"), (small, small, "frame too small")]
+        run = ("function describe(r) {" + self.body("describe", SCRIPTS["quality.js"]) + "}\n"
+               "console.log(JSON.stringify(JSON.parse(process.argv[1]).map((r) => describe(r)[0])))")
+        asked = json.dumps([{"nominal_dpi": 3901, "across": a, "along": b} for a, b, _ in lines])
+        out = subprocess.run(["node", "-e", run, asked], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(json.loads(out.stdout), [f"Sharpness: {said}" for _, _, said in lines])
 
     def test_the_note_of_the_films_base_is_quiet_and_in_edit_only(self):
         note, js = need(self, "base-note"), SCRIPTS["main.js"]

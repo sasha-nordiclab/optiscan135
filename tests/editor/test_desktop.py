@@ -49,6 +49,82 @@ class ChooseFolderTests(unittest.TestCase):
                 desktop.choose_folder("Pick")
 
 
+class TrashTests(unittest.TestCase):
+    """The means of each system asked as it wants to be; nothing is put into a real Trash."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.scan = Path(tmp.name) / "20261212-100000"
+        self.scan.mkdir()
+
+    def gone(self, *args, **kwargs):
+        self.scan.rmdir()
+        return mock.Mock(returncode=0, stderr="")
+
+    def test_a_mac_with_and_without_pyobjc(self):
+        manager = mock.MagicMock()
+        put = manager.NSFileManager.defaultManager().trashItemAtURL_resultingItemURL_error_
+        with mock.patch.multiple(desktop, MAC=True, WINDOWS=False), mock.patch.object(desktop.subprocess, "run") as run:
+            with mock.patch.dict(sys.modules, {"Foundation": manager}):
+                put.side_effect = lambda *a: (False, None, mock.Mock(localizedDescription=lambda: "no Trash on this disk"))
+                with self.assertRaisesRegex(desktop.NoTrash, "no Trash on this disk"):
+                    desktop.to_trash(self.scan)
+                put.side_effect = lambda *a: (self.gone(), None, None)
+                desktop.to_trash(self.scan)
+                self.assertEqual(manager.NSURL.fileURLWithPath_.call_args[0][0], str(self.scan))
+                run.assert_not_called()
+            self.scan.mkdir()
+            with mock.patch.dict(sys.modules, {"Foundation": None}):
+                run.side_effect = self.gone
+                desktop.to_trash(self.scan)
+                self.assertEqual(run.call_args[0][0], ["/usr/bin/trash", str(self.scan)])
+                run.side_effect = FileNotFoundError(2, "No such file or directory")  # a macOS before 15
+                self.scan.mkdir()
+                with self.assertRaisesRegex(desktop.NoTrash, "No such file"):
+                    desktop.to_trash(self.scan)
+
+    def test_linux_asks_gio_or_leaves_it(self):
+        with mock.patch.multiple(desktop, MAC=False, WINDOWS=False), mock.patch.object(desktop.subprocess, "run") as run:
+            with mock.patch.object(desktop.shutil, "which", return_value=None), self.assertRaisesRegex(desktop.NoTrash, "gio"):
+                desktop.to_trash(self.scan)
+            run.assert_not_called()
+            with mock.patch.object(desktop.shutil, "which", return_value="/usr/bin/gio"):
+                run.return_value = mock.Mock(returncode=1, stderr="gio: Trashing on system internal mounts is not supported\n")
+                with self.assertRaisesRegex(desktop.NoTrash, "not supported"):
+                    desktop.to_trash(self.scan)
+                run.return_value = mock.Mock(returncode=0, stderr="")  # it says yes, and the folder is there still
+                with self.assertRaises(desktop.NoTrash):
+                    desktop.to_trash(self.scan)
+                run.side_effect = self.gone
+                desktop.to_trash(self.scan)
+                self.assertEqual(run.call_args[0][0], ["gio", "trash", str(self.scan)])
+
+    def test_windows_is_asked_to_keep_it_and_to_warn_before_it_cannot(self):
+        import ctypes
+        asked = []
+
+        def operation(at, said=0, no=False):
+            what = at._obj
+            asked.append((what.wFunc, what.fFlags, ctypes.wstring_at(what.pFrom, len(str(self.scan)) + 2)))
+            if no:
+                what.fAnyOperationsAborted = 1
+            elif not said:
+                self.gone()
+            return said
+
+        shell = mock.Mock()
+        with mock.patch.multiple(desktop, MAC=False, WINDOWS=True), mock.patch.object(ctypes, "windll", mock.Mock(shell32=shell), create=True):
+            for how, words in (({"said": 0x78}, "0x78"), ({"no": True}, "not agreed")):
+                shell.SHFileOperationW.side_effect = lambda at, how=how: operation(at, **how)
+                with self.assertRaisesRegex(desktop.NoTrash, words):
+                    desktop.to_trash(self.scan)
+                self.assertTrue(self.scan.exists())
+            shell.SHFileOperationW.side_effect = operation
+            desktop.to_trash(self.scan)
+        self.assertEqual(asked[-1], (3, 0x4454, str(self.scan) + "\0\0"))  # FO_DELETE; ALLOWUNDO, WANTNUKEWARNING and no other question; a list of one
+
+
 class AwakeTests(unittest.TestCase):
     """The computer kept from sleeping while the scanner works; no program is started and no state set here."""
 

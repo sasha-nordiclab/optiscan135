@@ -163,8 +163,8 @@ def check(window) -> None:
 
 class Closing:
     """The questions when the window is closed, asked in the page (export.js, window.optiscanClosing). While the scanner
-    works: stop it and close? The page answers by calling Api.finish. With a scan open: "Delete the project?", and the
-    page says its answer by calling Api.quit."""
+    works: stop it and close? The page answers by calling Api.finish. With only a scan open nothing is asked: the page saves
+    the corrections made a moment ago and calls Api.quit."""
 
     allowed = False  # the page has answered (or there is nothing to ask): the window may close
     finishing = False  # the scanner is being brought to rest, and the window closes after that (finish)
@@ -212,8 +212,8 @@ def leaving() -> None:
 
 
 def on_closing() -> bool:
-    """The window is being closed. With the scanner, an export or a dust repair at work or a scan open the close is held back and the page asks what
-    is to become of them; its answer closes the window (Api.finish, Api.quit). With only a holder in the scanner the
+    """The window is being closed. With the scanner, an export or a dust repair at work or a scan open the close is held back and the page saves what is not saved yet and asks what
+    is to become of the work; its answer closes the window (Api.finish, Api.quit). With only a holder in the scanner the
     window closes when it is out. Else the window closes at once."""
     if Closing.allowed:
         return True

@@ -587,7 +587,9 @@ _lama = None  # the session of the model, one for the process
 _lama_chip = None  # whether it was loaded for the graphics chip or, by the person's choice, for the processor
 _lama_used = 0.0  # when it was last asked (time.monotonic)
 LAMA_RESTS = 600  # seconds without a repair after which the model is let go: it takes 1 GB, and 2.5 s to load again
-LAMA_WAITS = 20   # ... when memory is short
+LAMA_WAITS = 20   # ... when memory is short, or an export has ended since
+_lama_done = False  # an export has ended since it was last asked (lama_done)
+PIECES_REST = 60  # seconds after a repair for which the pictures of its pieces are kept for the page
 _lama_lock = threading.Lock()
 DIRECTML = "DmlExecutionProvider"  # the graphics chip on Windows, with the package onnxruntime-directml
 _directml_lock = threading.Lock()  # it takes one run at a time, and two folders may be repaired at once
@@ -665,7 +667,7 @@ def without_directml(failed):
 def lama():
     """The LaMa model as a fill: (piece, hidden) -> the piece filled, 0..1. The model is loaded at the first call and
     stays for the next repairs (let_lama_go), unless the graphics chip was switched on or off since. NotRepaired when the model or onnxruntime is not there."""
-    global _lama, _lama_chip, _lama_used
+    global _lama, _lama_chip, _lama_used, _lama_done
     graphics = graphics_chosen()
     with _lama_lock:
         if _lama is not None and _lama_chip not in (None, graphics):
@@ -683,7 +685,7 @@ def lama():
             except Exception as e:
                 raise NotRepaired(f"the model at {path} cannot be loaded: {e}") from None
         session = _lama
-        _lama_used = time.monotonic()
+        _lama_used, _lama_done = time.monotonic(), False
 
     def fill(tile: np.ndarray, hidden: np.ndarray) -> np.ndarray:
         global _lama_used
@@ -730,12 +732,27 @@ def pieces(mask: np.ndarray):
         yield y0, x0, now, count
 
 
+def lama_done() -> None:
+    """An export has ended: the frames are out, and the model does not stay for as long as between two repairs."""
+    global _lama_done
+    _lama_done = True
+
+
+def let_pieces_go() -> bool:
+    """The pictures of the pieces of a repair that ended PIECES_REST seconds ago; whether there were any."""
+    with _open_lock:
+        rested = [m for m in (_open or {}).values() if m.shared["crops"] and not m.job["running"] and time.monotonic() - m.job["at"] > PIECES_REST]
+    for m in rested:
+        m.shared["crops"] = {}
+    return bool(rested)
+
+
 def let_lama_go(short: bool = False) -> bool:
-    """The model taken out of memory when no repair has asked it for LAMA_RESTS seconds, or LAMA_WAITS while memory is `short`;
-    whether it was. The next repair loads it again."""
+    """The model taken out of memory when no repair has asked it for LAMA_RESTS seconds, or LAMA_WAITS while memory is `short`
+    and after an export; whether it was. The next repair loads it again."""
     global _lama
     with _lama_lock:
-        if _lama is None or time.monotonic() - _lama_used < (LAMA_WAITS if short else LAMA_RESTS):
+        if _lama is None or time.monotonic() - _lama_used < (LAMA_WAITS if short or _lama_done else LAMA_RESTS):
             return False
         _lama = None
         return True

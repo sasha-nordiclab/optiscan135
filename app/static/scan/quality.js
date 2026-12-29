@@ -122,11 +122,16 @@ function setScanning(on) {
 const sharpCache = new Map();
 let wanted = 0;
 function describe(r) {  // [the line, its hint]
-  const axis = (a) => (a.status === "cutoff" ? `~${a.detail_dpi} dpi` : a.status === "full" ? `full ${r.nominal_dpi} dpi` : "no detail above the noise");
-  const short = (a) => (a.status === "cutoff" ? `~${a.detail_dpi}` : a.status === "full" ? "full" : "none");
-  if (r.across.status === "flat" && r.along.status === "flat") return ["Sharpness: flat picture", "A flat picture: nothing to measure"];
-  return [`Sharpness: ${short(r.across)} dpi across, ${short(r.along)} along`,
-    `Detail to ${axis(r.across)} across the film and ${axis(r.along)} along it, of the ${r.nominal_dpi} dpi of the scan; measured from the grain`];
+  const dpi = (a) => (a.status === "cutoff" ? `~${a.detail_dpi}` : a.status === "full" ? `${r.nominal_dpi}` : null);  // null: no number to give
+  const axis = (a) => (a.status === "full" ? `full ${dpi(a)} dpi` : dpi(a) ? `${dpi(a)} dpi` : "no detail above the noise");
+  const [across, along] = [r.across, r.along];
+  if (across.status === "small") return ["Sharpness: frame too small", "The frame is too small to measure its grain"];
+  if (across.status === "flat" && along.status === "flat") return ["Sharpness: flat picture", "A flat picture: nothing to measure"];
+  const line = across.status === "full" && along.status === "full" ? `full, ${r.nominal_dpi} dpi`
+    : dpi(across) ? `${dpi(across)} dpi across, ${dpi(along) ?? "none"} along`
+    : dpi(along) ? `none across, ${dpi(along)} dpi along` : "no detail above the noise";
+  return [`Sharpness: ${line}`,
+    `Detail to ${axis(across)} across the film and ${axis(along)} along it, of the ${r.nominal_dpi} dpi of the scan; measured from the grain`];
 }
 async function sharpness(n) {
   wanted = n;

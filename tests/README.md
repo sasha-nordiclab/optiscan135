@@ -166,7 +166,7 @@ in the table below: `tooling/test_docs.py` fails when it is missing there.
 | `test_closing.py` | Closing the application's window while the scanner works; where scans are kept |
 | `test_cut.py` | Opening a folder, cutting frames by hand, film numbers |
 | `test_cut_speed.py` | A changed cut is shown without remaking the frames that did not move |
-| `test_desktop.py` | Folder dialog, keeping the computer awake, showing a folder, system paths |
+| `test_desktop.py` | Folder dialog, the Trash, keeping the computer awake, showing a folder, system paths |
 | `test_dust.py` | Dust marks of a frame: what is replaced under a mark, the repair model, infrared marks |
 | `test_dust_all.py` | Repair of all frames in one go |
 | `test_dust_kept.py` | Dust marks are not lost when a scan is reopened or cut anew during a repair |
@@ -181,12 +181,12 @@ in the table below: `tooling/test_docs.py` fails when it is missing there.
 | `test_joins.py` | A pass file is closed when it is removed after the passes of a frame are joined |
 | `test_later.py` | Changes made during a scan go into the new scan; copies of earlier scans |
 | `test_learn.py` | What is learned from exported frames and offered for others |
-| `test_memory.py` | The memory limit and what is freed to stay under it |
+| `test_memory.py` | The memory limit, what is freed to stay under it and what goes when it rests |
 | `test_notify.py` | The system notification after a long scan or repair |
 | `test_open_speed.py` | A scan opened frame by frame gives the same pictures and numbers as one opened at once |
 | `test_orient.py` | Turning frames upright by a model |
 | `test_other_models.py` | Pictures of 135i, 8200i and 8300i scans: their levels, frames and infrared |
-| `test_project.py` | Deleting the open project, and what is refused |
+| `test_project.py` | Putting the open project into the Trash, and what is refused |
 | `test_rawcrop.py` | Full-resolution crops of a pass, also while it is being scanned |
 | `test_repair_carried.py` | A repair goes along when frames are added to a film |
 | `test_scanner.py` | The editor's scanner side on a simulated driver and one that notes its calls: order of jobs, frames, eject |
@@ -201,7 +201,7 @@ in the table below: `tooling/test_docs.py` fails when it is missing there.
 |---|---|
 | `test_page.py` | What is where on the editor's page, read from its files; some scripts run in `node` |
 | `test_cut_page.py` | The Cut tab's scripts when answers arrive in the wrong order |
-| `test_page_requests.py` | What the page does when a request fails |
+| `test_page_requests.py` | What the page does when a request fails or its answer comes late; Reset colour |
 | `test_undo_page.py` | The wiring of the one-step undo and of the question before Trim cuts again |
 | `test_uifit.py` | Runs `uifit.mjs` against the editor on a simulated scanner (`OPTISCAN_UI=1`) |
 | `uifit.mjs` | Drives headless Chrome at several window sizes and reports controls and text that do not fit |

@@ -231,6 +231,7 @@ async function loadFrames() {
     waiting = setTimeout(() => { if (shown) loadFrames(); }, 300);
     return;
   }
+  $("ex-delete").hidden = !s?.ready;
   if (!s?.ready) { scan = null; drawFrames(); return; }
   const fresh = !scan || scan.name !== s.name || scan.frames.length !== s.frames.length;
   const before = scan && JSON.stringify([scan.at, scan.frames]);
@@ -380,7 +381,6 @@ async function run(numbers) {
     note(`${out.stopped ? "Stopped: " : ""}${files} file${plural(files)} in ${Math.round(seconds)} s. ${where}${saved}${dust ? `. ${dust}` : ""}`, title);
     $("saved").textContent = `${end}: ${files} file${plural(files)}${dust ? `. ${dust}` : ""}`;
     $("saved").title = title;
-    if (!out.stopped) $("ex-delete").hidden = false;  // an export is done: the temporary project can go
   } catch (e) {
     note(`Export failed: ${e.message}`);
     $("saved").textContent = `Export failed: ${e.message}`;
@@ -400,41 +400,34 @@ $("ex-stop").onclick = async () => {
 };
 
 // ---------- deleting the project: the strip just scanned is temporary ----------
-// Asked inside the page (a dialog): which folder, how large, that it cannot be undone. Keep is the default, and so is
-// closing the question. The app asks the same when its window is closed with a scan open (window.optiscanClosing).
+// Asked inside the page (a dialog): which folder, how large, where it goes. Keep is the default, and so is closing the
+// question. Asked by the button only: until 2026-12-29 closing the window asked it too, and a film scanned a moment ago went.
 const ask = $("project-ask");
 const size = (bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${Math.round(bytes / 1e6)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} kB`);
-let closing = false;  // asked because the app is being closed: whatever is answered, the app closes then
-const quit = () => window.pywebview?.api?.quit?.();
-async function askProject(forClosing) {
-  closing = !!forClosing;
+async function askProject() {
   let info;
   try {
     const r = await fetch("/api/project");
     info = await r.json();
     if (!r.ok) throw new Error(info.error || r.status);
   } catch (e) {
-    if (closing) quit();  // nothing to ask about (no scan open)
-    else { note(`Delete project: ${e.message}`); }
-    return false;
+    note(`Delete project: ${e.message}`);
+    return;
   }
   $("project-ask-error").hidden = true;
   const del = $("project-delete");
-  if (closing && info.earlier) { quit(); return false; }  // a scan opened from the list is kept, without a question
   if (info.exports_inside) {
-    if (closing) { quit(); return false; }  // nothing can be deleted: the app just closes
     $("project-ask-text").textContent = `Exported files lie inside ${info.folder}. Deleting it would delete them too, so it stays. Export into another folder first (Export, Into a folder), or keep the project.`;
     del.hidden = true;
   } else {
-    $("project-ask-text").textContent = `Delete the scan ${info.name} (${size(info.bytes)}) for good? The folder ${info.folder} and everything in it will be removed. This cannot be undone. Exported files in other folders are not touched.`;
+    $("project-ask-text").textContent = `Put the scan ${info.name} (${size(info.bytes)}) into the ${info.trash}? The folder ${info.folder} goes there with everything in it: you can put it back until the ${info.trash} is emptied, and its room on the disk is free only then. Exported files in other folders are not touched.`;
+    del.textContent = `Move to ${info.trash}`;
     del.hidden = false;
   }
   del.dataset.name = info.name;
   ask.showModal();
   $("project-keep").focus();
-  return true;
 }
-ask.addEventListener("close", () => { if (closing && ask.returnValue !== "deleted") quit(); });  // Keep, Esc: kept, and the app closes
 $("project-keep").onclick = () => ask.close("keep");
 $("project-delete").onclick = async () => {
   const del = $("project-delete");
@@ -444,7 +437,6 @@ $("project-delete").onclick = async () => {
     const out = await r.json();
     if (!r.ok) throw new Error(out.error || r.status);
     ask.close("deleted");
-    if (closing) { quit(); return; }
     sessionStorage.removeItem("optiscan-frame-picks");
     sessionStorage.setItem("optiscan-tab", "scan");
     location.reload();  // every window anew, with nothing open
@@ -455,14 +447,21 @@ $("project-delete").onclick = async () => {
     del.disabled = false;
   }
 };
-$("ex-delete").onclick = () => askProject(false);
+$("ex-delete").onclick = askProject;
 
 // ---------- closing the app while the scanner works ----------
 // The window stays open till the scanner is at rest: Api.finish (packaging/optiscan_app.py) stops the job, waits for the
 // frames to be put together and brings the holder out, and what it does is shown here meanwhile.
 // The same with an export or a dust repair at work (/api/work): the app ends with its window, and what is not made yet
 // would be missing. "Close when done" waits for it here, then closes as ever.
+// With nothing at work it closes without a question, and every scan stays.
 const leave = $("closing-ask");
+const quit = () => window.pywebview?.api?.quit?.();
+const SAVES = 3000;  // ms the window waits at most for a correction made a moment ago to be saved
+async function closeNow() {
+  await Promise.race([Promise.resolve(window.optiscanSave?.()).catch(() => {}), new Promise((ok) => setTimeout(ok, SAVES))]);
+  quit();
+}
 const STOPS = ["load", "prepare", "scan", "calibrate"];  // the jobs a Stop ends (Station.cancel); the others run to their end
 let finishing = false, watch = 0;
 let whenDone = false, asked = "";  // closes when the work is done; what the question is about: "scanner" or "work"
@@ -470,7 +469,7 @@ const WORK = { export: "Frames are being exported.", dust: "Dust is being repair
 const working = (s) => (s.work?.export ? WORK.export : s.work?.dust ? WORK.dust : "");
 function tellWork(s) {
   const on = working(s);
-  if (!on && whenDone) { whenDone = false; leave.close(); askProject(true); return; }
+  if (!on && whenDone) { whenDone = false; leave.close(); closeNow(); return; }
   $("closing-ask-text").textContent = !on ? "It is done." : whenDone ? `${on} OptiScan closes when this is done.`
     : `${on} Closing now leaves ${s.work.export ? "the frames not written yet out" : "the rest of the dust as it is"}.`;
   $("closing-go").textContent = on ? "Close when done" : "Close";
@@ -500,7 +499,7 @@ async function askClosing() {
   if (leave.open) return;
   let s;
   try { s = await scannerNow(); } catch { quit(); return; }  // no server to ask: the app closes, and waits for the scanner as it does
-  if (!s.busy && !working(s)) { askProject(true); return; }
+  if (!s.busy && !working(s)) { await closeNow(); return; }
   asked = s.busy ? "scanner" : "work";
   whenDone = false;
   $("closing-go").hidden = false;
@@ -530,7 +529,7 @@ window.optiscanLeaving = () => {  // the app is closing with only a holder in th
   clearInterval(watch);
   watch = setInterval(tellNow, 500);
 };
-window.optiscanClosing = () => { askClosing(); return true; };  // the app's window is closing with a scan open or the scanner at work
+window.optiscanClosing = () => { askClosing(); return true; };  // the app's window is closing with a scan open or something at work
 $("ex-go").onclick = () => run(scan ? scan.frames.filter((f) => ticked.has(f.number)).map((f) => f.number) : []);
 $("ex-add").onclick = () => {
   const now = targets(), used = new Set(now.map((t) => t.format));
