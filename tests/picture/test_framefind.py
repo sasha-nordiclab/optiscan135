@@ -223,6 +223,19 @@ class Drawn(unittest.TestCase):
         found = framefind.find(a_map(mounts, holes=1), negative=False)
         self.assertEqual((found.holder, found.holes, len(found.frames)), (framefind.SLIDES, 1, 4))
 
+    def test_a_first_slide_with_light_at_its_edges_is_not_cut_off_at_the_reach_of_the_tab(self):
+        """Light beside the first slide was taken for the tab, whose search ends 40 mm into the pass (2026-12-29)."""
+        mounts = [(25 + i * 63.0, 25 + i * 63.0 + 34.5, BASE * 0.6) for i in range(4)]
+        m = a_map(mounts, holes=1)
+        a, b, _ = mounts[0]  # its mount sits a little to one side
+        m[round(a * MM) : round(b * MM), round(31.2 * ACROSS) : round(33.5 * ACROSS)] = BASE * 0.4
+        for negative in (True, False):
+            found = framefind.find(m, negative=negative)
+            self.assertEqual((found.holder, found.holes, len(found.frames)), (framefind.SLIDES, 1, 4))
+            for f, (a, b, _) in zip(found.frames, mounts):
+                self.assertAlmostEqual(f.first / MM, a, delta=0.3)
+                self.assertAlmostEqual(f.last / MM, b, delta=0.3)
+
     def test_wide_spaced_openings_without_a_tab_are_taken_for_slides_with_little_confidence(self):
         mounts = [(30 + i * 52.0, 30 + i * 52.0 + 34.5, BASE * 0.3) for i in range(4)]
         found = framefind.find(a_map(mounts, holes=None), negative=False)
@@ -255,6 +268,89 @@ def a_pass(windows, dpi=300):
         for c in range(3):
             data[a + lag[c] : b + lag[c], frames.ACROSS[0] : frames.ACROSS[1], c] = film
     return frames.words(data.tobytes())
+
+
+def slides(which=range(4), first=25.0, dark=250, night=(), dusk=(), light=(), unscanned=()):
+    """Samples of a preview of mounted slides, landscapes at dusk: a bright sky on one side, and a foreground hardly
+    brighter than the holder with some lighter places in it (an owner's four, 2026-12-29)."""
+    rng, mm = np.random.default_rng(5), 300 / 25.4
+    data = np.full((session.pass_lines(300), frames.WIDTH, 3), 60, dtype="<u2")
+    data[: round(5 * mm)] = 65535
+    data[: round(14 * mm), :420] = 65535
+    data[round(7 * mm) : round(12 * mm), 2300:2900] = 65535
+    lag = frames.shift(300)
+    for i in which:
+        a, n = round((first + 63 * i) * mm), round(34.7 * mm)
+        film = dark * rng.uniform(0.7, 1.2, (n, 3260))
+        film[rng.random((n, 3260 // 20)).repeat(20, 1) < 0.3] *= 6
+        film[:, 1900:] = 9000 * rng.uniform(0.6, 1.0, (n, 1360))
+        if i in night:
+            film = 65 * rng.uniform(0.5, 1.5, (n, 3260))
+        if i in dusk:  # a part of it is seen
+            film[: n // 3] = 65 * rng.uniform(0.5, 1.5, (n // 3, 3260))
+        if i in light:
+            film[:] = 65535
+        for c in range(3):
+            data[a + lag[c] : a + lag[c] + n, 1035:4295, c] = film
+        if i in unscanned:
+            data[a - 100 : a + n + 100] = 0
+    return frames.words(data.tobytes())
+
+
+class Slides(unittest.TestCase):
+    def test_slides_with_a_dark_foreground_are_found_whole(self):
+        """The sky alone was taken for the width of the film: every frame was cut to it, and the first one began where the
+        search for the tab ends, 40 mm into the pass."""
+        for which in (range(4), (0,), (1,), (2, 3)):
+            samples = slides(light=set(range(4)) - set(which))
+            for holder in ("slides", "auto"):
+                windows, about = framefind.frame_windows(samples, 300, holder=holder)
+                with self.subTest(which=list(which), holder=holder):
+                    self.assertEqual((len(windows), about["holder"]), (len(which), framefind.SLIDES))
+                    for i, (x0, x1, y0, y1) in zip(which, windows):
+                        self.assertAlmostEqual(x0 * 25.4 / 300, 25 + 63 * i, delta=0.4)
+                        self.assertAlmostEqual(x1 * 25.4 / 300, 25 + 63 * i + 34.7, delta=0.4)
+                        self.assertAlmostEqual(y0, 1035, delta=40)
+                        self.assertAlmostEqual(y1, 4295, delta=40)
+
+    def test_a_slide_too_dark_to_see_is_scanned_at_its_place(self):
+        """A dark slide beside lighter ones was left out of the table of the frames (2026-12-29)."""
+        for night, dusk in (((3,), ()), ((0,), ()), ((1, 2), ()), ((0, 1, 3), ()), ((), (3,)), ((1,), (0,))):
+            samples = slides(night=night, dusk=dusk)
+            for holder in ("slides", "auto"):
+                windows, about = framefind.frame_windows(samples, 300, holder=holder)
+                with self.subTest(night=night, dusk=dusk, holder=holder):
+                    self.assertEqual(len(windows), 4)
+                    for i, (x0, x1, y0, y1) in enumerate(windows):
+                        self.assertLessEqual(x0 * 25.4 / 300, 25 + 63 * i + 0.4)
+                        self.assertGreaterEqual(x1 * 25.4 / 300, 25 + 63 * i + 34.7 - 0.4)
+                        self.assertLess((x1 - x0) * 25.4 / 300, 37.5)
+                    self.assertEqual(sum("too dark" in n for n in about["notes"]), len(night) + len(dusk))
+
+    def test_a_place_without_a_slide_or_not_scanned_is_no_slide(self):
+        for how in ({"light": (2,)}, {"unscanned": (3,)}, {"light": (1, 3)}):
+            left = set(range(4)) - set(*how.values())
+            for holder in ("slides", "auto"):
+                windows, _ = framefind.frame_windows(slides(**how), 300, holder=holder)
+                with self.subTest(how=how, holder=holder):
+                    self.assertEqual([round((w[0] * 25.4 / 300 - 25) / 63) for w in windows], sorted(left))
+
+    def test_no_slide_is_added_where_the_openings_do_not_lie_as_slides_do(self):
+        """Frames of a strip with dark ones between them, and mounts that lie closer in a holder of another make."""
+        for starts in ((25, 101, 177), (30, 82, 134, 186)):
+            m = a_map([(a, a + 35, BASE * 0.6) for a in starts], holes=None)
+            self.assertEqual(len(framefind.find(m, negative=False).frames), len(starts))
+
+    def test_two_frames_of_a_strip_with_dark_ones_between_them_are_no_slides(self):
+        """A strip's frames lie 38 mm apart: five of them are as long as three places of the slide holder."""
+        for steps in (2, 3, 4, 5):
+            for holes in (None, 4):
+                m = a_map([(25, 61, BASE * 0.6), (25 + 38 * steps, 61 + 38 * steps, BASE * 0.6)], holes=holes)
+                found = framefind.find(m, negative=False)
+                with self.subTest(steps=steps, holes=holes):
+                    self.assertEqual(len(found.frames), 2)
+                    if holes == 4:
+                        self.assertEqual(found.holder, framefind.STRIP)
 
 
 class APass(unittest.TestCase):

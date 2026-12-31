@@ -50,6 +50,11 @@ LIT = 0.5            # share of the channel that is lit in a line of an opening
 RIM = 150            # and by at least this above the brightest of the holder beside the channel
 OUTSIDE = 0.05       # share of the columns outside the channel lit in a line of the tab
 TAB_REACH = 40.0     # mm from the start of the pass within which the tab is looked for
+TAB = 16.0           # mm: the tab as seen on the strip holder, its side included, is shorter than this
+LEAST_ACROSS, MOST_ACROSS = 22.0, 26.0  # mm: a channel narrower than the first is looked at again (_film_across), and no film is wider than the second
+RIM_ACROSS = 2.5     # mm at each side of the pass where there is only the holder
+SOME_LINES = 0.12    # a column with film is brighter than the holder in this share of the lines the channel is
+DARK_ACROSS = 3.0    # mm across that may be dark in every picture
 NO_FILM = 0.9        # share of a window of the strip holder that is open light when no film lies in it
 OPEN_LINE = 0.9      # share of the channel at the top of the scale in a line without film
 LEAST_OPENING = 8.0  # mm: a shorter run of film is not an opening
@@ -65,6 +70,10 @@ STANDS_OUT = 1.15    # clear film is at least this much brighter than a usual li
 INNER = 0.1          # share of the channel left out at each side when a line is judged clear (the film's own edge)
 FRAME = 36.0         # mm, a frame of a strip; an opening longer than FRAME * LONG is an open channel
 LONG = 1.5
+SLIDE_PITCH, SLIDE_PLACES = 63.1, 4  # mm from slide to slide in the slide holder, and how many it takes (measured on an owner's scan, 2026-12-29)
+SLIDE_LENGTH = 36.0  # mm: what is scanned of a slide that is not seen (a mount shows 34 to 35)
+SLIDE_SHORT = (25.5, 33.5)  # mm: a slide this long has dark ends that were not seen
+SLIDE_NEAR, SLIDE_PART = 1.5, 14.0  # mm its middle may lie from its place: a slide seen whole, and one of which a part is seen
 STRIP_PITCH = 38.0   # mm from frame to frame of a strip; mounts lie wider
 # mm along the film: half frame, square, full frame, swing lens (58 to 59 by name, 58.4 to 59.6 measured), XPan
 FORMATS = (18.0, 24.0, 36.0, 59.0, 65.0)
@@ -171,6 +180,31 @@ def holder_level(m, c0: int, c1: int, first: float) -> float:
     after = rim[int(len(rim) * 0.2) :]
     dark = float(np.percentile(after, 99))
     return min(first, max(2 * dark, dark + RIM))
+
+
+def _film_across(m, c0: int, c1: int, level: float, mm: float, mm_across: float) -> tuple:
+    """The channel c0..c1 as wide as its film, where it came out narrower than any film (LEAST_ACROSS). A slide's dark
+    foreground is hardly brighter than the holder and along most of the pass there is no slide at all: of four
+    landscapes only the sky was taken for the channel, the frames were cut to it, and the rest of the first slide, lit
+    beside it, for the holder's tab (an owner's slides, 2026-12-29). Here film is whatever is brighter than the holder at
+    the two rims of the pass, in some of the lines after the tab, on both sides of what was found."""
+    columns = m.shape[1]
+    if c1 - c0 >= LEAST_ACROSS * mm_across:
+        return c0, c1
+    body, rim = m[int(TAB * mm) :], max(2, int(RIM_ACROSS * mm_across))
+    if len(body) < LEAST_OPENING * mm or columns < 4 * rim:
+        return c0, c1
+    dark = float(np.percentile(np.concatenate((body[:, :rim], body[:, -rim:]), 1), 99))
+    share = (body > min(level, max(2 * dark, dark + RIM))).mean(0)
+    runs = _runs(share >= SOME_LINES * share[c0:c1].max())
+    joined = []
+    for a, b in runs:  # a line of the picture that is dark in every slide does not end it
+        if joined and a - joined[-1][1] <= DARK_ACROSS * mm_across:
+            joined[-1] = (joined[-1][0], b)
+        else:
+            joined.append((a, b))
+    a, b = next(((a, b) for a, b in joined if a < c1 and b > c0), (c0, c1))
+    return (min(a, c0), max(b, c1)) if b - a <= MOST_ACROSS * mm_across else (c0, c1)
 
 
 def _clear_base(low, openings: list, empty, mm: float) -> tuple:
@@ -336,10 +370,58 @@ def _one_picture(openings: list, empty, mm: float) -> list:
     return out
 
 
-def find(m, along_dpi: float = MAP_DPI, across_dpi: float = MAP_ACROSS, negative: bool = True) -> Finding:
+def _dark_slides(m, result: Finding, mm: float, chosen: bool) -> None:
+    """The slides too dark to be seen, or seen in part, of the slide holder: its four places lie SLIDE_PITCH apart, so one that is seen
+    gives the others. A place without a slide is open light, and one no pass went over has no samples: neither is a
+    slide. Nothing is added where what was seen does not lie as slides do."""
+    frames_seen = result.frames
+    full = SLIDE_LENGTH * mm
+    whole = [f for f in frames_seen if f.last - f.first <= full + 2 * mm]
+    if not whole or len(whole) < len(frames_seen):
+        return
+    if not (chosen or result.holes == SLIDE_HOLES):  # told by the places alone: not where they are a strip's, with dark frames between
+        apart = np.diff([f.first for f in whole]) / mm
+        if not apart.size or all(abs(d - STRIP_PITCH * round(d / STRIP_PITCH)) <= 2 for d in apart):
+            return
+    pitch, near = SLIDE_PITCH * mm, SLIDE_NEAR * mm
+    middle = lambda f: (f.first + f.last) / 2  # noqa: E731  (upright or lying, a picture is in the middle of its mount)
+    # the slide the most others agree with; the longest where they are alike (one seen in part has its middle elsewhere)
+    off = lambda f, a: abs((middle(f) - a + pitch / 2) % pitch - pitch / 2)  # noqa: E731
+    best = max(whole, key=lambda f: (sum(off(o, middle(f)) <= near for o in whole), f.last - f.first))
+    agree = [f for f in whole if off(f, middle(best)) <= near]
+    apart = [f for f in whole if f not in agree]
+    if any(off(f, middle(best)) > SLIDE_PART * mm for f in apart) or len(apart) > len(agree):
+        return
+    first = middle(best) % pitch
+    if first - full / 2 < 0:
+        first += pitch
+    out = []
+    for i in range(SLIDE_PLACES):
+        at = first + i * pitch
+        a, b = round(at - full / 2), round(at + full / 2)
+        if b > len(m) + near:
+            break
+        here = next((f for f in whole if abs(middle(f) - at) < pitch / 2), None)
+        b = min(b, len(m))
+        short = here and SLIDE_SHORT[0] * mm < here.last - here.first < SLIDE_SHORT[1] * mm  # neither an upright picture nor a whole lying one
+        scanned = here and (m[min(a, here.first) : max(b, here.last)].max(1) > 0).mean() >= 0.98
+        if here and (here in agree and not short or not scanned):
+            out.append(here)
+            continue
+        place = m[a:b, result.channel[0] : result.channel[1]]
+        if not here and (any(x < b and y > a for x, y in result.light) or float(np.median(place)) >= TOP or (place.max(1) > 0).mean() < 0.9):
+            continue
+        out.append(Frame(min(a, here.first) if here else a, max(b, here.last) if here else b, *result.channel, "grid", "grid", 0.3))
+        result.notes.append(f"slide {len(out)} is too dark to be seen{' whole' if here else ''}: put at its place in the holder")
+    if len(out) >= len(whole):
+        result.frames = out
+
+
+def find(m, along_dpi: float = MAP_DPI, across_dpi: float = MAP_ACROSS, negative: bool = True, slides: bool = False) -> Finding:
     """The holder and the frames of the map `m` (lines along the holder by columns across, one colour), in lines and
     columns of the map. `negative`: the film's base is its brightest part and the gaps are looked for by it; with
-    False (slide film) a gap is as dark as the holder and ends an opening by itself."""
+    False (slide film) a gap is as dark as the holder and ends an opening by itself. `slides`: the person says it is
+    the holder for mounted slides."""
     m = np.asarray(m, np.float32)
     lines, columns = m.shape
     mm, mm_across = along_dpi / 25.4, across_dpi / 25.4
@@ -356,11 +438,13 @@ def find(m, along_dpi: float = MAP_DPI, across_dpi: float = MAP_ACROSS, negative
         result.notes.append("nothing but the holder")
         return result
     c0, c1 = max(wide, key=lambda r: r[1] - r[0])
+    seen = (c0, c1)  # the lines are judged by what is bright along the pass, the frames are as wide as the film
+    c0, c1 = _film_across(m, c0, c1, level, mm, mm_across)
     result.channel = (c0, c1)
     result.edge_level = level  # the half shadow of the holder's edges is crossed here, as frames.find_windows has it
     result.level = level = holder_level(m, c0, c1, level)
     lit = m > level
-    inside = lit[:, c0:c1].mean(1)
+    inside = lit[:, seen[0] : seen[1]].mean(1)
     rim = np.concatenate((lit[:, : max(0, c0 - 2)], lit[:, c1 + 2 :]), 1)
 
     # The tab: lit beside the channel, near the start.
@@ -373,9 +457,16 @@ def find(m, along_dpi: float = MAP_DPI, across_dpi: float = MAP_ACROSS, negative
             result.holes = sum(1 for cells, edge in _islands(top[:tab]) if not edge and least <= cells <= most)
 
     # Openings: film in the channel. Lines without film (open light from side to side) end one as a bar does.
-    empty = top[:, c0:c1].mean(1) >= OPEN_LINE
+    empty = top[:, seen[0] : seen[1]].mean(1) >= OPEN_LINE
     result.light = _runs(empty)
     film = (inside >= LIT) & ~empty
+    # Film that begins within the tab's reach and runs on past what was taken for the tab, a bar of the holder before it:
+    # the light beside the channel there is its own (a mounted slide lets light by at its edges), and it begins at the bar.
+    # (An owner's first slide at 25 mm was cut off at TAB_REACH, 2026-12-29.)
+    first = next((r for r in _runs(film) if r[0] < tab < r[1]), None)
+    if first and first[0] > 0 and inside[first[0] - 1] < LIT and not empty[first[0] - 1] and first[1] - first[0] >= LEAST_OPENING * mm:
+        tab = first[0]
+        result.holes = sum(1 for cells, edge in _islands(top[:tab]) if not edge and 0.5 * mm * mm_across <= cells <= 80 * mm * mm_across)
     film[:tab] = False
     runs = _runs(film)
     joined = []
@@ -474,13 +565,15 @@ def find(m, along_dpi: float = MAP_DPI, across_dpi: float = MAP_ACROSS, negative
             result.notes.append("the tab is the strip holder's: a panorama holder, or a strip holder with its bars cut")
     elif result.holes == SLIDE_HOLES:
         result.holder, result.holder_confidence = SLIDES, 0.7
-    elif pitch is not None and pitch > STRIP_PITCH + 4:
+    elif pitch is not None and pitch > STRIP_PITCH + 4 and result.holes != STRIP_HOLES:  # those holes are a strip's: frames between are dark
         result.holder, result.holder_confidence = SLIDES, 0.4
         result.notes.append(f"openings {pitch:.1f} mm apart, wider than a strip's {STRIP_PITCH:.0f}")
     else:
         fits = pitch is None or abs(pitch - STRIP_PITCH) <= 2 or abs(pitch % STRIP_PITCH) <= 2
         result.holder = STRIP
         result.holder_confidence = (0.9 if result.holes == STRIP_HOLES else 0.6) if fits else 0.3
+    if slides or result.holder == SLIDES:
+        _dark_slides(m, result, mm, slides)
     return result
 
 
@@ -506,7 +599,7 @@ def _whole(samples, dpi: int, width: int) -> bool:
 
 
 def find_frames(samples, dpi: int = frames.DPI, width: int = frames.WIDTH, negative: bool = True,
-                across_dpi: int | None = None, grid: bool | None = None) -> Finding:
+                across_dpi: int | None = None, grid: bool | None = None, slides: bool = False) -> Finding:
     """The holder and the frames of the pass `samples` (frames.words), in lines after the colour shift and pixels.
     `grid`: the pass is a whole one of the 135 from the home sensor, so the windows of the strip holder have known
     places (None: told by the line count and the width). `across_dpi`: pixels per inch across when the pass is not
@@ -516,7 +609,7 @@ def find_frames(samples, dpi: int = frames.DPI, width: int = frames.WIDTH, negat
     if grid is None:
         grid = ours and _whole(samples, dpi, width)
     m, kl, kp, _ = film_map(samples, dpi, width, across)
-    found = find(m, dpi / kl, across / kp, negative)
+    found = find(m, dpi / kl, across / kp, negative, slides)
     level = found.edge_level or float(frames.THRESHOLD)
     data = np.asarray(samples)
     n = data.size // (width * 3)
@@ -598,7 +691,7 @@ def find_frames(samples, dpi: int = frames.DPI, width: int = frames.WIDTH, negat
 # The editor's use: which windows a pass is cut into and the plan scans, with frames.find_windows where this finds
 # nothing. The person may name the holder (editor.json "holder"): "strip" keeps the fixed windows of the strip holder
 # (the cut before 2026-12-18), "panorama" and "slides" take the frames as found, without the strip holder's grid.
-FINDER = 2  # of the frames found in an open channel; 2 = by the breaks and the lengths they leave (2026-12-26)
+FINDER = 3  # of the frames found without the strip holder's windows; 2 = by the breaks and the lengths they leave (2026-12-26), 3 = dark slides (2026-12-31)
 CHOICES = ("auto", "strip", "panorama", "slides")
 NAMES = {STRIP: "Strip holder", OPEN: "Open holder", SLIDES: "Slide holder", UNKNOWN: "Holder not recognised"}
 CHOSEN_NAMES = {"strip": "Strip holder", "panorama": "Panorama holder", "slides": "Slide holder"}
@@ -670,7 +763,9 @@ def frame_windows(samples, dpi: int = frames.DPI, width: int = frames.WIDTH, hol
     if holder == "strip":
         return grid(known(), "holder", False, ["the strip holder, as chosen: its windows at their known places"])
     try:
-        found = find_frames(samples, dpi, width, negative)
+        found = find_frames(samples, dpi, width, negative and holder != "slides", slides=holder == "slides")
+        if negative and holder == "auto" and found.holder == SLIDES:  # one picture in each mount: no clear film to cut it at
+            found = find_frames(samples, dpi, width, False)
     except Exception as e:  # the finder is new: a pass it cannot read is cut as before
         return grid(known(), "grid", True, [f"the frame finder failed ({type(e).__name__}: {e})"])
     if found.fallback or not found.frames:

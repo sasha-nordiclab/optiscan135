@@ -34,6 +34,10 @@ Tried on stored scans and on models of the scanners; none of this has run on a s
   Found by sipkewoudstra.
 - **OptiScan: a pass that began without light is not dropped** (135i). After a turn the first lines of a pass can come nearly dark; over an
   empty window of the holder that was taken for a pass that clips, and the whole pass was left out of the frame. Measured by sipkewoudstra.
+- **Mounted slides: a dark one is not left out, and dark ones are not cut** (issue 49). Of slides with a dark foreground only the sky was taken for
+  film, so the frames were cut to it and the first one lost its beginning; a slide too dark to be seen was no frame at all. The frames now
+  have the width of the film, and a slide that cannot be seen is put at its place in the holder, which the others give. When none of the slides
+  can be seen there is nothing to go by. The places are measured on one owner's holder. Reported, and written for their own version, by schabert68.
 
 ## 0.3.6 (2026-12-27)
 
