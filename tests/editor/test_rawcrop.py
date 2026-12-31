@@ -1,6 +1,7 @@
 """Raw crops: Station.raw_lines over simulated jobs (a plain scan, a frames job) and the endpoint's arithmetic
 (Scan.raw_crop against the raw table picture, crop_window's clamping and size limit). No scanner, no USB."""
 
+import json
 import tempfile
 import time
 import unittest
@@ -9,8 +10,10 @@ from unittest import mock
 
 import numpy as np
 
+from app.scanning import livepicture
 from app.scans import openscan
 from optiscan.film import frames
+from optiscan.picture import wide
 from optiscan.plustek.chip import session
 from tests.editor import test_scanner  # the module, not its test classes: they would be collected here a second time
 from tests.editor.test_scanner import LINES, OPTS, Base, wait
@@ -215,6 +218,39 @@ class Window(unittest.TestCase):
         for bad in (0, 3, 16):
             with self.assertRaises(ValueError):
                 openscan.crop_window(0, 0, 10, 10, bad, 5000, 5184)
+
+
+class RoughAndSharp(unittest.TestCase):
+    """The rough picture of a pass under way and the crops that lie on it are of one light."""
+
+    def test_the_rows_of_both_sensor_rows_get_the_levels_the_crops_have(self):
+        wide_pixels, n = 2 * W, 40
+        light = np.linspace(4000, 30000, wide_pixels * 3).reshape(wide_pixels, 3)
+        dark = 500 + 300 * (np.arange(wide_pixels) % 2)[:, None] * np.ones(3)
+        line = (light + dark).astype("<u2")
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            for name, block in (("dark lines", dark), ("dark lines, exposure 12", dark), ("white lines", dark + 40000)):
+                (out / wide.file_name(name)).write_bytes(np.repeat(block.astype("<u2")[None], 64, 0).tobytes())
+            kinds = {"1": {"dark": "dark lines", "targets": [60000] * 3}, "12": {"dark": "dark lines, exposure 12", "targets": [5000] * 3}}
+            (out / "sensor.json").write_text(json.dumps({"line_pixels": wide_pixels, "dpi": 3600, "exposure": 1, "dark": "dark lines",
+                                                         "dark_white": "dark lines", "white": "white lines", "targets": [60000] * 3, "by_exposure": kinds}))
+            data = np.repeat(line[None], n, 0).tobytes()
+            (out / "frame-1-sensor.raw").write_bytes(data)
+            live = livepicture.LivePicture()
+            live._line_bytes = wide_pixels * 6
+            live._raw = {"kind": "frames", "out": out, "wide": True, "joined": False, "whole": n, "width": W, "dpi": 3600, "got": [n], "kept": None,
+                         "sensor_bytes": wide_pixels * 6, "levels_in": [out], "levels": {},
+                         "passes": [{"pass_of_frame": 0, "at_line": 0, "lines": n, "exposure": 2}]}
+            live._made = 2
+            live._on_data(data, livepicture.strip_step(3600), False)
+            crop = live.raw_window(0, n)[0]
+            fine = live.strip_rows(fine=True)[1]
+            self.assertTrue(np.array_equal(fine[1], crop[livepicture.fine_step(3600), :: livepicture.FINE_PIXELS]))
+            self.assertGreater(int(np.abs(fine[1].astype(int) - livepicture.thin(line, livepicture.FINE_PIXELS)).max()), 1000)
+            live._rows, live._fine, live._lines, live._made = [], [], 0, None  # not known what the pass is made with: as the sensor gave it
+            live._on_data(data, livepicture.strip_step(3600), False)
+            self.assertTrue(np.array_equal(live.strip_rows(fine=True)[1][1], livepicture.thin(line, livepicture.FINE_PIXELS)))
 
 
 class LiveColours(unittest.TestCase):

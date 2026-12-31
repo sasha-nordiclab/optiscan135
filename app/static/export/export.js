@@ -127,7 +127,7 @@ function drawTargets() {
       + `<div class="about"${t.format === "tiff-pack" ? "" : " hidden"} title="Any program shows the finished picture (16 bit, sRGB, dust repaired). Inside the same file lie the scanner's data of the whole shot, untouched, its infrared picture where the scanner has one, the places the dust repair painted and every setting of the frame. Open a scan… › TIFF Pack… opens the file again, and colour, crop and dust can be redone. A frame of 135 film at 3600 dpi or more takes 100 to 250 MB">The finished picture, with the raw scan and the settings inside. OptiScan opens it again</div>`
       + `<div class="ig"${t.format === "instagram" ? "" : " hidden"}>`
       + `<div class="row"><span class="lab">Fit</span><span class="seg fit" title="What is done with a frame that is not 4:5">${Object.entries(FITS).map(([v, n]) => `<button data-v="${v}" title="${FIT_TITLES[v]}"${v === t.fit ? ' class="on"' : ""}>${n}</button>`).join("")}</span></div>`
-      + `<div class="row"><span class="lab">Border</span><label title="Border: a margin round the picture on all four sides, in per cent of its shorter side (0 to 20)"><input type="number" class="margin" min="0" max="20" step="0.5" value="${t.margin}"> %</label>`
+      + `<div class="row"><span class="lab">Border</span><input type="range" class="margin-bar" min="0" max="20" step="0.5" value="${t.margin}" title="Border: a margin round the picture on all four sides, in per cent of its shorter side"><label title="Border: a margin round the picture on all four sides, in per cent of its shorter side (0 to 20)"><input type="number" class="margin" min="0" max="20" step="0.5" value="${t.margin}"> %</label>`
       + `<span class="seg quick"><button data-m="5" title="A border of 5 %">5</button><button data-m="10" title="A border of 10 %">10</button></span></div>`
       + `<div class="row"><span class="lab">Colour</span><span class="seg colour" title="The colour of the border and of the padding">${Object.entries(COLOURS).map(([v, n]) => `<button data-v="${v}"${v === t.colour ? ' class="on"' : ""}>${n}</button>`).join("")}</span></div></div>`;
     const change = (part) => { const now = targets(); now[i] = { ...now[i], ...part }; keep(now); drawTargets(); };
@@ -138,7 +138,20 @@ function drawTargets() {
     el.querySelectorAll(".fit button").forEach((b) => (b.onclick = () => change({ fit: b.dataset.v })));
     el.querySelectorAll(".colour button").forEach((b) => (b.onclick = () => change({ colour: b.dataset.v })));
     el.querySelectorAll(".quick button").forEach((b) => (b.onclick = () => change({ margin: +b.dataset.m })));
-    el.querySelector(".margin").onchange = (e) => change({ margin: Math.min(20, Math.max(0, +e.target.value || 0)) });
+    // The border follows the hand: nothing here is built anew while it moves, so the slider and the number keep the keys and the mouse.
+    const bar = el.querySelector(".margin-bar"), number = el.querySelector(".margin");
+    const border = (from, other) => {
+      const now = targets(), margin = Math.min(20, Math.max(0, +from.value || 0));
+      now[i] = { ...now[i], margin };
+      other.value = margin;
+      focus = i;
+      keep(now);
+      drawBorder(now[i]);
+    };
+    bar.oninput = () => border(bar, number);
+    number.oninput = () => border(number, bar);
+    number.onchange = () => (number.value = bar.value);  // what was typed beyond 0 to 20
+    bar.onpointerenter = number.onfocus = () => bareFrame();
     el.addEventListener("pointerdown", () => { if (focus !== i) { focus = i; schedulePreview(); } });
     el.querySelector(".del").onclick = () => { const now = targets(); now.splice(i, 1); keep(now); drawTargets(); };
     box.append(el);
@@ -172,6 +185,64 @@ function schedulePreview(now) {
   clearTimeout(previewTimer);
   previewTimer = setTimeout(drawPreview, now ? 0 : 350);
 }
+// The border while it is moved: the frame without one, asked for once, laid out here as the export lays it out. 350 ms after
+// the last move the picture made by the export takes its place (drawPreview).
+const POST = [1080, 1350];  // INSTAGRAM of optiscan/picture/develop.py
+// Where a frame of w x h goes in the post: the size of the post, the place of the picture, the part of the frame shown (instagram_image).
+function postOf(w, h, fit, margin) {
+  const k = margin / 100, [W, H] = POST;
+  if (fit === "none") {
+    const edge = 2 * k * Math.min(w, h), s = Math.min(W / (w + edge), H / (h + edge)), m = k * Math.min(w, h) * s;
+    return { size: [w * s + 2 * m, h * s + 2 * m], at: [m, m, w * s, h * s], cut: [0, 0, w, h] };
+  }
+  if (h * W <= H * w) {
+    const m = k * Math.min(W, h * W / w), iw = W - 2 * m, ih = iw * h / w;
+    return { size: [W, ih + 2 * m], at: [m, m, iw, ih], cut: [0, 0, w, h] };
+  }
+  const m = k * W, iw = W - 2 * m, ih = H - 2 * m;
+  if (fit === "crop") {
+    const s = Math.max(iw / w, ih / h);
+    return { size: [W, H], at: [m, m, iw, ih], cut: [(w - iw / s) / 2, (h - ih / s) / 2, iw / s, ih / s] };
+  }
+  const s = Math.min(iw / w, ih / h);
+  return { size: [W, H], at: [(W - w * s) / 2, (H - h * s) / 2, w * s, h * s], cut: [0, 0, w, h] };
+}
+let bare = { key: "", img: null }, moving = null;  // the frame without a border; the target whose border is moved
+const paneSize = () => { const p = $("ex-preview-box"), dpr = window.devicePixelRatio || 1; return [p.clientWidth * dpr, p.clientHeight * dpr]; };
+function bareFrame() {
+  const n = shownFrame(), key = scan && n ? `${scan.name}/${scan.at}/${n}` : "";
+  if (!key || bare.key === key) return;
+  const mine = (bare = { key, img: null }), img = new Image();
+  img.src = `/api/export/preview?${new URLSearchParams({ frame: n, size: Math.max(ROUGH, Math.ceil(Math.max(...paneSize()))), format: "jpeg", v: scan.at })}`;
+  img.decode().then(() => { mine.img = img; if (bare === mine && moving) paintBorder(); }, () => { if (bare === mine) bare = { key: "", img: null }; });
+}
+function drawBorder(t) {
+  previewSeq += 1;  // an answer on its way is of a border that is over
+  zoomed = false;
+  $("ex-preview").classList.remove("zoom");
+  moving = t;
+  bareFrame();
+  paintBorder();
+  schedulePreview();
+}
+function paintBorder() {
+  const { img, key } = bare, canvas = $("ex-preview-live"), t = moving;
+  if (!img || !scan || key !== `${scan.name}/${scan.at}/${shownFrame()}`) return;
+  const { size, at, cut } = postOf(img.naturalWidth, img.naturalHeight, t.fit, t.margin), [pw, ph] = paneSize(), f = Math.min(pw / size[0], ph / size[1]);
+  canvas.width = Math.max(1, Math.round(size[0] * f));
+  canvas.height = Math.max(1, Math.round(size[1] * f));
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = t.colour === "black" ? "#000" : "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, ...cut, ...at.map((v) => v * f));
+  canvas.hidden = false;
+  $("ex-preview-img").hidden = true;
+}
+function endBorder() {
+  moving = null;
+  $("ex-preview-live").hidden = true;
+  $("ex-preview-img").hidden = false;
+}
 function setPicture(src, mine) {  // mine: an object URL, freed when the next picture takes its place
   const img = $("ex-preview-img");
   if (img.dataset.url) URL.revokeObjectURL(img.dataset.url);
@@ -195,6 +266,7 @@ async function drawPreview() {
   if (previewOf !== key) {  // another frame: its small picture until the renders come
     previewOf = key;
     drawn = "";
+    endBorder();
     setPicture(`/api/frame/${n}/thumb.jpg?v=${scan.at}`);
   }
   const again = drawn === want;
@@ -203,7 +275,7 @@ async function drawPreview() {
     const screen = Math.ceil(Math.max(pane.clientWidth, pane.clientHeight) * (window.devicePixelRatio || 1));
     let dust = null;
     const sizes = zoomed ? [0] : [Math.max(ROUGH, screen)];
-    if (!again && (zoomed || screen > ROUGH)) sizes.unshift(ROUGH);
+    if (!again && !moving && (zoomed || screen > ROUGH)) sizes.unshift(ROUGH);
     for (const size of sizes) {
       if (!again || !size) caption(size === ROUGH ? "…" : size ? ", sharpening…" : ", loading the full size…");
       const r = await fetch(`/api/export/preview?${new URLSearchParams({ frame: n, size, ...options(t) })}`);
@@ -214,6 +286,11 @@ async function drawPreview() {
       if (seq !== previewSeq) { URL.revokeObjectURL(url); return; }
       setPicture(url, true);
       drawn = want;
+      if (moving) {  // the exact picture takes the place of the drawn one when it can be shown
+        await $("ex-preview-img").decode().catch(() => {});
+        if (seq !== previewSeq) return;
+        endBorder();
+      }
       if (!size) {  // the full size: shown pixel for pixel, the place clicked in the middle
         await $("ex-preview-img").decode().catch(() => {});
         if (seq !== previewSeq) return;
@@ -618,7 +695,9 @@ const look = () => {
   shown = now;
 };
 new MutationObserver(look).observe(app, { attributes: true, attributeFilter: ["class"] });
-window.addEventListener("optiscan:opened", () => { if (scan) scan.at = Date.now(); if (shown) loadFrames(); });
+// "optiscan:cut": as many frames as before, cut or trimmed anew (cut.js). It comes when the server has the new cut, also after this window was
+// opened: the pictures are asked for once more, as another version of them.
+for (const name of ["optiscan:opened", "optiscan:cut"]) window.addEventListener(name, () => { if (scan) scan.at = Date.now(); if (shown) loadFrames(); });
 drawTargets();
 count();
 look();  // the page may open on this window (tabs.js keeps the window of the last visit)

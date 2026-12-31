@@ -58,7 +58,7 @@
         <button data-mode="check" title="The same pieces after Repair, to judge the result (R)">Check</button>
       </div>
       <div id="what" class="text note"></div>
-      <div class="row only-pieces" title="The pieces of the frame, left to right and top to bottom. ✓: looked through">
+      <div class="row only-pieces" title="The pieces of the frame, left to right and top to bottom; the arrow keys go to the one beside, above or below. ✓: looked through">
         <button id="back" title="The piece before (Left arrow, Backspace)" aria-label="The piece before">◀</button>
         <span id="piece"></span>
         <button id="next" title="The next piece; while marking, the piece left behind counts as checked (Right arrow, Enter)" aria-label="The next piece">▶</button>
@@ -96,6 +96,7 @@
       <h2>Repair</h2>
       <div id="preview-only" class="text note preview-only" hidden title="The open scan is the quick, small pass that finds the frames. Marks and repairs made here are of the small picture and do not go over to the scan">Preview only: not scanned at full size yet. Marks stay with the preview.</div>
       <div class="row"><button id="repair" class="big" title="Replace everything marked in this frame. The view stays as it is; Check shows the repaired pieces one by one">Repair this frame</button><button id="repair-all" class="big" hidden title="Repair every frame of this scan that has marks not repaired yet, one after another">All frames</button><button id="stop" class="big" hidden title="End the repair: the frame at work stays as it was, the marks too; frames repaired before it stay repaired. Pressed again, Repair goes on from the pieces already made">Stop</button></div>
+      <div class="row only-pieces"><button id="repair-piece" class="big" title="Replace what is marked in this piece only (P). Pieces repaired before stay repaired, the marks of the others wait for theirs. The export repairs all that is marked">Repair this piece</button></div>
       <div id="bar" hidden><i></i></div>
       <div id="repair-note" class="text note"></div>
       <div id="marks-aside" class="text note"></div>
@@ -171,6 +172,7 @@ function touches(m, b) { if (m.loop) { const xs = m.points.map(p => p[0]), ys = 
     return Math.min(...xs) < b[2] && Math.max(...xs) > b[0] && Math.min(...ys) < b[3] && Math.max(...ys) > b[1]; }
   return m.points.some(p => p[0] > b[0] - m.r && p[0] < b[2] + m.r && p[1] > b[1] - m.r && p[1] < b[3] + m.r); }
 const marked = b => marks.some(m => touches(m, b));
+const mendedIn = b => repairedOf ? marks.some(m => inRepair(m) && touches(m, b)) : marked(b);  // a piece with something to judge: only some may be repaired
 const same = (a, b) => a.every((v, i) => v == b[i]);
 function piece() { const p = pieces(); return mode == 'whole' || !p.length ? null : p[Math.min(ti, p.length - 1)]; }
 function showPiece() { const b = piece(); if (b) fitBox(b, .97); else draw(); }
@@ -178,16 +180,18 @@ function verdict(b) { const v = review.find(v => same(v.box, b)); return v ? v.v
 function setMode(m) { if (m == 'check' && !repaired) { note = 'Nothing is repaired in this frame yet: press Repair.'; draw(); return; }
   const from = mode; mode = m; note = ''; fresh = false; app.className = 'v-' + m;
   if (m == 'mark' && from == 'whole') { const p = pieces(), first = p.findIndex(b => !checked.some(k => same(k, b))); ti = first < 0 ? 0 : first; }
-  if (m == 'check' && from == 'whole') { const p = pieces(), first = p.findIndex(b => marked(b) && !verdict(b)); ti = first < 0 ? Math.max(0, p.findIndex(marked)) : first; }
+  if (m == 'check' && from == 'whole') { const p = pieces(), first = p.findIndex(b => mendedIn(b) && !verdict(b)); ti = first < 0 ? Math.max(0, p.findIndex(mendedIn)) : first; }
   show(); m == 'whole' ? fit() : showPiece(); }
 function go(d) { const p = pieces(); if (mode == 'whole' || !p.length) return;
   if (d > 0 && mode == 'mark' && !checked.some(k => same(k, p[ti]))) change(marks, checked.concat([p[ti]]));
   if (ti + d >= p.length) { note = mode == 'mark' ? 'That was the last piece: press Repair.' : 'That was the last piece.'; draw(); return; }
   note = ''; ti = Math.max(0, ti + d); showPiece(); }
+// Up and down: the piece above or below; at the edge of the frame it stays. (Left and right go on in the next row: go.)
+function goRow(d) { const by = d * Math.ceil((picture?.width || 1) / TILE[0]); if (pieces()[ti + by]) go(by); }
 function judge(v) { const b = piece(), p = pieces(); if (mode != 'check' || !b) return;
   change(marks, checked, review.filter(x => !same(x.box, b)).concat([{ box: b, verdict: v }]));
   if (v == 'bad') { note = 'Mark what is wrong here, then press Repair.'; draw(); return; }
-  const next = p.findIndex((q, i) => i > ti && marked(q));          // on to the next piece that had something to repair
+  const next = p.findIndex((q, i) => i > ti && mendedIn(q));          // on to the next piece that had something to repair
   if (next < 0) { note = 'That was the last repaired piece.'; draw(); } else { note = ''; ti = next; showPiece(); } }
 
 // ---- drawing ----
@@ -220,7 +224,7 @@ function draw() {
   const things = marks.some(toRemove); $('remove-row').hidden = !things && (kind != 'object' || erase); $('remove').disabled = held || small() || !things; $('remove').classList.toggle('primary', things);
   $('hide').textContent = mode == 'check' || fresh ? 'Show marks' : 'Hide marks';
   const st = since(); $('repair').classList.toggle('primary', !things && (st ? st.stale : marks.length > 0));  // the next step only while there is something to repair
-  $('busy').hidden = !frame || !!picture || failed; tick();
+  $('repair-piece').disabled = held || small() || !b || !marked(b); $('busy').hidden = !frame || !!picture || failed; tick();
   if (!shown || !d) { g.fillStyle = '#bbb'; g.font = `${15 * devicePixelRatio}px -apple-system, sans-serif`; g.textAlign = 'center';
     if (failed || !frame || performance.now() - openedAt > 400) g.fillText(finding ? 'Finding dust in infrared…' : failed ? note : frame ? `Opening frame ${lab(frame)}… (about 15 seconds the first time)` : note, c.width / 2, c.height / 2); $('state').textContent = ''; $('badge').textContent = ''; return; }
   const after = (mode == 'check' || fresh) && repaired && !aDown, pieced = !after && frame == mendedOf ? mended.filter(q => q.img) : [];
@@ -262,7 +266,7 @@ function draw() {
     if (!erasing()) { g.beginPath(); g.arc(mouse[0], mouse[1], Math.max(edge + 4 / zoom, 11 / zoom), 0, 7);  // the kind of the brush, as a ring of its colour round the white one: never so small that it is lost among the marks
       g.lineWidth = 2 / zoom; g.strokeStyle = `rgb(${COLOUR[kind]})`; g.stroke(); } }
   const n = { dust: 0, scratch: 0, object: 0 }; marks.forEach(m => n[m.kind]++);
-  $('badge').textContent = `Frame ${lab(frame)}` + (b ? ` · piece ${at} of ${p.length}` : '') + (mode == 'check' ? (aDown ? ' · BEFORE the repair' : ' · AFTER the repair') + (b && !marked(b) ? ' · nothing was marked here' : '')
+  $('badge').textContent = `Frame ${lab(frame)}` + (b ? ` · piece ${at} of ${p.length}` : '') + (mode == 'check' ? (aDown ? ' · BEFORE the repair' : ' · AFTER the repair') + (b && !marked(b) ? ' · nothing was marked here' : b && !mendedIn(b) ? ' · this piece is not repaired yet' : '')
     : fresh ? (aDown ? ' · BEFORE the repair' : ' · AFTER the repair') : picture ? ' · as it is developed now' : failed ? '' : ' · a quick picture: the frame is being developed…' + (finding ? ' · finding dust in infrared…' : ''));
   $('state').textContent = (note ? note + '   ' : '') + (picture || failed ? '' : 'Marking starts when the developed frame is there.   ') + `${n.dust} dust, ${n.scratch} ${n.scratch == 1 ? 'scratch' : 'scratches'}${n.object ? `, ${n.object} object${n.object == 1 ? '' : 's'}` : ''} · ${Math.round(zoom / devicePixelRatio * 100)} %` + (saving ? ' · saving…' : '');
   const ir = marks.filter(m => m.ir).length;
@@ -271,6 +275,7 @@ function draw() {
   $('repair-note').textContent = job && job.running && job.what == 'infrared' ? 'Waiting for the infrared picture…' : job && job.running ? going()[1]
     : !marks.length ? 'Nothing is marked in this frame yet.' : !repairedInfo ? `${some(marks.length)}, not repaired yet.`
     : st.unknown ? 'The marks were changed after the repair: press Repair again.'
+    : st.fresh && !st.gone && repairedInfo.which ? `${some(repairedOf.size)} repaired, ${st.fresh} not yet: Repair this frame does them all.`
     : st.stale ? `Repaired with ${some(repairedInfo.marks)}; since then ${[st.fresh ? st.fresh + ' made' : '', st.gone ? st.gone + ' rubbed out' : ''].filter(Boolean).join(' and ')}: press Repair again.` : `Repaired with ${some(repairedInfo.marks)}.`
       + (repairedInfo.idle ? ` ${repairedInfo.idle} of them, from the infrared picture, changed nothing: the picture shows no dust there. Mark by hand what you still see.` : '');
   clearTimeout(keeping); keeping = setTimeout(remember, 250);
@@ -363,7 +368,7 @@ async function open(n) { const turn = ++opening; openedAt = performance.now(); s
   finding = !!info.infrared; draw();  // the marks of a frame of a 135i scan are found in its infrared picture when they are first asked for
   const kept = await get('marks/' + n).catch(() => ({ error: 'the editor did not answer' })); if (turn != opening) return;
   if (kept.error) { finding = false; failed = true; note = 'The marks of this frame could not be read: ' + kept.error + '. Open the frame again.'; draw(); return; }
-  finding = false; marks = kept.marks; checked = kept.checked; review = kept.review; repairedInfo = kept.repaired; repairedOf = repairedInfo && repairedInfo.current !== false ? new Set(marks) : null; removed = takenOut(marks);
+  finding = false; marks = kept.marks; checked = kept.checked; review = kept.review; repairedInfo = kept.repaired; repairedOf = madeOf(marks); removed = takenOut(marks);
   if (kept.infrared_bw) note = 'Black and white film: silver is as dark in infrared as dust, so nothing was put in from the infrared picture. For chromogenic film (developed in C-41) press Redo from infrared.';
   if (kept.infrared != null) note = `${kept.infrared} marks were put in from the infrared picture: rub out what is not dust, add what is missing, then Repair.`;
   if (kept.infrared_error) note = 'The infrared picture could not be read: ' + kept.infrared_error;
@@ -398,17 +403,18 @@ const sayKind = () => { const el = $('preview-only'); el.hidden = !info.preview 
   if (!(job && job.running)) lock(false); };
 const stoppable = v => { $('repair').hidden = v; $('repair-all').hidden = v || info.frames < 2; $('stop').hidden = !v; $('stop').disabled = false; };
 async function stop() { $('stop').disabled = true; await fetch(API + 'stop', { method: 'POST' }).catch(() => { $('stop').disabled = false; }); }
-async function repair() { if (job && job.running) return; if (!marks.length) { note = 'Nothing is marked in this frame.'; draw(); return; }
+async function repair(box) { if (job && job.running) return; if (!marks.length) { note = 'Nothing is marked in this frame.'; draw(); return; }
   asOne(); const n = frame; lock(true);  // before the answer: a second press starts nothing
   await sending;  // the repair is of the marks the editor keeps: the last change is there first
-  const a = await fetch(ours('repair/' + n), { method: 'POST' }).then(r => r.json()).catch(() => ({ error: 'The editor did not answer.' }));
+  const a = await fetch(ours('repair/' + n), { method: 'POST', ...(box ? { body: JSON.stringify({ box }) } : {}) }).then(r => r.json()).catch(() => ({ error: 'The editor did not answer.' }));
   if (a.error) { lock(false); note = a.error; draw(); return; }
-  note = ''; job = { what: 'repair', frame: n, running: true, done: 0, total: 0, step: '', got: performance.now() }; follow(n); }
+  note = ''; job = { what: 'repair', frame: n, box, running: true, done: 0, total: 0, step: '', got: performance.now() }; follow(n); }
 // The strokes painted over a thing are one step of Undo once it is taken out, and what else was marked between them stays.
 function asOne() { const old = new Set(history[0]?.[0]), now = new Set(marks.filter(m => toRemove(m) && !old.has(m))); if (!now.size || !history.length) return;
   while (history.length > 1 && history[history.length - 1][0].some(m => now.has(m))) history.pop();
   const rest = marks.filter(m => !now.has(m)), top = history[history.length - 1][0]; if (rest.length != top.length || rest.some((m, i) => m !== top[i])) history.push([rest, checked, review]);
   undone = []; }
+function repairPiece() { const b = piece(); if (held || small() || !b) return; if (!marked(b)) { note = 'Nothing is marked in this piece.'; draw(); return; } repair(b); }
 function remove() { if (!held && !small() && marks.some(toRemove)) repair(); }
 async function repairAll() { if (job && job.running) return; asOne(); lock(true); await sending;
   const a = await fetch(ours('repair'), { method: 'POST' }).then(r => r.json()).catch(() => ({ error: 'The editor did not answer.' }));
@@ -416,7 +422,8 @@ async function repairAll() { if (job && job.running) return; asOne(); lock(true)
   note = ''; job = { what: 'repair', frame: a.started[0], queue: a.started, turn: 0, repaired: [], running: true, done: 0, total: 0, step: '', got: performance.now() }; follow(a.started[0]); }
 // The repair to its end, of frame n or of all frames from n on: one just started, or one found on its way when the page is loaded.
 async function follow(n) { lock(true); stoppable(true); let told = (job.repaired || []).length; const all = job.queue?.length > 0;
-  const begin = k => { n = k; if (n == frame) fresh = false; mended = []; mendedOf = n; mendedMarks = new Set(n == frame ? marks : []); draw(); };
+  const inJob = () => job.box ? marks.filter(m => inRepair(m) || touches(m, job.box)) : marks;  // the marks it is of: all, or with a piece those in it and those repaired before
+  const begin = k => { n = k; if (n == frame) fresh = false; mended = []; mendedOf = n; mendedMarks = new Set(n == frame ? inJob() : []); draw(); };
   begin(n);
   const clock = setInterval(tick, 100);
   while (job.running) { await new Promise(f => setTimeout(f, 400)); try { const now = await get('repair'); if (now.running === undefined) continue; job = now; } catch { continue; }  // no answer, or no scan open for a moment: asked again, the repair goes on behind
@@ -424,7 +431,7 @@ async function follow(n) { lock(true); stoppable(true); let told = (job.repaired
     if (all && job.repaired.length > told) { const ready = job.repaired.slice(told); told = job.repaired.length;
       await refresh(); if (ready.includes(frame)) await shown(frame).catch(() => {}); }  // before the pieces of the next frame: this one's stay until its repaired picture is there
     if (job.running && job.frame != n) begin(job.frame);
-    if (!mendedMarks.size && frame == n) mendedMarks = new Set(marks);  // found on its way, or opened meanwhile: the marks came after it
+    if (!mendedMarks.size && frame == n) mendedMarks = new Set(inJob());  // found on its way, or opened meanwhile: the marks came after it
     if (job.what == 'repair' && job.frame == n) (job.boxes || []).forEach((box, i) => { if (mended[i] || frame != n) return;  // what a piece put in, as soon as it is there
       const q = mended[i] = { box, img: null }; load(`${API}piece/${n}.${i + 1}.png`).then(img => { q.img = img; soon(); }).catch(() => {}); });
     draw(); }
@@ -436,14 +443,16 @@ async function follow(n) { lock(true); stoppable(true); let told = (job.repaired
 // Frame n was repaired. When it is the one that is open, the view stays where the person has it, with the repaired places in it until
 // they choose a view (`fresh`); Check is theirs to press. Another opening shows its repair itself.
 const takenOut = of => new Set((repairedInfo?.removed || []).map(i => of[i]).filter(Boolean));
+const madeOf = of => !repairedInfo ? null : repairedInfo.current !== false ? new Set(of)  // the marks among `of` that the repair was made of; null when some of its marks are no longer there
+  : repairedInfo.which?.length == repairedInfo.marks ? new Set(repairedInfo.which.map(i => of[i])) : null;
 async function shown(n) { const turn = opening; if (frame != n) return;
   await sending; if (turn != opening) return;
   const were = marks;
   const kept = await get('marks/' + n); if (turn != opening) return;
   const after = await load(API + 'repaired/' + n + '.jpg?' + Date.now()); if (turn != opening) return;
   mended = []; review = kept.review; repairedInfo = kept.repaired; repaired = after;
-  repairedOf = !repairedInfo ? null : repairedInfo.current !== false ? new Set(were) : were.some(m => mendedMarks.has(m)) ? new Set(mendedMarks) : null; removed = takenOut(were);
-  if (mode != 'check') { fresh = true; note = repairedOf && [...repairedOf].some(m => m.kind == 'object') ? 'Removed. The export writes the frame like this; Edit shows it without repairs.' : 'Repaired: Check shows it piece by piece.'; } draw(); }
+  repairedOf = madeOf(were) || !repairedInfo ? madeOf(were) : were.some(m => mendedMarks.has(m)) ? new Set(mendedMarks) : null; removed = takenOut(were);
+  if (mode != 'check') { fresh = true; note = repairedOf && [...repairedOf].some(m => m.kind == 'object') ? 'Removed. The export writes the frame like this; Edit shows it without repairs.' : repairedOf && marks.some(m => !repairedOf.has(m)) ? 'Repaired. The marks not repaired yet are shown.' : 'Repaired: Check shows it piece by piece.'; } draw(); }
 // What became of a repair of all frames, in words.
 function summary(j) { const k = j.repaired.length, of = j.queue.length, f = n => `${n} frame${n == 1 ? '' : 's'}`;
   const parts = [j.stopped ? `The repair was stopped: ${k} of ${f(of)} ${k == 1 ? 'is' : 'are'} repaired, the others are as they were.` : j.error ? `The repair failed after ${k} of ${f(of)}: ${j.error}.` : `${f(k)} repaired.`];
@@ -485,13 +494,16 @@ function show() { document.querySelectorAll('[data-kind]').forEach(b => b.classL
   document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode == mode));
   $('erase').classList.toggle('on', erase); $('tool').textContent = TOOL[erase ? 'erase' : kind]; draw(); }
 function size(k) { r = Math.max(1, Math.min(200, Math.round(r * k) == r ? r + Math.sign(k - 1) : Math.round(r * k))); draw(); }
-function step(dx, dy) { ox -= dx * c.width * .8; oy -= dy * c.height * .8; draw(); }
+// The whole frame, enlarged: on by most of the window, up to its edge and no further. What fits the window stays.
+function step(dx, dy) { const d = dims(); if (!d) return;
+  const along = (o, by, room, size) => size <= room + 1 ? o : Math.min(0, Math.max(room - size, o - by * room * .8));
+  if (dx) ox = along(ox, dx, c.width, d[0] * zoom); if (dy) oy = along(oy, dy, c.height, d[1] * zoom); draw(); }
 function hold(id, set) { $(id).onpointerdown = () => { set(true); draw(); }; $(id).onpointerup = $(id).onpointerleave = () => { set(false); draw(); }; }
 document.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => setKind(b.dataset.kind));
 document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
 $('erase').onclick = () => { erase = !erase; show(); };
 $('smaller').onclick = () => size(1 / 1.25); $('larger').onclick = () => size(1.25);
-$('undo').onclick = undo; $('repair').onclick = repair; $('remove').onclick = remove; $('repair-all').onclick = repairAll; $('stop').onclick = stop; $('redo-ir').onclick = redoInfrared;
+$('undo').onclick = undo; $('repair').onclick = () => repair(); $('repair-piece').onclick = repairPiece; $('remove').onclick = remove; $('repair-all').onclick = repairAll; $('stop').onclick = stop; $('redo-ir').onclick = redoInfrared;
 $('back').onclick = () => go(-1); $('next').onclick = () => go(1); $('good').onclick = () => judge('good'); $('bad').onclick = () => judge('bad');
 hold('hide', v => hDown = v); hold('before', v => aDown = v);
 const PLACES = { BracketLeft: '[', BracketRight: ']', Minus: '-', Equal: '=' };
@@ -505,6 +517,7 @@ window.dustView = what => { const d = { left: [1, 0], right: [-1, 0], up: [0, 1]
 window.dustPress = id => $(id).click();
 onkeydown = e => { if (window.parent !== window && window.parent.optiscanKey?.(e)) { e.preventDefault(); return; }
   const k = keyOf(e), steps = mode != 'whole';
+  if (k.startsWith('arrow')) e.preventDefault();
   if (e.metaKey || e.ctrlKey) { if (k == 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); } return; }
   alt = e.altKey;
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
@@ -512,11 +525,11 @@ onkeydown = e => { if (window.parent !== window && window.parent.optiscanKey?.(e
   else if (k == 'e') { erase = !erase; show(); } else if (k == '[' || k == '-' || k == '_') size(1 / 1.25); else if (k == ']' || k == '+' || k == '=') size(1.25);
   else if (k == 'z') e.shiftKey ? redo() : undo(); else if (k == 'h') hDown = true; else if (k == 'a') aDown = true;
   else if (k == 't') setMode('mark'); else if (k == 'r') setMode('check'); else if (k == 'escape') setMode('whole');
-  else if (k == 'g') judge('good'); else if (k == 'b') judge('bad');
+  else if (k == 'p') { if (!e.repeat && steps) repairPiece(); } else if (k == 'g') judge('good'); else if (k == 'b') judge('bad');
   else if (k == 'enter') { e.preventDefault(); if (!e.repeat) mode == 'whole' ? remove() : go(1); } else if (k == 'backspace') go(-1);
   else if (k == '0') steps ? showPiece() : fit(); else if (k == '1') zoomAt(mouse ? mouse[0] * zoom + ox : c.width / 2, mouse ? mouse[1] * zoom + oy : c.height / 2, devicePixelRatio);
   else if (k == 'arrowright') steps ? go(1) : step(1, 0); else if (k == 'arrowleft') steps ? go(-1) : step(-1, 0);
-  else if (k == 'arrowdown') step(0, 1); else if (k == 'arrowup') step(0, -1);
+  else if (k == 'arrowdown') steps ? goRow(1) : step(0, 1); else if (k == 'arrowup') steps ? goRow(-1) : step(0, -1);
   draw(); };
 onkeyup = e => { alt = e.altKey; const k = keyOf(e); if (k == ' ') space = false; if (k == 'h') hDown = false; if (k == 'a') aDown = false; draw(); };
 onblur = () => { space = hDown = aDown = alt = false; draw(); };  // a key let go in another window is never told here: nothing stays held

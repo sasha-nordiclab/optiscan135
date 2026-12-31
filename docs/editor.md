@@ -11,7 +11,9 @@ on frames of the SP-500 only, on no scan of an OpticFilm yet.
 
 Every pass of a frame is shown by itself as it comes: the rows of a later pass take the place of the rows of the
 pass before (`Station._over` in `app/scanning/scanner.py`, fetched by the page through `strip_changes`), as the sensor gave
-them and not scaled by the exposure. The line of the sensor follows the pass that runs; in a backward pass it
+them and not scaled by the exposure. At sensor speed 1 (3600 and 7200) the rows get the dark level and the gain of the still lines first
+(`LivePicture._levels_now`, since 2026-12-31), as the crops at full size over them do: every exposure then has the light of the
+finished scan. Before, the crops lay on the lighter rough picture as dark rectangles. The line of the sensor follows the pass that runs; in a backward pass it
 goes from the far end of the frame down. At 3600 dpi the later passes run back and forth
 as `framescan.from_where` plans them (since 2026-12-13). Tried in the simulation.
 
@@ -605,6 +607,10 @@ Layout 1:
   it after the piece in work: the frame stays as it was, and the pieces already made are kept for the next Repair.
 - A repair that ends leaves the view as the person has it (since 2026-12-29; before, it went over to Check). In Whole and Mark the
   frame is shown repaired, its repaired marks out of the way, until a view is chosen (`fresh` in the page); Check stays a button.
+- Repair this piece (P, in Mark and Check, since 2026-12-31, asked for by the author; POST `/api/dust/repair/N` with `{"box": [x0, y0, x1, y1]}`)
+  repairs the marks that reach into the piece on the screen, and keeps the pieces repaired before (`Marks.in_piece`). The record of a
+  repair names its marks ("each"), the page is told which of the marks of now those are ("which") and shows the others as marks still.
+  Such a frame is not "repaired": it waits for All frames, and the export repairs all of its marks, as before.
 - All frames (beside Repair, since 2026-12-26; `Marks.repair_all`, POST `/api/dust/repair`) repairs every frame that waits for it, one
   after another: marks that are not repaired as they are now, or an infrared picture nobody has looked through yet (its marks are
   put in first, by the same rule as when the frame is opened; not for black and white film). The frame's own Repair is what runs,
@@ -681,10 +687,9 @@ from; with it the server lets the browser keep them for an hour (`server.kept`),
 
 ## The column of Scan, and Edit without a strip
 
-2026-12-27, asked for by the author. The column draws every frame of an open scan upright in its own place (`drawUpright` in
-`scanview.js`, over the picture of the pass); a landscape frame is made smaller to fit. While the scanner works the column is the rows as
-they are read. The large picture stays the pass as it was read, so zoomed into one turned frame the rectangle and a click in the column are taken
-through its turn (`inColumn`, `onFilm`); a larger part is a stretch of the film. Edit has no strip: the frames are along the bottom.
+The column shows the film as it lies, like the large picture beside it: no frame is turned there (the author, 2026-12-31; from
+2026-12-27 until then every frame was drawn upright in its place). The way up of a frame is seen in Cut, Edit and Export. Edit has no
+strip: the frames are along the bottom.
 
 ## The keys
 

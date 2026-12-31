@@ -705,7 +705,7 @@ class EditAndExportControlsTests(unittest.TestCase):
         self.assertIn("finding = !!info.infrared", body)
         # the other waits of the page: what comes back is of the frame that asked, or is dropped
         for name in ("repair", "redoInfrared"):
-            tail = re.search(rf"async function {name}\(\) \{{(.*?)\n\n", page, re.S).group(1).split("const turn = opening;")[1]
+            tail = re.search(rf"async function {name}\((?:box)?\) \{{(.*?)\n\n", page, re.S).group(1).split("const turn = opening;")[1]
             self.assertTrue(tail.startswith(" if (frame != n) return;"))
             waits = re.findall(r"await [^;]+;\s*(if \(turn != opening\) return;)?", tail)
             self.assertTrue(waits and all(waits), tail)
@@ -1175,17 +1175,11 @@ console.log(JSON.stringify([ejected, told]));
         for name in ("scanview.js", "cutview.js", "main.js"):
             self.assertIn('window.addEventListener("optiscan:view"', SCRIPTS[name], name)
 
-    @unittest.skipUnless(shutil.which("node"), "needs node")
-    def test_the_column_of_scan_shows_the_frames_upright(self):
-        """A place of a frame on the film and in its upright picture (scanview.js): there and back is the same place, and a
-        quarter turn clockwise takes the top left corner to the top right."""
-        js = SCRIPTS["scanview.js"]
-        code = next(line for line in js.splitlines() if line.startswith("const turnedPlace"))
-        out = subprocess.run(["node", "-e", code + """
-const back = [0, 90, 180, 270].map((t) => turnedPlace((360 - t) % 360, ...turnedPlace(t, 0.25, 0.125)));
-console.log(JSON.stringify([back, [90, 180, 270].map((t) => turnedPlace(t, 0, 0))]));"""], capture_output=True, text=True, check=True).stdout
-        self.assertEqual(json.loads(out), [[[0.25, 0.125]] * 4, [[1, 0], [1, 1], [0, 1]]])
-        self.assertIn("window.optiscanTurn = (n) => state.settings[n]?.rotation", SCRIPTS["main.js"])
+    def test_the_column_of_scan_shows_the_film_as_it_lies(self):
+        """No frame is turned in the column beside the large picture (the author, 2026-12-31): both show the pass as it was read."""
+        for name in ("scanview.js", "main.js"):
+            self.assertNotIn("optiscanTurn", SCRIPTS[name])
+        self.assertNotIn("rotate(", SCRIPTS["scanview.js"])
 
     def test_the_page_says_when_it_is_loading(self):
         """A line over the top bar from the first paint, and a cut change is read in place instead of a page reload."""

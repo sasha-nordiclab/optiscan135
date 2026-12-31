@@ -11,11 +11,23 @@ Tried on stored scans and on models of the scanners; none of this has run on a s
   rest of the frame and the colour of each place stay.
 - **Open a scan… stands at the top of every window.** It lists the scans in the folder and opens a folder elsewhere. The side tab Scans is
   gone, and a card says how far the opening of a scan is. With no scan open, Cut, Edit, Dust and Export say so and lead to one.
+- **The column of Scan shows the film as it lies again.** Its frames are no longer turned upright there, so the column and the large picture
+  beside it agree. Edit, Cut and Export show them upright as before.
+- **No dark rectangles on the picture while the scanner works.** The soft picture and the sharp pieces laid over it now have the same light,
+  that of the finished scan.
+- **Dust: the arrow keys go from piece to piece.** In Mark and Check up and down take the piece above or below; before, they pushed the
+  picture off the piece. In Whole they move an enlarged frame and stop at its edge.
+- **Dust: Repair this piece.** It repairs only the piece on the screen (P); the marks in the rest of the frame wait. The export still repairs
+  everything that is marked.
+- **Edit: the arrow keys are the brightness (up, down) and the contrast (right, left).** Page Up and Page Down go from frame to frame there.
+  With Option they are Highlights (up, down) and Shadows (right, left).
 - **The panel of Edit is in the order of the work.** What is used on every frame comes first; Detail, Curves and Film fold away, and the
   resets say in words what they reset. The colour ring begins with a step of 20 and goes to 10, 5 and 2.5 by itself as you come closer.
 - **Detail shows its work.** While Grain, Sharpness or Microcontrast is moved, the picture goes to 100 %.
 - **Auto crop, or no crop, for all frames or for the chosen one.** Frames stay whole until you press Auto crop; a frame you set by hand
   can be put back alone.
+- **Export: the border of an Instagram picture is a slider, and the picture follows it at once.** Before, each step waited for a new picture.
+- **Export shows a frame as it is cut now.** After a frame was trimmed or its sides were moved, its picture in Export stayed the old one.
 - **The export asks once per film where the files go**: beside the scan or in a folder of yours. It is remembered for that film.
 - **A finished DNG.** Format › DNG holds the scanner's samples as before, or, with Finished, the picture as you see it, for Lightroom.
 - **TIFF Pack: one frame in one file.** Any program shows its finished picture; OptiScan opens it again as a scan, with the samples of the

@@ -773,6 +773,9 @@ function buildKeys() {
   const here = (f) => () => { if (!hidden() && cur()) f(); };  // what is seen in Edit only: pressed in another window it would change this one unseen. Nor with no scan open
   const other = (id, now) => () => [...document.querySelectorAll(`#${id} button`)].find((b) => b.dataset.v !== String(now()))?.click();
   window.optiscanStep = (by) => { if (state.scan) show(state.frame + by); };  // the keys of the frame are in keys.js
+  // the arrows are the brightness and the contrast here (the author, 2026-12-31): the frames go by the keys they have in Scan
+  action("edit-frame-next", "Next frame, in Edit", "PageDown", here(() => window.optiscanStep(1)), { repeat: true, tab: "edit", group: "Frame" });
+  action("edit-frame-prev", "Previous frame, in Edit", "PageUp", here(() => window.optiscanStep(-1)), { repeat: true, tab: "edit", group: "Frame" });
   STEPS.forEach((v, i) => action(`step-${v}`, `Step ${v} (held: only while held)`, `Digit${i + 1}`, here(() => stepKey(v, true)), { up: () => stepKey(v, false) }));
   action("plain", "Plain look, no cells", "Space", here(() => setPlain(!state.plain)));
   action("before", "Without corrections (while held)", "Backslash", here(() => setBefore(true)), { up: () => setBefore(false) });
@@ -788,9 +791,9 @@ function buildKeys() {
   action("rotate-right", "Rotate right", "BracketRight", click("#rot-right"));
   // a pair of keys for each correction, or a knob of a pad: up and down (docs/keypad.md)
   const nudge = (k, d) => here(() => { if (!state.scan) return; const el = $(k); cur()[k] = Math.min(+el.max, Math.max(+el.min, Math.round((cur()[k] + d) * 100) / 100)); changed(); });
-  for (const [k, name, d, more, less] of [["brightness", "Brightness", 2, "ArrowUp", "ArrowDown"], ["highlights", "Highlights", 5, "", ""], ["shadows", "Shadows", 5, "", ""], ["contrast", "Contrast", 0.05, "KeyR", "KeyF"], ["saturation", "Saturation", 0.05, "KeyY", "KeyH"]]) {
-    action(`${k}-more`, `${name}: more`, more, nudge(k, d), { repeat: true });
-    action(`${k}-less`, `${name}: less`, less, nudge(k, -d), { repeat: true });
+  for (const [k, name, d, more, less] of [["brightness", "Brightness", 2, "ArrowUp", "ArrowDown"], ["highlights", "Highlights", 5, "Alt+ArrowUp", "Alt+ArrowDown"], ["shadows", "Shadows", 5, "Alt+ArrowRight", "Alt+ArrowLeft"], ["contrast", "Contrast", 0.05, "ArrowRight", "ArrowLeft"], ["saturation", "Saturation", 0.05, "KeyY", "KeyH"]]) {
+    action(`${k}-more`, `${name}: more`, more, nudge(k, d), { repeat: true, tab: "edit" });
+    action(`${k}-less`, `${name}: less`, less, nudge(k, -d), { repeat: true, tab: "edit" });
   }
   [["cyan", "KeyQ", "KeyA"], ["magenta", "KeyW", "KeyS"], ["yellow", "KeyE", "KeyD"]].forEach(([id, more, less], i) => {  // the ids are of before the names were those of the pictures
     const name = PULLS[i].toLowerCase();
@@ -1047,7 +1050,6 @@ function buildCanvasInput() {
 // The number on the film of frame n of the scan (its window): a scan of frames 2, 3 and 5 shows 2, 3, 5, not 1, 2, 3.
 const label = (n) => state.scan?.frames?.find((f) => f.number === +n)?.label ?? n;
 window.optiscanLabel = label;
-window.optiscanTurn = (n) => state.settings[n]?.rotation;  // scanview.js draws the frames of its column upright by it
 // `from`: the frames before this one have their cards (a scan still being opened gives its frames one after another).
 // The picture of the strip and the boxes on it come when the scan is whole: the strip is made of all its frames.
 function buildStrips(from = 0) {

@@ -206,7 +206,7 @@ button[data-icon] { padding: 4px 8px; }
 .q-num.good { color: #7fc77f; }
 .q-num.under { color: #e0c070; }
 .q-num.over { color: #e8a0a0; }
-#app.bw :is(#strip-img, #sv-upright), #app.next-bw #live, #app.bw .card img, #app.bw #nav-img { filter: grayscale(1); }
+#app.bw #strip-img, #app.next-bw #live, #app.bw .card img, #app.bw #nav-img { filter: grayscale(1); }
 #app.bw #pack, #app.bw #colour-row, #app.bw .slider:has(#saturation), #app.bw .tool:has(#mode), #app.bw #curve-which { display: none; }
 
 /* the windows of the editor: Scan and Dust (tabs.js) */
@@ -477,6 +477,8 @@ button.primary:hover:not(:disabled), #ex-go:hover:not(:disabled) { background: v
 /* Export: the Instagram options, the preview and the progress bar */
 .ex-target .ig[hidden] { display: none; }
 .ex-target .ig .row { gap: 6px; }
+.ex-target .ig .row:has(.margin-bar) { flex-wrap: wrap; }
+.ex-target .margin-bar { flex: 1 0 100%; order: 1; min-width: 0; }  /* a line of its own: 40 steps need the length */
 .ex-target .fit { display: flex; width: 100%; }
 .ex-target .fit button { flex: 1; }
 .ex-target .row label { display: inline-flex; align-items: center; gap: 4px; flex: none; }
@@ -486,6 +488,8 @@ button.primary:hover:not(:disabled), #ex-go:hover:not(:disabled) { background: v
 #ex-preview { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 4px; }
 #ex-preview[hidden] { display: none; }
 #ex-preview-box { flex: 1; min-height: 0; overflow: hidden; border: 1px solid var(--line); background: var(--surround); }
+#ex-preview-live { display: block; width: 100%; height: 100%; object-fit: contain; }  /* the border while it is moved */
+#ex-preview-live[hidden], #ex-preview-img[hidden] { display: none; }
 #ex-preview-img { display: block; width: 100%; height: 100%; object-fit: contain; cursor: zoom-in; }  /* any size of the picture fills the box: a better one takes the place of a rough one without a jump */
 #ex-preview.zoom #ex-preview-box { overflow: auto; }
 #ex-preview.zoom #ex-preview-img { width: auto; height: auto; max-width: none; cursor: zoom-out; }

@@ -450,5 +450,85 @@ console.log(JSON.stringify(said));""")
         self.assertIn("get('repair').catch(() => job); if (now.running !== undefined) job = now;", loop)
 
 
+
+class EditArrows(unittest.TestCase):
+    """The arrows in Edit are the brightness and the contrast; elsewhere left and right are the frame (the author, 2026-12-31)."""
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_a_key_of_one_window_goes_before_that_of_all(self):
+        code = """
+let tab = "edit", keys = {}; const pref = () => keys;
+const document = { querySelector: () => ({ dataset: { tab } }) };
+""" + part("settings.js", "const actions = new Map()", "\nexport function action") + """
+const action = (id, combo, options = {}) => actions.set(id, { id, combo, ...options });
+""" + part("settings.js", "const bound =", "\n") + "\n" + part("settings.js", "const shownTab", "\n// The key of an action as shown") + """
+action("frame-next", "ArrowRight"); action("contrast-more", "ArrowRight", { tab: "edit" }); action("brightness-more", "ArrowUp", { tab: "edit" });
+const out = [byKey("ArrowRight").id, byKey("ArrowUp").id];
+tab = "cut"; out.push(byKey("ArrowRight").id, byKey("ArrowUp") === undefined);
+console.log(JSON.stringify(out));"""
+        out = subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(json.loads(out), ["contrast-more", "brightness-more", "frame-next", True])
+        js = (STATIC / "edit/main.js").read_text(encoding="utf-8")
+        self.assertIn('["contrast", "Contrast", 0.05, "ArrowRight", "ArrowLeft"]', js)
+        self.assertIn('["highlights", "Highlights", 5, "Alt+ArrowUp", "Alt+ArrowDown"], ["shadows", "Shadows", 5, "Alt+ArrowRight", "Alt+ArrowLeft"]', js)
+
+
+class ExportAfterACut(unittest.TestCase):
+    """Frames trimmed or cut anew, as many as before: Export showed them as they were (the author, 2026-12-31)."""
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_a_new_cut_is_another_version_of_the_pictures(self):
+        line = part("export.js", 'for (const name of ["optiscan:opened"', "\n")
+        out = subprocess.run(["node", "-e", """
+const window = new EventTarget(); let shown = false, scan = { at: 1 }, loads = 0; const loadFrames = () => (loads += 1);
+""" + line + """
+window.dispatchEvent(new Event("optiscan:cut")); const at = scan.at; shown = true; window.dispatchEvent(new Event("optiscan:cut"));
+console.log(JSON.stringify([at > 1, loads]));"""], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(json.loads(out), [True, 1])
+
+
+class ExportBorder(unittest.TestCase):
+    """The border of a post while it is moved (the author, 2026-12-31: the button lagged): drawn by the page, laid out as the export does."""
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_the_page_lays_a_post_out_as_the_export_does(self):
+        import numpy as np
+
+        from optiscan.picture import develop
+        cases = [(w, h, fit, m) for w, h in ((1500, 1000), (1000, 1500), (1100, 1300)) for fit in ("pad", "crop", "none") for m in (0, 5, 12.5, 20)]
+        code = part("export.js", "const POST =", "\nlet bare") + f"""
+console.log(JSON.stringify({json.dumps(cases)}.map((c) => postOf(...c))));"""
+        out = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+        for case, got in zip(cases, out):
+            w, h, fit, m = case
+            post = develop.instagram_image(np.full((h, w, 3), 30000, np.uint16), "white", fit, m, "white")
+            inside = np.argwhere(post[..., 0] < 200)
+            (y0, x0), (y1, x1) = inside.min(0), inside.max(0) + 1
+            x, y, pw, ph = got["at"]
+            for a, b in zip((post.shape[1], post.shape[0], x0, y0, x1 - x0, y1 - y0), (*got["size"], x, y, pw, ph)):
+                self.assertLessEqual(abs(a - b), 3, (case, got))
+
+
+class DustArrows(unittest.TestCase):
+    """The arrow keys of the Dust window (dust.html), the author's words of 2026-12-31."""
+
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_they_go_from_piece_to_piece_and_stay_in_the_frame(self):
+        code = """
+const TILE = [100, 100], picture = { width: 300, height: 200 }, c = { width: 100, height: 100 }, $ = () => ({});
+let mode = 'check', ti = 1, note = '', zoom = 1, ox = 0, oy = 0, checked = [], marks = [];
+const dims = () => [picture.width, picture.height], draw = () => {}, showPiece = () => {}, change = () => {};
+""" + part("dust.html", "function pieces()", "\nfunction touches") + part("dust.html", "function go(d)", "\nfunction judge(v)") + part("dust.html", "function step(dx", "\nfunction hold") + """
+const at = [];
+goRow(-1); at.push(ti); goRow(1); at.push(ti); goRow(1); at.push(ti); go(1); at.push(ti); goRow(-1); at.push(ti); go(1); at.push(ti);
+const seen = [];
+step(0, -1); seen.push(oy); step(0, 1); seen.push(oy); step(0, 1); seen.push(oy); zoom = 0.2; ox = 20; step(1, 0); seen.push(ox);
+console.log(JSON.stringify([at, seen]));"""
+        out = subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(json.loads(out), [[1, 4, 4, 5, 2, 3], [0, -80, -100, 20]])
+        page = (STATIC / "dust.html").read_text(encoding="utf-8")
+        self.assertIn("k == 'arrowdown') steps ? goRow(1) : step(0, 1)", page)
+
+
 if __name__ == "__main__":
     unittest.main()

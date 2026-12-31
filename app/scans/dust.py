@@ -1112,6 +1112,20 @@ def searched_in(entry: dict) -> list:
     return out
 
 
+def named(m: dict) -> str:
+    """A short name of a mark as the repair takes it (Marks.to_repair): the record of a repair says by it which marks it was made of."""
+    return hashlib.sha1(json.dumps([m["r"], m["points"], bool(m.get("ir")), bool(m.get("object")), bool(m.get("loop"))]).encode()).hexdigest()[:12]
+
+
+def reaches(m: dict, box) -> bool:
+    """Whether mark `m` reaches into `box` [x0, y0, x1, y1], as the Dust page counts it to a piece (touches in dust.html)."""
+    (x0, y0, x1, y1), r = box, m["r"]
+    if m.get("loop"):  # what lies inside the line counts too
+        xs, ys = zip(*m["points"])
+        return min(xs) < x1 and max(xs) > x0 and min(ys) < y1 and max(ys) > y0
+    return any(x0 - r < x < x1 + r and y0 - r < y < y1 + r for x, y in m["points"])
+
+
 def parted(points: list, within) -> tuple[list, list]:
     """A stroke (points [x, y]) cut where it leaves a region: (the runs in it, the runs out of it), `within(x, y)` says which.
     A stroke that lies on one side whole comes back as it is; one that crosses gets points close enough to be cut at."""
@@ -1168,7 +1182,7 @@ class Marks:
         # held in this order when more than one is: mending, making(n), lock (the module's docstring says what each is for)
         self.lock, self.makings, self.mending = threading.Lock(), {}, threading.Lock()
         self.rooms = threading.BoundedSemaphore(DEVELOPING)
-        self.job = {"what": "repair", "frame": 0, "running": False, "done": 0, "total": 0, "error": None, **IDLE, **ALONE}  # never another dict: shared
+        self.job = {"what": "repair", "frame": 0, "running": False, "done": 0, "total": 0, "error": None, "box": None, **IDLE, **ALONE}  # never another dict: shared
         # of the folder: the Marks of the scan made last (a scan keeps its own Marks itself, marks_of), the frame the page
         # asked for last (`want`) and what the pieces of the running repair put in (`crops`: piece -> PNG)
         self.shared = {"latest": self, "wanted": None, "crops": {}}
@@ -1414,7 +1428,8 @@ class Marks:
             was = None  # the file is let go before it is removed
             if not same:
                 return
-            marks = self.to_repair(n)
+            made_of = (self.entry(n).get("repaired") or {}).get("each")
+            marks = [m for m in self.to_repair(n) if made_of is None or named(m) in made_of]  # some of them: a repair piece by piece
             sign = lambda frame: self.signed(frame, marks)  # noqa: E731
             with np.load(files[2]) as kept:
                 if str(kept["key"]) != sign(old):
@@ -1534,7 +1549,7 @@ class Marks:
     def is_current(self, n: int, s: dict) -> bool:
         """Whether the repair of frame n (`is_repaired`) is of the marks of now: "of" is their key; a record from before it
         was kept: the kept patch says."""
-        done = self.entry(n)["repaired"]
+        done = self.entry(n)["repaired"]  # of some of the marks (a repair piece by piece): "of" is the key of those, not of all
         return done["of"] == self.patch_key(n, s)[1] if "of" in done else self.kept_patch(n, s) is not None
 
     def waits(self, n: int, s: dict | None = None) -> bool:
@@ -1568,8 +1583,9 @@ class Marks:
         e = self.entry(n)
         done = e.get("repaired") if self.is_repaired(n, s) else None
         if done:
-            out = done.get("objects", [])
-            done = {**done, "current": self.is_current(n, s),
+            out, of = done.get("objects", []), set(done.get("each", []))
+            done = {**{k: v for k, v in done.items() if k != "each"}, "current": self.is_current(n, s),
+                    **({"which": [i for i, m in enumerate(self.to_repair(n)) if named(m) in of]} if of else {}),  # the marks of now it was made of
                     "removed": [i for i, m in enumerate(e.get("marks", [])) if m["kind"] == "object" and [m["r"], m["points"], bool(m.get("loop"))] in out]}
         return {"marks": e.get("marks", []), "checked": e.get("checked", []), "review": e.get("review", []), "repaired": done, **note}
 
@@ -1708,12 +1724,12 @@ class Marks:
         return np.ascontiguousarray(develop.orient(picture, self.scan.mirror, self.geometry(n)["rotation"]))
 
     # ---- the jobs: one at a time, the page polls `job` ----
-    def start(self, what: str, n: int, queue: list | None = None) -> bool:
-        """`queue`: the frames of "All frames", n the first of them."""
+    def start(self, what: str, n: int, queue: list | None = None, box: list | None = None) -> bool:
+        """`queue`: the frames of "All frames", n the first of them. `box`: the piece of the frame that is repaired alone."""
         with self.lock:
             if self.job["running"]:
                 return False
-            self.job.update({"what": what, "frame": n, "running": True, "done": 0, "total": 0, "error": None, **IDLE, **ALONE, "queue": queue or [], "stop": False, "stopped": False, "at": time.monotonic()})
+            self.job.update({"what": what, "frame": n, "running": True, "done": 0, "total": 0, "error": None, **IDLE, **ALONE, "queue": queue or [], "box": box, "stop": False, "stopped": False, "at": time.monotonic()})
             if what == "repair":
                 self.shared["crops"] = {}  # those of the repair before were for the page to show until that repair was there
         threading.Thread(target=self._run, args=(what, n), daemon=True).start()
@@ -1732,8 +1748,19 @@ class Marks:
         if self.job.get("stop"):
             raise Stopped("the repair was stopped")
 
-    def start_repair(self, n: int) -> bool:
-        return self.start("repair", n)
+    def start_repair(self, n: int, box: list | None = None) -> bool:
+        return self.start("repair", n, box=box)
+
+    def in_piece(self, n: int, box: list) -> set:
+        """The names of the marks a repair of the piece `box` of frame n is made of: those that reach into it, and those the
+        repair the frame has now was made of, so that the pieces repaired before stay so. Empty when nothing is marked in the piece."""
+        marks = self.to_repair(n)
+        here = {named(m) for m in marks if reaches(m, box)}
+        if not here or not self.is_repaired(n):
+            return here
+        done = self.entry(n)["repaired"]
+        before = done["each"] if "each" in done else [named(m) for m in marks] if self.is_current(n, self.settings(n)) else []
+        return here | set(before) & {named(m) for m in marks}
 
     def start_all(self) -> bool | None:
         """Repair of every frame that waits for one, in their order. None when none does, False when a job runs."""
@@ -1747,7 +1774,7 @@ class Marks:
             if self.job["queue"]:
                 self.repair_all(self.job["queue"])
             elif what == "repair":
-                self.repair(n)
+                self.repair(n, self.job["box"])
             else:
                 self.infrared_redo(n)
         except Stopped:  # as it was before; what the model gave so far is in fills-N.npz for the next Repair
@@ -1778,9 +1805,9 @@ class Marks:
         self.job["step"], self.job["at"] = name, time.monotonic()
 
     # ---- the repair ----
-    def patch_key(self, n: int, s: dict) -> tuple[list, str]:
-        """The marks of frame n and the key a patch of them is kept under (patch-N.npz)."""
-        marks = self.to_repair(n)
+    def patch_key(self, n: int, s: dict, only: set | None = None) -> tuple[list, str]:
+        """The marks of frame n and the key a patch of them is kept under (patch-N.npz). `only`: of these marks (`named`)."""
+        marks = [m for m in self.to_repair(n) if only is None or named(m) in only]
         return marks, self.signed(self.scan.frame_key(n, s), marks)
 
     def to_repair(self, n: int) -> list:
@@ -1862,7 +1889,7 @@ class Marks:
 
         return with_memory, keep
 
-    def patch(self, n: int, s: dict, frame, progress=None, piece=None, step=None, waiting=None) -> dict | None:
+    def patch(self, n: int, s: dict, frame, progress=None, piece=None, step=None, waiting=None, only: set | None = None) -> dict | None:
         """What the repair replaces in frame n developed with the settings `s`: {"rows", "cols": the places,
         "words": their 16-bit sRGB values, "marks": how many marks, "idle": how many of the
         infrared ones changed nothing, "made": whether it was made just now, "key": the key it is kept under}; None when
@@ -1870,7 +1897,8 @@ class Marks:
         read back, and neither the model nor `frame` is touched. `frame()` gives the frame developed with `s`, 16 bit,
         sRGB, mirrored and turned; it is called only when the repair has to be made. `progress(done, total)` as in
         repair_picture, and so is `piece`. `step(name)` is told what is begun: "model" (it is loaded), "mending".
-        `waiting()` is called again and again while the repair of another frame runs, and may raise.
+        `waiting()` is called again and again while the repair of another frame runs, and may raise. `only`: a patch of these
+        marks (`named`) and no others, the pieces repaired so far; the export asks for all of them and makes the rest.
         Misfit when the marks are of another cut; NotRepaired when the repair cannot be made."""
         path = self.out / f"patch-{n}.npz"
 
@@ -1880,14 +1908,14 @@ class Marks:
                     if str(kept["key"]) == key:
                         rows, cols = kept["rows"], kept["cols"]
                         return {"rows": rows, "cols": cols, "words": kept["words"], "marks": len(marks), "idle": idle(marks, rows, cols), "made": False, "key": key,
-                                "objects": self.things(marks)}
+                                "objects": self.things(marks), "each": [named(m) for m in marks]}
             except Exception:  # missing, cut short or damaged: made again
                 return None
 
         # A kept patch is given at once: an export of repaired frames does not stand still while another frame is repaired
         # (the file is written whole or not at all, and the preview reads it without the lock too).
         self.fit(n, s)
-        marks, key = self.patch_key(n, s)
+        marks, key = self.patch_key(n, s, only)
         if not marks:
             return None
         if (got := kept_one(marks, key)) is not None:
@@ -1896,7 +1924,7 @@ class Marks:
             waiting and waiting()
         try:
             self.fit(n, s)
-            marks, key = self.patch_key(n, s)
+            marks, key = self.patch_key(n, s, only)
             if not marks:
                 return None
             if (got := kept_one(marks, key)) is not None:  # made meanwhile, by the repair this one waited for
@@ -1924,14 +1952,14 @@ class Marks:
             except Stopped:
                 keep and keep(True)
                 raise
-            keep and keep()
+            keep and keep(only is not None)  # after a piece the fills of the others are kept too
             rows, cols = np.nonzero(mask)
             words = np.round(np.clip(picture[rows, cols], 0, 1) * 65535).astype("<u2")
             del picture
             self.out.mkdir(parents=True, exist_ok=True)
             with atomic.writing(path) as f:
                 np.savez(f, key=np.array(key), rows=rows.astype(np.int32), cols=cols.astype(np.int32), words=words)
-            return {"rows": rows, "cols": cols, "words": words, "marks": len(marks), "idle": idle(marks, rows, cols), "made": True, "key": key, "objects": self.things(marks)}
+            return {"rows": rows, "cols": cols, "words": words, "marks": len(marks), "idle": idle(marks, rows, cols), "made": True, "key": key, "objects": self.things(marks), "each": [named(m) for m in marks]}
         finally:
             self.mending.release()
 
@@ -1945,11 +1973,14 @@ class Marks:
         words[p["rows"], p["cols"]] = develop.reburned(p["words"], space)
         return True
 
-    def repair(self, n: int) -> None:
+    def repair(self, n: int, box: list | None = None) -> None:
         """The Repair of the page: the frame as it is developed now with its patch laid in, as repaired-N.tif and
-        repaired-N.jpg.
+        repaired-N.jpg. `box`: of the marks in this piece of the frame, beside those repaired before (`in_piece`).
         `job` says what it is at ("step": developing, model, mending, writing) and how far, piece by piece."""
         s = self.settings(n)
+        only = self.in_piece(n, box) if box else None
+        if box and not only:
+            raise NotRepaired("nothing is marked in this piece")
 
         def step(name):
             self.go_on()
@@ -1981,7 +2012,7 @@ class Marks:
             if n > len(now) or [int(v) for v in now[n - 1]] != [int(v) for v in self.scan.windows[n - 1]]:
                 raise NotRepaired(f"frame {self.label(n)} was cut anew while it was repaired: press Repair again")
 
-        p = self.patch(n, s, lambda: words, progress, piece, step, self.go_on)
+        p = self.patch(n, s, lambda: words, progress, piece, step, self.go_on, only)
         if p is None:
             raise ValueError("nothing is marked in this frame")
         same()
@@ -1994,7 +2025,7 @@ class Marks:
         with self.lock:
             same()
             entry = self.data["frames"].setdefault(str(n), {})
-            entry["repaired"] = {"marks": p["marks"], "idle": p["idle"], "pixels": int(len(p["rows"])), "frame": self.scan.frame_key(n, s), "of": p["key"],
+            entry["repaired"] = {"marks": p["marks"], "idle": p["idle"], "pixels": int(len(p["rows"])), "frame": self.scan.frame_key(n, s), "of": p["key"], "each": p["each"],
                                  **({"objects": p["objects"]} if p["objects"] else {})}
             entry["review"] = [v for v in entry.get("review", []) if v["verdict"] == "good"]  # what was bad is to be looked at again
             self.save()
@@ -2146,7 +2177,18 @@ def route(h, method: str, parts: list, scan) -> None:
             return h.json({"error": str(e)}, 409)
         if not m.entry(n).get("marks"):
             return h.json({"error": "nothing is marked in this frame"}, 400)
-        if not m.start("repair", n):
+        box = (h.body() or {}).get("box")  # one piece of the frame
+        if box is not None:
+            try:
+                box = [float(v) for v in box]
+                fits = len(box) == 4 and all(abs(v) < 1e7 for v in box)
+            except (TypeError, ValueError):
+                fits = False
+            if not fits:
+                return h.json({"error": "a piece is [x0, y0, x1, y1]"}, 400)
+            if not m.in_piece(n, box):
+                return h.json({"error": "nothing is marked in this piece"}, 400)
+        if not m.start_repair(n, box):
             return h.json({"error": "a repair or a search is running"}, 409)
         return h.json({"started": n})
     h.json({"error": "not found"}, 404)

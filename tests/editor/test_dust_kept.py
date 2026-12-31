@@ -101,6 +101,28 @@ class WhatWasRepaired(bed.Bed):
         marks.put(1, {"marks": [bed.MARK]})
         self.assertIs(marks.kept(1)["repaired"]["current"], True)
 
+    def test_a_piece_repaired_alone_leaves_the_marks_of_the_others_waiting(self):
+        """"Repair this piece" (the author, 2026-12-31): the marks in it and those repaired before, no others; the export does them all."""
+        marks, box = self.marks, lambda m: [m["points"][0][0] - 1, m["points"][0][1] - 1, m["points"][0][0] + 1, m["points"][0][1] + 1]
+        marks.put(1, {"marks": [bed.MARK, OTHER]})
+        for wrong, why in (([0, 0, 1, 1], "nothing is marked in this piece"), ([1, 2], "a piece is [x0, y0, x1, y1]")):
+            h = bed.Handler({"box": wrong})
+            dust.route(h, "POST", ["repair", "1"], self.scan)
+            self.assertEqual(h.sent, (400, {"error": why}))
+        marks.repair(1, box(OTHER))
+        done = marks.kept(1)["repaired"]
+        self.assertEqual((done["marks"], done["which"], done["current"]), (1, [1], False))
+        self.assertTrue(marks.waits(1))
+        s = marks.settings(1)
+        self.assertIsNone(marks.kept_patch(1, s))  # not taken by the export for the repair of the frame
+        marks.put(1, {"marks": [bed.MARK, OTHER, {**OTHER, "points": [[60, 90]]}]})
+        marks.repair(1, box(bed.MARK))
+        done = marks.kept(1)["repaired"]
+        self.assertEqual((done["which"], done["current"]), ([0, 1], False))  # the piece before stays repaired
+        marks.put(1, {"marks": [bed.MARK, OTHER]})  # the mark never repaired is rubbed out: nothing waits
+        self.assertIs(marks.kept(1)["repaired"]["current"], True)
+        self.assertFalse(marks.waits(1))
+
     def test_an_infrared_mark_is_another_mark_to_the_repair(self):
         marks = self.marks
         marks.put(1, {"marks": [bed.MARK]})
@@ -230,7 +252,7 @@ class Page(unittest.TestCase):
         self.assertIn("waiting.set(frame,", save)
         self.assertIn("return sending ??= send();", save)
         self.assertIn("while (waiting.size)", save)
-        repair = page[page.index("async function repair()"):page.index("async function follow(")]
+        repair = page[page.index("async function repair(box)"):page.index("async function follow(")]
         self.assertLess(repair.index("await sending;"), repair.index("fetch(ours('repair/' + n)"))
 
     def test_dust_opens_on_the_frame_of_the_scan_not_on_its_number_on_the_film(self):

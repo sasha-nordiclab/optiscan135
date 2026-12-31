@@ -7,7 +7,8 @@ const $ = (id) => document.getElementById(id);
 // ---------- actions and their keys ----------
 const actions = new Map();  // id -> {id, label, combo (the default), down, up, repeat, everywhere, group}
 // `down` runs on the key; `up`, when given, on its release; `repeat`: also while the key is held; `everywhere`: in the Dust
-// window too; `group`: its heading in the list of the settings.
+// window too; `group`: its heading in the list of the settings; `tab`: the one window it works in, where its key goes before
+// the same key of an action of every window (the left and right arrows: the contrast in Edit, the frame elsewhere).
 export function action(id, label, combo, down, options = {}) {
   actions.set(id, { id, label, combo, down, ...options });
 }
@@ -27,6 +28,12 @@ function pretty(combo) {
   const parts = combo.split("+"), code = parts.pop();
   const mods = parts.map((m) => ({ Ctrl: "⌃", Alt: "⌥", Shift: "⇧", Meta: "⌘" }[m])).join("");
   return mods + (NAMES[code] || code.replace(/^(Key|Digit)/, ""));
+}
+
+const shownTab = () => document.querySelector("#tabs button.on")?.dataset.tab;
+function byKey(combo) {
+  const hits = [...actions.values()].filter((x) => bound(x) === combo);
+  return hits.find((x) => x.tab && x.tab === shownTab()) || hits.find((x) => !x.tab);
 }
 
 // The key of an action as shown to the person, "" when it has none (for the hints).
@@ -56,7 +63,7 @@ window.addEventListener("keydown", (e) => {
   if (dialogOpen()) return;
   const combo = comboOf(e);
   if (!combo) return;
-  const a = [...actions.values()].find((x) => bound(x) === combo);
+  const a = byKey(combo);
   if (!a) return;
   if (!e.metaKey && !e.ctrlKey && typing() && !(a.everywhere && typesNothing(combo) && !/^(text|search)$/.test(document.activeElement.type) && tag() !== "TEXTAREA")) return;  // the key belongs to the field; a list or a number just set keeps none of the keys that type nothing
   if (/(Space|Enter)$/.test(combo) && /^(BUTTON|SUMMARY)$/.test(tag())) return;  // it presses the focused button
@@ -122,13 +129,13 @@ function drawKeys() {
   $("set-keys-note").textContent = note || "Click a key to change it. Esc cancels.";
 }
 
-// Gives the action this key; an action that had it is left without one.
+// Gives the action this key; an action that had it is left without one, but for two that come with the same key (`tab`).
 function assign(a, combo) {
   const keys = { ...pref("keys", {}) };
   note = "";
   if (combo) {
     for (const other of actions.values()) {
-      if (other !== a && bound(other) === combo) { keys[other.id] = ""; note = `${pretty(combo)} was “${other.label}”: that one has no key now.`; }
+      if (other !== a && bound(other) === combo && !(a.combo === combo && other.combo === combo)) { keys[other.id] = ""; note = `${pretty(combo)} was “${other.label}”: that one has no key now.`; }
     }
   }
   if (combo === a.combo) delete keys[a.id]; else keys[a.id] = combo;

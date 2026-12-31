@@ -12,9 +12,9 @@ press the new one, on the keyboard or on the pad. On Windows and Linux ⌥ is Al
 | Next window, window before | ⌥Page Down, ⌥Page Up |
 | Connect, Preview, Scan the ticked frames | ⌥C, ⌥P, ⌥S |
 | Stop (the holder stays inside), Eject | ⌥. , ⌥E |
-| Previous and next frame | ← → |
+| Previous and next frame | ← → , in Edit Page Up, Page Down |
 | Tick the frame, for the scan or for the export | ⌥X |
-| Move the picture | ⌥← ⌥→ ⌥↑ ⌥↓ |
+| Move the picture (in Edit with the mouse) | ⌥← ⌥→ ⌥↑ ⌥↓ |
 | Closer, further away, whole, 100 % | ⌥= ⌥- ⌥0 ⌥Z |
 
 | In Scan | Key |
@@ -25,8 +25,9 @@ press the new one, on the keyboard or on the pad. On Windows and Linux ⌥ is Al
 | In Edit | More | Less |
 | --- | --- | --- |
 | Brightness | ↑ | ↓ |
-| Contrast | R | F |
-| Highlights, Shadows | none until you set one | |
+| Contrast | → | ← |
+| Highlights | ⌥↑ | ⌥↓ |
+| Shadows | ⌥→ | ⌥← |
 | Saturation | Y | H |
 | Red, green, blue, by the chosen step | Q, W, E | A, S, D |
 
@@ -67,7 +68,7 @@ For 12 keys and a knob. In VIA a key with ⌥ is entered under Special › Any, 
 | Tick the frame `LALT(KC_X)` | Whole picture `LALT(KC_0)` | 100 % `LALT(KC_Z)` |
 | Without corrections `KC_BSLS` | Move left `LALT(KC_LEFT)` | Move right `LALT(KC_RGHT)` |
 
-The knob: previous and next frame (`KC_LEFT`, `KC_RGHT`). In Scan the plain arrows move the film: give Previous and Next frame F13 and F14 in
+The knob: previous and next frame (`KC_LEFT`, `KC_RGHT`). In Scan the plain arrows move the film and in Edit they are the contrast: give Previous and Next frame F13 and F14 in
 Settings › Keys and the knob the same (`KC_F13`, `KC_F14`), and it turns the frames in every window. With more knobs: brightness
 (`KC_DOWN`, `KC_UP`) and closer or further away (`LALT(KC_MINS)`, `LALT(KC_EQL)`).
 

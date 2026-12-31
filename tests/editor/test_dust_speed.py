@@ -357,7 +357,7 @@ class Page(unittest.TestCase):
 
     def test_the_repair_shows_its_pieces_and_a_bar_that_moves(self):
         page = self.page
-        body = re.search(r"async function repair\(\) \{(.*?)\n\n", page, re.S).group(1)
+        body = re.search(r"async function repair\(box\) \{(.*?)\n\n", page, re.S).group(1)
         self.assertLess(body.index("lock(true)"), body.index("await fetch(ours('repair/' + n)"))  # a second press starts nothing
         self.assertIn("setInterval(tick, 100)", body)
         self.assertIn("load(`${API}piece/${n}.${i + 1}.png`)", body)

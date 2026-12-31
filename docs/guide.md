@@ -307,7 +307,7 @@ Mark dust and scratches on the frames of the open scan, repair them and check th
 - **Whole**: The whole frame as it is developed now, to move about freely (Esc).
 - **Mark**: The frame as it is developed now, a piece at a time: mark the dust in the piece, then go to the next (T).
 - **Check**: The same pieces after Repair, to judge the result (R).
-- The pieces of the frame, left to right and top to bottom. ✓: looked through.
+- The pieces of the frame, left to right and top to bottom; the arrow keys go to the one beside, above or below. ✓: looked through.
 - **The piece before**: The piece before (Left arrow, Backspace).
 - **The next piece**: The next piece; while marking, the piece left behind counts as checked (Right arrow, Enter).
 - **Good**: The repair of this piece is good; go to the next repaired piece (G).
@@ -335,6 +335,7 @@ Mark dust and scratches on the frames of the open scan, repair them and check th
 - **Repair this frame**: Replace everything marked in this frame. The view stays as it is; Check shows the repaired pieces one by one.
 - **All frames**: Repair every frame of this scan that has marks not repaired yet, one after another.
 - **Stop**: End the repair: the frame at work stays as it was, the marks too; frames repaired before it stay repaired. Pressed again, Repair goes on from the pieces already made.
+- **Repair this piece**: Replace what is marked in this piece only (P). Pieces repaired before stay repaired, the marks of the others wait for theirs. The export repairs all that is marked.
 
 ## Export
 
@@ -384,6 +385,7 @@ Writes the ticked frames in every ticked format.
 - What the DNG holds.
 - **The finished picture, with the raw scan and the settings inside. OptiScan opens it again**: Any program shows the finished picture (16 bit, sRGB, dust repaired). Inside the same file lie the scanner's data of the whole shot, untouched, its infrared picture where the scanner has one, the places the dust repair painted and every setting of the frame. Open a scan… › TIFF Pack… opens the file again, and colour, crop and dust can be redone. A frame of 135 film at 3600 dpi or more takes 100 to 250 MB.
 - What is done with a frame that is not 4:5.
+- Border: a margin round the picture on all four sides, in per cent of its shorter side.
 - Border: a margin round the picture on all four sides, in per cent of its shorter side (0 to 20).
 - **5**: A border of 5 %.
 - **10**: A border of 10 %.

@@ -116,6 +116,7 @@ class LivePicture:
         self._pending = bytearray()
         self._lines = 0
         self._only = None  # (colours shown, factor) of a later pass of a frame while it runs: see _scan_frames
+        self._made = None  # exposure of the running pass whose sensor lines (both rows) get their levels here: _levels_now
         self._align = None  # a later pass of a frame while its place against the first is found: see _over
         self._base = []  # the fine rows as the first pass of the frame left them (a later pass is placed on them)
         self._shift_lines = 0  # lines by which the running pass lies off its planned place in the live picture
@@ -252,6 +253,16 @@ class LivePicture:
                     continue
         return known.get(exposure, (None, None))
 
+    def _levels_now(self) -> tuple:
+        """(dark, gain) for the sensor lines of the pass under way, as the crops over them have (raw_window), or (None, None):
+        lines the scanner corrects itself, or no still lines on the disk. Without them the rough picture was lighter than the
+        crops, which lay on it as dark rectangles (the author, 2026-12-31)."""
+        with self._lock:
+            raw, made = self._raw, self._made
+        if raw is None or made is None or not raw.get("wide"):
+            return None, None
+        return self._levels(raw, made)
+
     def strip_rows(self, since: int = 0, fine: bool = False) -> tuple:
         """(first_row, rows) with rows of shape (n, STRIP_WIDTH, 3), uint16; `fine`: of the fine picture,
         (n, FINE_WIDTH, 3)."""
@@ -333,13 +344,20 @@ class LivePicture:
         """The fine and the coarse rows of a block of lines from line `first`, each as (row numbers, rows): every k-th
         line of the pass (every fine step) becomes a row, every 43rd pixel (every FINE_PIXELS-th), the three colours from the
         same line (no colour shift: it is a rough picture). A wide line has pairs of pixels averaged, so that the row is as
-        wide as the others."""
+        wide as the others, after the dark level and the gain of each where they are known (_levels_now)."""
         whole, wide = len(block), block.shape[1] * 6 != session.LINE_BYTES
+        dark, gain = self._levels_now() if wide else (None, None)
+
+        def pair(line: np.ndarray, pixels: int) -> np.ndarray:
+            if dark is None:
+                return ((line[:: 2 * pixels].astype(np.uint32) + line[1 :: 2 * pixels]) // 2).astype("<u2")
+            a, b = ((line[at].astype(np.float32) - dark[at]) * gain[at] for at in (slice(0, None, 2 * pixels), slice(1, None, 2 * pixels)))
+            return np.clip(np.rint((a + b) / 2), 0, 65535).astype("<u2")
 
         def pick(step: int, pixels: int) -> tuple:
             take = range(-first % step, whole, step)  # lines whose number in the pass is a multiple of step
             if wide:
-                rows = [((block[i, :: 2 * pixels].astype(np.uint32) + block[i, 1 :: 2 * pixels]) // 2).astype("<u2") for i in take]
+                rows = [pair(block[i], pixels) for i in take]
             else:
                 rows = [block[i, ::pixels].copy() for i in take]
             return [(first + i) // step for i in take], rows
@@ -404,6 +422,7 @@ class LivePicture:
     def _put(self, fine_at: list, fine: list, rows_at: list, rows: list) -> None:
         """Rows of a later pass of a frame in their places of the fine and the coarse picture (strip_changes tells the page)."""
         only = self._only
+        light = only[1] if only and self._levels_now()[0] is None else 1.0  # the levels bring every exposure to one light already
 
         def shown(row: np.ndarray, was: np.ndarray) -> np.ndarray:
             """The row as the page gets it: of a pass made for some colours, those colours only and the others dark. Laid
@@ -414,7 +433,7 @@ class LivePicture:
             out = np.zeros_like(was, dtype="<u2")
             for c, mine in enumerate(only[0]):
                 if mine:
-                    out[:, c] = np.clip(np.rint(row[:, c] * only[1]), 0, 65535)
+                    out[:, c] = np.clip(np.rint(row[:, c] * light), 0, 65535)
             return out
 
         with self._lock:

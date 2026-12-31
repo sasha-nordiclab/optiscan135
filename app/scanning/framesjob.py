@@ -206,7 +206,7 @@ class FramesView:
         with s._lock:
             s._line_bytes = self.line_bytes
             s._rows, s._fine, s._pending, s._lines, s._back = [], [], bytearray(), 0, None
-            s._only = None
+            s._only = s._made = None
             s._revision, s._changes = 0, {"coarse": [], "fine": []}
             s._pass = {"got": 0, "total": sum(p["lines"] for p in self.passes), "of_rows": -(-job.whole // job.k), "frames_total": len(self.chosen),
                        "dpi": job.dpi, "exposure": self.made(lead), "start": time.monotonic(), "frame": self.chosen[lead["frame"] - 1]["number"],
@@ -227,7 +227,7 @@ class FramesView:
         s = self.station
         s._flush_held()
         with s._lock:
-            s._back, s._only, s._align, s._base, s._shift_lines = None, None, None, [], 0
+            s._back, s._only, s._made, s._align, s._base, s._shift_lines = None, None, None, None, [], 0
 
     def begin(self, number: int) -> None:
         """A new pass: the rows of the strip up to a new frame stay empty."""
@@ -238,6 +238,7 @@ class FramesView:
         s._flush_held()  # a pass too short to be placed: what was held of it is shown where the plan put it
         with s._lock:
             s._pending = bytearray()
+            s._made = p["exposure"] if job.speed == 1 else None  # lines of both rows: their levels are put on here
             s._lines = p["at_line"]  # passes of one frame start at the same line: row i of each is row i of the strip
             # a crossing at 300 dpi in a scan at 3600: its lines (not shown) as lines of the scan, for where it is
             span = p["lines"] * (job.dpi // p["dpi"]) if p.get("dpi", job.dpi) < job.dpi else p["lines"]
@@ -302,7 +303,7 @@ class FramesView:
     def show_sensor_lines(self, got_bytes: int) -> None:
         """The driver gives no picture at sensor speed 1, but it flushes the sensor lines of each pass to
         frame-N-sensor.raw as they come: every pass is drawn from there, a later pass of a frame over the one before,
-        rough (no shading, the two rows not yet brought to one line), and the strip is made again from the finished
+        rough (with the levels of the still lines, the two rows not yet brought to one line), and the strip is made again from the finished
         scan (_strip_from). The crops of the Scan window at full resolution come from the same files (raw_window)."""
         s = self.station
         for i, p in enumerate(self.passes):

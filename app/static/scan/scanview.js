@@ -37,7 +37,6 @@ const loupe = make("div", "sv-loupe", "<canvas></canvas><span></span>");
 const empty = make("div", "sv-empty");
 const patch = make("div", "sv-patch");
 patch.title = "The part of the pass the large picture shows. Drag to move it";
-const upright = make("canvas", "sv-upright");  // over the pass in the column: the turned frames, upright
 loupe.hidden = true;
 view.append(picture, loupe, bar, empty);
 loupe.dataset.fit = "float";  // checked against the buttons by tests/page/uifit.mjs
@@ -51,9 +50,6 @@ const MOST = 8;                    // the largest zoom, times full size
 const LOUPE = 300, MAGS = [1, 2, 4];
 const TILE = 512, KEEP = 80, FLIGHTS = 3;  // pixels of a tile each way; tiles kept (about 1 MB each); requests at a time (the browser allows six to the server in all)
 const dpr = () => window.devicePixelRatio || 1;
-// How a frame of the column is turned to stand upright, degrees clockwise. main.js counts from the frame lying along the
-// film, its first line at the left (develop.orient); in the column that line is at the top, three quarters of a turn away.
-const turnOf = (n) => { const t = window.optiscanTurn?.(n); return t === undefined ? 0 : (t + 270) % 360; };
 const within = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const shown = () => app.classList.contains("tab-scan") && app.style.display !== "none";
 const wins = () => [...box.querySelectorAll(".win")];
@@ -190,59 +186,6 @@ function measure() {
     goAt = null;
     cx = f.x + f.w / 2; cy = f.y + f.h / 2;
   }
-  for (const f of frames) f.turn = turnOf(f.n);
-  drawUpright();
-}
-
-// ---------- the column: the frames upright ----------
-// The film lies as it was scanned, so its photographs may stand on their heads or on their sides there. In the column of an
-// open scan each turned frame is drawn upright in its own place, as large as fits it; the large picture stays the pass
-// as it was read. `pictureOf` is where the photograph of a frame lies in the column, in shares of it like the frames.
-function pictureOf(f) {
-  if (f.turn % 180 === 0) return { x: f.x, y: f.y, w: f.w, h: f.h };
-  const bw = box.clientWidth, bh = box.clientHeight, w = f.w * bw, h = f.h * bh, k = Math.min(w / h, h / w);
-  return { x: f.x + (w - h * k) / 2 / bw, y: f.y + (h - w * k) / 2 / bh, w: (h * k) / bw, h: (w * k) / bh };
-}
-function drawUpright() {
-  const turned = frames.filter((f) => f.turn), k = dpr(), W = Math.round(box.clientWidth * k), H = Math.round(box.clientHeight * k);
-  upright.hidden = !turned.length;
-  if (upright.hidden) return;
-  if (upright.width !== W || upright.height !== H) { upright.width = W; upright.height = H; }
-  const c = upright.getContext("2d"), iw = stripImg.naturalWidth, ih = stripImg.naturalHeight;
-  c.clearRect(0, 0, W, H);
-  c.imageSmoothingQuality = "high";
-  c.fillStyle = "#000";
-  for (const f of turned) {
-    const p = pictureOf(f), quarter = f.turn % 180 !== 0, w = p.w * W, h = p.h * H;
-    c.fillRect(f.x * W, f.y * H, f.w * W, f.h * H);
-    c.save();
-    c.translate((p.x + p.w / 2) * W, (p.y + p.h / 2) * H);
-    c.rotate((f.turn * Math.PI) / 180);
-    const [dw, dh] = quarter ? [h, w] : [w, h];
-    c.drawImage(stripImg, f.x * iw, f.y * ih, f.w * iw, f.h * ih, -dw / 2, -dh / 2, dw, dh);
-    c.restore();
-  }
-}
-// A place inside a frame, as shares of it: from the film to the upright photograph, and back.
-const turnedPlace = (turn, u, v) => (turn === 90 ? [1 - v, u] : turn === 180 ? [1 - u, 1 - v] : turn === 270 ? [v, 1 - u] : [u, v]);
-const inside = (q, x, y) => x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h;
-// The large picture shows a part of one frame only: then the rectangle and the hand go by the upright photograph. A
-// larger part is a stretch of the film, and lies in the column as on the film.
-const close = (f) => rect.width / at.w <= f.w && rect.height / at.h <= f.h;
-// The part of the pass in view (shares of it, x0 to x1 and y0 to y1), as it lies in the column.
-function inColumn(x0, y0, x1, y1) {
-  const f = frames.find((q) => q.turn && close(q) && inside(q, (x0 + x1) / 2, (y0 + y1) / 2));
-  if (!f) return [x0, y0, x1, y1];
-  const p = pictureOf(f), of = (x, y) => turnedPlace(f.turn, within((x - f.x) / f.w, 0, 1), within((y - f.y) / f.h, 0, 1));
-  const [a, b] = of(x0, y0), [c, d] = of(x1, y1);
-  return [p.x + Math.min(a, c) * p.w, p.y + Math.min(b, d) * p.h, p.x + Math.max(a, c) * p.w, p.y + Math.max(b, d) * p.h];
-}
-// The place of the pass under a place of the column.
-function onFilm(x, y) {
-  const f = frames.find((q) => q.turn && close(q) && inside(q, x, y));
-  if (!f) return [x, y];
-  const p = pictureOf(f), [u, v] = turnedPlace((360 - f.turn) % 360, within((x - p.x) / p.w, 0, 1), within((y - p.y) / p.h, 0, 1));
-  return [f.x + u * f.w, f.y + v * f.h];
 }
 
 const widthZoom = () => rect.width / (span().P * src.wide);
@@ -277,10 +220,7 @@ function place() {
   const x0 = Math.max(0, -at.x) / w, x1 = Math.min(w, rect.width - at.x) / w, y0 = Math.max(0, -at.y) / h, y1 = Math.min(h, rect.height - at.y) / h;
   const on = x1 - x0 < 0.999 || y1 - y0 < 0.999;
   patch.hidden = !on;
-  if (on) {
-    const [l, t, r, b] = inColumn(x0, y0, x1, y1);
-    Object.assign(patch.style, { left: `${l * 100}%`, top: `${t * 100}%`, width: `${(r - l) * 100}%`, height: `${(b - t) * 100}%` });
-  }
+  if (on) Object.assign(patch.style, { left: `${x0 * 100}%`, top: `${y0 * 100}%`, width: `${(x1 - x0) * 100}%`, height: `${(y1 - y0) * 100}%` });
 }
 
 // To a size ("width", "whole", or times full size), the place (x, y) of the screen staying where it is.
@@ -618,7 +558,7 @@ view.addEventListener("gestureend", (e) => e.preventDefault());
 function navTo(e) {
   const r = box.getBoundingClientRect();
   loose();
-  [cx, cy] = onFilm((e.clientX - navDrag.dx - r.left) / r.width, (e.clientY - navDrag.dy - r.top) / r.height);
+  cx = (e.clientX - navDrag.dx - r.left) / r.width; cy = (e.clientY - navDrag.dy - r.top) / r.height;
   draw(); rest();
 }
 function navStart(e, grab) {
@@ -682,16 +622,16 @@ window.addEventListener("optiscan:view", (e) => {  // the keys of the picture (k
 });
 
 // ---------- what makes the view anew ----------
-box.append(upright, patch);
-patch.hidden = upright.hidden = true;
+box.append(patch);
+patch.hidden = true;
 let was = shown();
 new MutationObserver(() => {  // the window shown: the view was hidden, or is now
   const on = shown();
   if (on !== was) { was = on; if (on) setTimeout(() => { findSource(); if (!info) readScan(); }, 60); }
 }).observe(app, { attributes: true, attributeFilter: ["class", "style"] });
 new MutationObserver((list) => {  // the boxes of the frames come when the scan is read; the rows of the scanner come and go
-  if (!patch.isConnected) box.append(upright, patch);
-  if (list.some((m) => m.type === "attributes" || [...m.addedNodes, ...m.removedNodes].some((n) => n !== patch && n !== upright))) setTimeout(findSource, 0);
+  if (!patch.isConnected) box.append(patch);
+  if (list.some((m) => m.type === "attributes" || [...m.addedNodes, ...m.removedNodes].some((n) => n !== patch))) setTimeout(findSource, 0);
 }).observe(box, { childList: true, attributes: true, attributeFilter: ["class"] });
 // A frame chosen by the hand (a click or a key, just now) takes the view to it; one the page chooses by itself (frame 1
 // when a scan opens, a frame saved) does not: the view stays where it was put.
@@ -699,7 +639,7 @@ let handAt = -Infinity;
 let chosenAway = 0;  // a frame chosen in another window: the view goes to it when this one is shown again
 for (const kind of ["pointerdown", "keydown"]) window.addEventListener(kind, () => { handAt = performance.now(); }, true);
 window.addEventListener("optiscan:frame", (e) => {
-  if (e.detail?.saved) { if (shown()) { measure(); draw(); } return; }  // its turn may be another one now
+  if (e.detail?.saved) return;
   const byHand = performance.now() - handAt < 1000;
   setTimeout(() => {
     const n = e.detail?.frame;
