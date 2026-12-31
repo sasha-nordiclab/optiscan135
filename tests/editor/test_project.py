@@ -15,6 +15,10 @@ openscan.AUTO_TURN = False  # the tests open scans without asking the turn model
 openscan.BACKGROUND = False  # and without work done ahead in a thread
 
 
+def folder_size(folder: Path) -> int:
+    return sum(p.stat().st_size for p in folder.rglob("*") if p.is_file())
+
+
 class Project(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -47,6 +51,47 @@ class Project(unittest.TestCase):
         self.assertFalse(self.open.exists())
         self.assertEqual((self.trash / self.open.name / "pass.raw").stat().st_size, 1000)  # whole: it can be put back
         self.assertTrue((self.other / "pass.raw").exists())
+
+    def about(self, folder: Path, of: str) -> None:
+        (folder / "scan.json").write_text(json.dumps({"of": of}))
+
+    def test_the_preview_the_scan_was_made_of_goes_with_it(self):
+        preview = self.make(self.scans / "20261212-090000")
+        self.about(preview, "")
+        self.about(self.open, preview.name)
+        info = projects.project_info(self.open, self.scans)
+        self.assertEqual((info["preview"], info["preview_bytes"]), (preview.name, folder_size(preview)))
+        status, doc = projects.delete_project(self.open, self.open.name, self.scans, None)
+        self.assertEqual((status, doc["deleted"], doc["preview"]), (200, self.open.name, preview.name))
+        self.assertEqual(doc["bytes"], info["bytes"] + info["preview_bytes"])
+        self.assertFalse(preview.exists())
+        self.assertTrue((self.trash / preview.name / "pass.raw").exists())  # in the Trash, whole
+        self.assertTrue((self.other / "pass.raw").exists())
+
+    def test_a_preview_another_scan_was_made_of_or_with_exports_in_it_stays(self):
+        preview = self.make(self.scans / "20261212-090000")
+        self.about(preview, "")
+        self.about(self.open, preview.name)
+        self.about(self.other, preview.name)  # another scan of the same strip
+        self.assertNotIn("preview", projects.project_info(self.open, self.scans))
+        self.about(self.other, "")
+        (preview / "export" / "jpeg").mkdir(parents=True)
+        (preview / "export" / "jpeg" / "frame-1.jpg").write_bytes(b"x")
+        self.assertNotIn("preview", projects.project_info(self.open, self.scans))
+        status, doc = projects.delete_project(self.open, self.open.name, self.scans, None)
+        self.assertEqual((status, "preview" in doc), (200, False))
+        self.assertTrue((preview / "pass.raw").exists())
+
+    def test_a_name_that_is_no_scan_of_this_folder_is_not_followed(self):
+        outside = self.make(Path(self.tmp.name).resolve() / "elsewhere" / "20261212-090000")
+        self.about(outside, "")
+        for of in ("../elsewhere/20261212-090000", str(outside), self.open.name, "20261212-080000", 5):
+            self.about(self.open, of)
+            self.assertNotIn("preview", projects.project_info(self.open, self.scans), of)
+        (self.scans / "20261212-070000").symlink_to(outside, target_is_directory=True)
+        self.about(self.open, "20261212-070000")
+        self.assertNotIn("preview", projects.project_info(self.open, self.scans))
+        self.assertTrue((outside / "pass.raw").exists())
 
     def test_without_a_trash_the_scan_stays_and_the_person_is_told(self):
         with mock.patch.object(desktop, "to_trash", side_effect=desktop.NoTrash("the disk has none")):

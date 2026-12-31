@@ -83,17 +83,45 @@ def exports_inside(folder: Path, scans: Path) -> bool:
     return False
 
 
+def lone_preview(folder: Path, scans: Path) -> Path | None:
+    """The preview the scan in `folder` was made of (scan.json "of"), when it goes with it: a folder directly inside the
+    scans folder that no other scan there was made of and that holds no exported files. None otherwise: it stays.
+    Until 2026-12-31 it always stayed, some 100 MB for every strip scanned and deleted, and nothing in the program
+    removed it later (issue 48)."""
+    try:
+        of = jsonfile.read(folder / "scan.json").get("of")
+        if not isinstance(of, str) or not STAMP.fullmatch(of):
+            return None
+        home = scans.resolve()
+        preview = home / of
+        if preview == folder or preview.is_symlink() or preview.resolve() != preview or not (preview / "scan.json").is_file():
+            return None
+        if exports_inside(preview, scans):
+            return None
+        for d in home.iterdir():
+            if d not in (folder, preview) and d.is_dir() and jsonfile.read(d / "scan.json").get("of") == of:
+                return None
+        return preview
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def project_info(folder: Path, scans: Path) -> dict:
-    """What the page asks before it offers to delete the scan open in `folder`. `trash`: what this system calls the place it goes to."""
-    return {"folder": str(folder), "name": folder.name, "bytes": folder_bytes(folder), "exports_inside": exports_inside(folder, scans),
+    """What the page asks before it offers to delete the scan open in `folder`. `trash`: what this system calls the place it goes to.
+    "preview", "preview_bytes": the preview that goes with it (lone_preview), when there is one."""
+    info = {"folder": str(folder), "name": folder.name, "bytes": folder_bytes(folder), "exports_inside": exports_inside(folder, scans),
             "trash": desktop.TRASH}
+    preview = lone_preview(folder, scans)
+    if preview is not None:
+        info.update(preview=preview.name, preview_bytes=folder_bytes(preview))
+    return info
 
 
 def delete_project(folder: Path | None, confirm, scans: Path, busy, working: bool = False) -> tuple[int, dict]:
     """Puts the scan folder into the system's Trash (desktop.to_trash): (status, document). It is never deleted for good here:
     a scan of a film cannot always be made again. Where the system has no Trash it stays, and the person is told. Only the scan open, named by `confirm`, in a
     folder directly inside the scans folder, with the scanner idle, no export or dust repair at work on it (`working`), and
-    no exported files inside it. `folder` is the
+    no exported files inside it. The preview it was made of goes with it when nothing else needs it (lone_preview). `folder` is the
     scan's folder as it was opened (Scan.dir, kept resolved): when it leads somewhere else by now, because a link took
     its place or the place of a folder above it, nothing is deleted. Looking it up again here would delete that other
     folder."""
@@ -112,11 +140,20 @@ def delete_project(folder: Path | None, confirm, scans: Path, busy, working: boo
     if exports_inside(folder, scans):
         return 409, {"error": "Exported files lie inside this scan's folder: move them out first, or keep the project."}
     size = folder_bytes(folder)
+    preview = lone_preview(folder, scans)  # read before the scan goes: its scan.json names it
     try:
         desktop.to_trash(folder)
     except desktop.NoTrash as e:
         return 500, {"error": f"It could not be put into the {desktop.TRASH} ({e}). The scan is where it was: {folder}"}
-    return 200, {"deleted": folder.name, "bytes": size}
+    done = {"deleted": folder.name, "bytes": size}
+    if preview is not None:
+        more = folder_bytes(preview)
+        try:
+            desktop.to_trash(preview)
+            done.update(preview=preview.name, bytes=size + more)
+        except desktop.NoTrash:
+            pass  # the scan is gone as asked; its preview stays in the list of scans
+    return 200, done
 
 
 def scan_list(scans: Path) -> tuple:

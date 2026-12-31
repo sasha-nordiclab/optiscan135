@@ -285,7 +285,8 @@ class Handler(BaseHTTPRequestHandler):
                                      Handler.station.snapshot().get("busy"),
                                      self.scan is not None and (exports.exporting(self.scan.dir) or dust.repairing(self.scan.dir)))
         if status == 200:
-            support.note(f"deleted: the scan {doc['deleted']} ({doc['bytes'] / 1e9:.2f} GB) is in the {desktop.TRASH} now")
+            with_it = f" with its preview {doc['preview']}" if doc.get("preview") else ""
+            support.note(f"deleted: the scan {doc['deleted']}{with_it} ({doc['bytes'] / 1e9:.2f} GB) is in the {desktop.TRASH} now")
             with Handler.swap_lock:
                 Handler.scan = Handler.early = None
             if ours:  # a scan made before is none of the strip in the scanner

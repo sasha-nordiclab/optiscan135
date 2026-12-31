@@ -8,6 +8,9 @@ Settings › General › About and in `optiscan --version`.
 - **An export of more than a minute said "Export failed: Load failed"** while every file was written, and its bar stayed on the screen.
   The window gave up waiting for the answer after a minute; it now asks for it again until the export has ended. Seen with folders on a
   network disk. Found by sipkewoudstra, who wrote the repair this follows.
+- **Delete project takes the preview along.** The preview a scan was made of stayed in the scans folder, about 100 MB for every strip. It now
+  goes into the Trash with the scan, when no other scan was made of it and no exported files lie in it; the question names it and its size.
+  Found by sipkewoudstra.
 
 ## 0.3.6 (2026-12-27)
 
