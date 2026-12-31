@@ -14,7 +14,7 @@ from pathlib import Path
 from app.scanning.joins import CUT_FILE
 from app.scanning.later import stamp
 from app.scans.projects import exports_inside, link_inside, scan_label
-from app.system import jsonfile
+from app.system import jsonfile, scanfolder
 from optiscan.film import frames
 
 LOW = 10 * 10**9  # bytes free: below it the page says so. A strip at 3600 with OptiScan and infrared asks for about as much
@@ -45,10 +45,12 @@ def taken(folder: Path) -> int:
 
 
 def _windows(folder: Path, about: dict) -> list:
-    """The lines (first, after) of the frames of a scan: as they were laid, and as the person cut them."""
-    listed = [f.get("window") for f in about.get("frames", []) if isinstance(f, dict)] if isinstance(about.get("frames"), list) else []
+    """The lines (first, after) of the frames of a scan: as they were scanned ("whole", joins.with_cut), as they are listed, and as
+    the person cut them."""
+    entries = [f for f in about.get("frames", []) if isinstance(f, dict)] if isinstance(about.get("frames"), list) else []
+    listed = [f.get("window") for f in entries]
     cut = jsonfile.read(folder / CUT_FILE).get("windows")
-    whole = [w for w in [*listed, *(cut if isinstance(cut, list) else [])] if isinstance(w, list) and len(w) == 4]
+    whole = [w for w in [*listed, *(f.get("whole") for f in entries), *(cut if isinstance(cut, list) else [])] if isinstance(w, list) and len(w) == 4]
     return [(int(w[0]), int(w[1])) for w in whole] if listed and all(listed) else []
 
 
@@ -74,7 +76,7 @@ def _same(a: Path, b: Path, line_bytes: int, spans: list, every: bool) -> bool:
 
 
 def _asides(folder: Path) -> list:
-    aside = jsonfile.read(folder / "dust-marks" / "marks.json").get("aside")
+    aside = jsonfile.read(scanfolder.dust(folder) / "marks.json").get("aside")
     return aside if isinstance(aside, list) else []
 
 
@@ -122,7 +124,7 @@ def copies(scans: Path, keep=(), every: bool = False, only=None) -> list:
             if not later_ones or max(stamp(old)) > _since(old, later_ones):  # a correction made in it since is nowhere else
                 continue
             newer = next((new for new in reversed(later_ones) if held_by(old, new, every)), None)
-            if newer and not exports_inside(old, scans) and not link_inside(old):
+            if newer and not exports_inside(old, scans) and not link_inside(old) and not scanfolder.aside(old):
                 out.append((old, newer))
     return sorted(out)
 

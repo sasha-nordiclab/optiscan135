@@ -41,15 +41,16 @@ class Ring(unittest.TestCase):
 
     def test_tone_sectors(self):
         s = chain.clean({})
-        up = chain.sector_settings(s, "tone", 2, 10)
+        up = chain.sector_settings(s, "tone", 1, 10)
         self.assertEqual((up["brightness"], up["contrast"]), (10, 1.8))
-        self.assertEqual(chain.sector_settings(s, "tone", 6, 10)["brightness"], -10)
+        self.assertEqual(chain.sector_settings(s, "tone", 3, 10)["brightness"], -10)
         self.assertAlmostEqual(chain.sector_settings(s, "tone", 0, 10)["contrast"], 2.0)
-        self.assertAlmostEqual(chain.sector_settings(s, "tone", 4, 5)["contrast"], 1.7)
-        both = chain.sector_settings(s, "tone", 1, 20)
-        self.assertEqual((both["brightness"], round(both["contrast"], 6)), (20, 2.2))
-        self.assertEqual(len(chain.TONE_SECTORS), 8)
-        self.assertEqual([a for a, *_ in chain.TONE_SECTORS], list(range(0, 360, 45)))
+        self.assertAlmostEqual(chain.sector_settings(s, "tone", 2, 5)["contrast"], 1.7)
+        self.assertEqual([(a, name) for a, name, *_ in chain.TONE_SECTORS], [(0, "more contrast"), (90, "lighter"), (180, "less contrast"), (270, "darker")])
+        self.assertTrue(all((brightness == 0) != (contrast == 0) for *_, brightness, contrast in chain.TONE_SECTORS))  # one thing each
+
+    def test_the_steps_begin_with_the_largest(self):
+        self.assertEqual(chain.STEPS, (20.0, 10.0, 5.0, 2.5))
 
     def test_contrast_stays_in_range(self):
         s = chain.clean({"contrast": 2.95})
@@ -128,9 +129,9 @@ class RangesAndCurves(unittest.TestCase):
         self.assertEqual(r["cmy"], s["cmy"])
         self.assertEqual(r["ranges"]["shadows"]["cmy"], [10.0, 0.0, 0.0])
         self.assertEqual(r["ranges"]["mids"], s["ranges"]["mids"])
-        t = chain.sector_settings(s, "tone", 1, 10, "highs")  # lighter, more contrast
-        self.assertEqual((t["brightness"], t["ranges"]["highs"]["brightness"]), (0.0, 10.0))
-        self.assertAlmostEqual(t["contrast"], 1.8 + 0.2)
+        t = chain.sector_settings(s, "tone", 1, 10, "highs")  # lighter
+        self.assertEqual((t["brightness"], t["ranges"]["highs"]["brightness"], t["contrast"]), (0.0, 10.0, 1.8))
+        self.assertAlmostEqual(chain.sector_settings(s, "tone", 0, 10, "highs")["contrast"], 1.8 + 0.2)  # of the whole picture
         self.assertEqual(chain.sector_settings(s, "colour", 0, 10, "all"), chain.sector_settings(s, "colour", 0, 10))
 
     def test_a_range_moves_its_tonal_region(self):

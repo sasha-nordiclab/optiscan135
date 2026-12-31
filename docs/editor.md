@@ -3,6 +3,10 @@
 Short notes on parts of the editor (`app/`) that are not obvious from the page. What the scanner does is in
 `docs/protocol.md`; what is still to try is in `docs/plan.md`. Written 2026-12-12; "tried" says where.
 
+What is dated 2026-12-29 to 2026-12-31 below was written while scans of a Fujifilm Frontier SP-500 were worked on, and taken over
+for the OpticFilms on 2026-12-31. None of it has run with a scanner. Highlights and Shadows, Remove object and the Finished DNG were tried
+on frames of the SP-500 only, on no scan of an OpticFilm yet.
+
 ## Scan: the live strip while a frame is passed several times (OptiScan)
 
 Every pass of a frame is shown by itself as it comes: the rows of a later pass take the place of the rows of the
@@ -20,13 +24,17 @@ preview's calibration: a quick pass at 300 dpi crosses what is not scanned, then
 without a scan bring it home first. See "Every scan from where the holder stands" in `docs/protocol.md`. Tried in
 the simulation only.
 
-## Scan: the scans made before
+## Opening a scan made before
 
-The side tab Scans (put away 2026-12-11, back 2026-12-24 at the author's word) lists the scans folder, newest first; Folder… opens
-one from anywhere. Tried in the simulation only.
+**Open a scan…** stands at the right of the top bar in every window (since 2026-12-31). It opens a window with the scans folder, a line for each scan, the
+newest first, the one that is open marked; Another folder… opens one from anywhere, TIFF Pack… a file of Export. A click on a line opens the scan. Until then
+the list was a side tab of Scan: once a scan was open it was out of sight, and nobody found the way to the next one.
 
+- The scan opens in the window one is in; opened from Scan it stays in Scan, which shows the scan's pass. Only the scan made of a TIFF Pack
+  goes on in Edit from there: one frame has nothing left to scan. From Dust too it goes on in Edit: Dust can be shown only once a frame is there.
+- The free room of the disk and Earlier copies… stand in this window too, under the folder the scans are kept in.
 - The corrections of the scan on screen are saved before another is opened (`openOnServer` in `scanner.js`). One that cannot be
-  opened is said under the list, and the scan on screen stays.
+  opened is said in that window, and the scan on screen stays.
 - Delete project… in Export does not forget the strip in the scanner unless the scan deleted was one of it (`Station.works_with`).
 - The Frames table stays that of the strip in the scanner (`Station.plan`), so the next frames are scanned as if nothing else were
   open. A scan that ends is opened in the place of the one on screen, whose corrections are saved.
@@ -141,7 +149,7 @@ open holder), not on a scanner. The strip holder with film in it is cut as befor
   the film in its last window; a frame's own black, white and middle are those of its film (`negative.without_light`,
   2026-12-26; negatives only). Light at the top of the scale is told by its level. Clipped in a pass longer than the
   preview's it reads less (43300, 46300, 47500 at 3.6 on a 135i) and is told by being the same line after line.
-- A scan opened before keeps its frames when it has settings; without any, and with Find again, they are found anew.
+- A scan opened before keeps its frames when it has settings; without any, and with Without crop, they are found anew.
 
 ## Scan: a frame joined while the next one is scanned (off)
 
@@ -262,8 +270,8 @@ are measured on the frame's own picture. A scan with no preview measures its own
   more than 5 % or its densest place denser by more than 10 %, and the exposure is kept until the light of all frames lies
   more than 1.5 times off. The bases of one strip's frames differ by 3 % (0.968 to 1.013, the scan of 2026-12-09). The film is
   taken to hold at least a density of 0.87, 1.00, 1.06 above its base in red, green, blue: read off a 135's strip (0.88,
-  1.00, 1.06) and a 135i's (0.85, 1.05, 1.19), both colour negatives, and used for black and white unchecked. Find again
-  measures anew. Tried on that scan's six frames laid as an 8200i's, the last first: the first frame's picture moved by 0.5
+  1.00, 1.06) and a 135i's (0.85, 1.05, 1.19), both colour negatives, and used for black and white unchecked. Without crop
+  for all frames measures anew. Tried on that scan's six frames laid as an 8200i's, the last first: the first frame's picture moved by 0.5
   of 255 when the second came and not after; before 2026-12-22 by 24.5, then by up to 2.2.
 - The cutting table's positive is kept per side of the film and made again when the numbers change at two
   significant digits (`Scan.table_key`); the Edit strip draws each frame with its own black, white and pivot.
@@ -279,7 +287,7 @@ say `"bw": true/false`). There are two choices since 2026-12-26:
 - **Scan, Film**: the film in the scanner. The scans to come take it (`editor.json`, `film`), and so does the open scan
   while it is of that film (`Station.in_scanner`: until the holder comes out, with a scanner fed by hand until New
   strip). A scan made before is left alone.
-- **Edit, Film**: the open scan, whatever is in the scanner. When it is of the film in the scanner, the choice for the
+- **Edit › Film, Kind**: the open scan, whatever is in the scanner. When it is of the film in the scanner, the choice for the
   scans to come goes along.
 
 Before, one choice did both, and a scan named its film only when it had been changed by hand: an owner's colour scan came
@@ -303,6 +311,45 @@ the choice in the Scan window when it is first opened, and keeps it from then on
   as it is. Open light reads the same in the three colours (65349, 65393, 65406 at exposure 1), which is what the one
   white for the three colours rests on. Only the strip holder is known; the holder for mounted slides is not.
 
+## The name of the film
+
+Edit › Film, **Name**: which film the open scan is of, for instance "Kodak Gold 200" (`app/scanning/filmname.py`, `POST /api/film-name`). The person
+writes it; no scanner tells it and none is guessed. It is `film_name` in `scan.json`.
+
+- The name goes to every scan of the same film: those that lead to the same first scan by `"of"`. Scans made of the film later take it from
+  there. Emptied, it goes from all of them. The preview and the scan of an 8200i or 8300i have no `"of"`: each is named for itself.
+- It changes no colour.
+
+Where the export writes it:
+
+| Format | Where |
+|---|---|
+| DNG | ImageDescription (270), `dc:description` in the XMP packet, UserComment (0x9286) in an EXIF directory as "Film: …", and our notes |
+| TIFF, JPEG, Instagram | ImageDescription |
+| TIFF Pack | ImageDescription, `dc:description`, and the notes (`"film"`): the scan made of the pack has the name again |
+
+ImageDescription and `dc:description` are the caption of a picture. EXIF has no field for a film. UserComment is its field for free words about
+the picture, so the film stands there with "Film:" before it; LensModel, ISOSpeedRatings and the like say something else and are not used.
+Without a name none of these fields is written. The text is UTF-8 (UTF-16 in UserComment). `exiftool` and macOS (`sips`)
+read it, also in Cyrillic, and `exiftool -validate` has nothing against the DNG. **Not checked**: whether Lightroom, Photoshop and Capture One show it.
+
+## The folder of a scan
+
+It holds the scan itself (`pass.raw`, `scan.json`, `cut.json`, `edit.json`, `turns.json`), `OptiScan data` with the program's working copies
+(`app-cache`, `dust-marks`), and `Export` with what was exported beside the scan. `app/system/scanfolder.py` says where each lies and nothing else does.
+
+- Up to 0.3.6 `app-cache`, `dust-marks` and `export` lay beside `pass.raw`. Such a folder is put in order when the scan is opened
+  (`scanfolder.tidy`, `Handler.tidied` in `app/server.py`): by renames inside it, nothing is copied. Not while the scan is on the screen, scanned,
+  exported or repaired. On a disk that cannot be written the things are used where they lie.
+- **Going back**: a version up to 0.3.6 opens a scan put in order with its frames, cut and corrections, but **does not find its dust marks**, nor the
+  repairs, and makes its cache anew. Nothing is lost: the marks are in `OptiScan data/dust-marks`. Those painted there meanwhile are kept beside
+  as `dust-marks <date>` when this version opens the scan again, and the Dust window names that folder (`#marks-aside`).
+- What else is new in the files, and passed over by a version up to 0.3.6: `how` and `removed` in `cut.json`; `film_name`, and `whole` and `way` of a
+  frame, in `scan.json`; `highlights` and `shadows` in `edit.json`, lost when that version saves the frame; marks of the kind `object`, lost
+  in the same way.
+- In `editor.json`: `folds` (which sections are open, in place of `folded`, which is still read), `edit_more`, `narrow` (smaller steps when one goes
+  back), `export_to` (the folder of each film). The folders kept for the formats are taken out.
+
 ## Cut: frames put upright
 
 `app/scans/orient.py` asks a model (`local/models/orientation_model_v2_0.9882.onnx`, onnxruntime) how many quarter turns a
@@ -318,6 +365,30 @@ and their mean probability is at least `SURE`.
 - Tried on the stored scans, 2026-12-12: 24 frames (the same six pictures in four scans, two of them turned a
   quarter left, two a quarter right), all upright, every answer near 0.92. One film is not enough to set `SURE`.
 
+## Cut: Without crop and Auto crop
+
+Since 2026-12-30, asked for by the author. Two buttons, for all frames or for the chosen one ("All frames", "This frame"); the one that is in
+force is lit, and the line under the heading counts the frames of each kind.
+
+- **Without crop** (until then "Find again") is what every new scan begins with: the window the frame was found or laid in. A scan of chosen
+  frames goes back to the windows it was scanned with, and nothing is searched for; in a preview or a pass over the whole strip, and in a film of
+  an 8200i or 8300i, the frames are found anew. The corrections stay.
+- **Auto crop** brings a frame in to its picture. For one frame the first search takes as long as for all; it is kept (`auto-crop*.json`).
+  Frames pressed one after another meanwhile wait their turn (`queue` in `cut.js`), and a box moved by hand meanwhile stays where
+  the hand left it.
+- For the chosen frame alone the others stay as they are cut, and nothing is asked. It is refused, with the reason, where the box of a
+  neighbour reaches in or the scan has nothing.
+- `cut.json` says of every window how it came to be (`how`: "whole", "auto", "hand"; `Scan._ways`), for the buttons and for the question before
+  frames set by hand are dropped. A cut of an earlier version has no `how`: what is not a window of `scan.json` counts as set by hand, an
+  Auto crop of then too, until it is pressed again. `removed` counts the frames taken out, for the question too: they come back when all
+  frames are cut anew.
+- **Auto crop trims** trims anew what Auto crop has cropped, and crops nothing: when one of the frames it is for was not cropped so, the choice
+  is remembered for the next Auto crop, and the note says that. Until 2026-12-30 (as "Trim the edges") choosing a trim cropped every frame.
+- When a later scan takes a frame along as the person cut it, the window it was scanned with stays beside the cut in `scan.json`
+  (`whole`, with `way` for how it was cut: `joins.with_cut`), so that Without crop finds the way back. In a scan where an earlier version
+  took a cut along there is no `whole`: Without crop leaves that frame as it was cut then.
+- **Tried** on stored scans and in the simulation only, not on a new scan of a scanner.
+
 ## Cut: the page stays as it is
 
 - Another frame, or the same one turned: the large picture of before stays until the first picture of the new one is
@@ -331,27 +402,43 @@ and their mean probability is at least `SURE`.
 - One step back for a frame removed: Put it back, or Ctrl/Cmd+Z (issue 47). A button of its own beside Remove, there until the frames are
   changed again. The server remembers what its last cut took out (`Scan.put_cut`, by the window, in memory) and gives a frame that comes back
   in the very same window its corrections and turn again; the dust marks wait in `marks.json` as for every cut (`Marks.rehome`).
-- Auto crop, Find again and Trim the edges ask first when they would drop frames set by hand. A scan made frame by frame
+- For all frames, Auto crop, Without crop and Auto crop trims ask first when they would drop frames set by hand. A scan made frame by frame
   writes its own `cut.json`; that one is not taken for the person's (`Scan.cut_info`, `custom`).
-- The choice of Trim the edges is kept between scans, and a new scan is not cropped by itself: it takes its windows from
+- The choice of Auto crop trims is kept between scans, and a new scan is not cropped by itself: it takes its windows from
   what the preview found (`Station.plan`), not from the preview's cut, so a trim made there is not in it either. The note
-  under the buttons says so while a trim is chosen and nobody has cut the frames (issue 36); not on a preview of a scanner fed by hand, whose own `cut.json` counts as a cut.
+  under the buttons says so while a trim is chosen and nobody has cut the frames (issue 36).
 - The numbers on the boxes are those on the film, as everywhere else on the page.
 
 ## Edit: the correction cells
 
-- Three layouts (view bar, key T goes through them; `ring.js` `geometry`): **Large** (the default since 2026-12-22): the
+- Three layouts (view bar, under More tools; key T goes through them; `ring.js` `geometry`): **Large** (the default since 2026-12-22): the
   picture as it is now, large in the middle, a correction in each small picture beside it, on the side of its colour;
   **Tiles**: all of one size; **Ring**: one picture cut into wedges. Nothing is drawn beyond the cells: until 2026-12-22
   the board of tiles was laid again in grey at its sides so that a sliding tile left no empty place, and it looked crooked.
-- A click on a small picture brings it into the middle in 0.32 s, over the picture that was there; another frame, layout,
-  step, zoom or view comes in over the old picture in 0.16 s. Nothing moves with "Reduce motion" of the system.
+- A click on a small picture brings it into the middle in 0.24 s (0.32 until 2026-12-30), over the picture that was there; another frame, layout,
+  step, zoom or view comes in over the old picture in 0.16 s. A click while a picture is still on its way ends that way at once, and the new
+  one begins from the picture that is right by then (2026-12-30: quick clicks looked stuck). Nothing moves with "Reduce motion" of the system.
+- **What a small picture does stands on it in words** (Red, Darker, More contrast), and the line above says it with the step ("Redder by 20").
+  Tone has four: darker and lighter, less and more contrast. Until 2026-12-30 it had eight, half of them both at once, told apart by black and
+  white dots that nobody understood.
+- **The colour wheel** in the corner is a second way to the same: a click on a colour is a click on its picture.
+- **The step** goes from large to small, 20, 10, 5, 2.5, and every frame begins with 20 (Settings › General chooses another). When a
+  correction brings a frame back to where it has been, the step has shown both sides of what is wanted, and the next smaller one takes its
+  place, for this frame and for Colour and Tone apart (`correct` in `main.js`). A step chosen by hand stays until then; a reset begins anew, and
+  Undo reset brings the step back too. "Smaller steps when you go back" in the settings switches it off: then one step holds for all frames.
+- **The panel** (2026-12-30) begins with what is used most: brightness, contrast, saturation, colour. What puts something back stands beside its
+  number, large, in words and yellow, and only while there is something to put back. Detail, Curves and Film are folded, and their headings say
+  what is set in them. The three layouts, Shadows / Mids / Highs, Cells and the sRGB proof are under More tools; one that is not as usual
+  stays in sight. Film › Other scans… opens the same window as Open a scan… at the top.
+- The three numbers of the colour are called Red, Green and Blue, as the pictures are. They are the cyan, magenta and yellow of the files
+  (`cmy`): a filter of a darkroom works the other way round, and more cyan made the picture redder.
 - The small picture of the whole frame at the upper right is there only when a part of the frame is shown.
 - While another window is shown Edit draws nothing and asks for no picture: choosing a frame in Cut cost 24 MB of density
   and the drawing of them before 2026-12-22.
-- **Reset colour**, under the steps of cyan, magenta and yellow (2026-12-29): puts these three back to 0 in the whole picture and in the
+- **Reset colour**, above the steps of red, green and blue (2026-12-29): puts these three back to 0 in the whole picture and in the
   shadows, mids and highs. Brightness (of the ranges too), contrast, saturation, curves, detail and the turn stay (`withoutColour` in `ring.js`). A second
-  click takes it back, as with Reset frame. Grey while the frame has no colour correction; not there for a black and white film.
+  click takes it back, as with Reset frame. Not there while the frame has no colour correction, nor for a black and white film.
+  Reset brightness (that of the ranges too), Reset contrast and Reset saturation do the same for theirs. The second click of a double click is not taken.
 - Moving and zooming the view does not end the one step back of Reset frame, Reset colour and Copy to all frames.
 - Copy to all frames asks first when another frame holds corrections of its own, other than those the last copy brought (issue 47).
 - A save that got no answer, or was refused, shows "Not saved" in red and is made again every two seconds, never while the frames get other numbers.
@@ -383,7 +470,7 @@ What is kept, all of it on this computer:
   numbers of how its Auto picture looked, what Auto measured and the settings it was exported with. No picture. It goes along to
   another scans folder that has none (`server.carry_choices`), and not into a report of a problem.
 - Only exports are examples (the author's choice): a frame corrected and left is not. One exported as Auto gave it is an example
-  too, of no correction; a DNG alone is none unless the frame was corrected, because it holds the negative. A scan opened from
+  too, of no correction; a DNG as scanned alone is none unless the frame was corrected, because it holds the negative. A scan opened from
   outside the scans folder may be someone else's and is not learned from.
 - Each kind of film and each model of scanner learns for itself. The examples carry the version of Auto (`learn.AUTO`): corrections
   of another Auto say nothing of this one's. A test holds what Auto gives to numbers and fails when it changes: raise `AUTO` then.
@@ -430,19 +517,70 @@ What it was compared with, on the author's own edits (read only):
   scan was opened meanwhile (`exports.at_work`).
 - An export never writes over an earlier one: with `frame-1.tif` in the folder the next is `frame-1-v2.tif`, then `-v3`
   (`Exports.unused`, 2026-12-24).
-- The panel is three steps: the frames, the formats (each with its folder and options), Export.
+- The panel is three steps: the frames, the formats (each with its options), Export.
+- **The folder is asked for** at the first Export of a film, also from Edit: a folder the person chooses, or Export in the folder of the scan.
+  The answer is kept for that film alone, for all its scans (`export_to` in `editor.json`, keyed by the scan the film began with, `film_of` of
+  `GET /api/scan`; the last 60 films); Change… asks again, and so does a folder that is gone. Up to 0.3.6 every format had a folder of its own
+  for all films; those are forgotten. A folder of an earlier film is never used by itself. All formats go into the one folder; formats
+  whose files would be called alike get a folder each in it.
 - **OptiSave** (TIFF): a frame is written no larger than its detail needs. `Scan.optisave` takes the frame's
   measured sharpness (`optiscan/picture/sharpness.py`, the sharper of the two axes), keeps 15 % above it, never
   goes below a quarter of the size and leaves a frame at full size when under 10 % of its side would be saved or
   when the sharpness could not be measured. The file's dpi tag follows. The three numbers were chosen, not found
   by comparing pictures.
-- **DNG** (`optiscan/core/dng.py`, the format of a first start): the frame as the scanner read it, linear 16 bit, still
+- **DNG** (`optiscan/core/dng.py`, the format of a first start) holds one of two things, chosen under the format; As scanned until Finished is
+  chosen (`Exports.dng_holds`; `"holds"` of `POST /api/export`: `developed` or `scan`).
+- DNG, **Finished** (since 2026-12-31): the picture of the ProPhoto TIFF, with colour, tone, detail work and dust repair in it, as linear 16-bit
+  light. Lightroom knows nothing of our notes and showed the negative of every DNG before. The file brings a camera profile of its own that
+  leaves the picture as it is, and settings of Camera Raw without sharpening and noise reduction, which it adds to raw files otherwise.
+  Its controls start from there: what the picture has lost in the lights or the dark is not in the file any more, that needs the scan. Tried on one
+  frame of a Frontier SP-500 only, opened with Camera Raw of Photoshop 28.1 and compared with the TIFF: 1 of 255 apart on average, up to some 2 %
+  more blue in the lightest places, which is Adobe's own way with the lights. **Not checked**: a frame of an OpticFilm, Lightroom's own window
+  (the same raw engine), Capture One.
+- DNG, **As scanned**: the frame as the scanner read it, linear 16 bit, still
   a negative, turned and mirrored as the export puts it; a small positive as the file's preview; inside, as XMP
-  and as DNGPrivateData, the editor's settings of the frame and the numbers of the film. No dust repair and no
+  and as DNGPrivateData, the editor's settings of the frame and the numbers of the film, and the film's name (above). No dust repair and no
   detail work: nothing is developed. The colour matrix is that of sRGB (the scanner has no characterisation).
-  A file made this way passes `exiftool -validate` and is read as a DNG by macOS; it was not opened in a raw
-  converter, and the editor cannot open one yet.
+  A file made this way passes `exiftool -validate` and is read as a DNG by macOS; Camera Raw opens it and shows the negative.
+  The editor cannot open a DNG yet.
+- **TIFF Pack** (`optiscan/core/tiffpack.py`, `app/scans/pack.py`, since 2026-12-29): the finished picture with the scan it was
+  made of in one file, see below.
 - The Dust window stands before Export again, for trials of the repair.
+
+### TIFF Pack
+
+One frame in one file, `Export/tiff-pack/frame-06.tiffpack.tif`. Any program that opens a TIFF shows the finished picture. Open a scan… ›
+TIFF Pack… (`POST /api/open-pack`) opens it again: a new scan of that one frame, `<scan>-frame-06`, is made in the scans folder with
+its settings and dust marks, and colour, crop and dust can be redone. Opened twice it is made twice, so no work is written over.
+
+Layout 1:
+
+| Image | What it is |
+|---|---|
+| the first | The picture as the 16-bit sRGB TIFF of the export has it: colour, crop, turn, dust repair, detail, with its profile. No OptiSave. |
+| `data` | The scanner's samples, 16 bit RGB, linear, still a negative, the whole width of the line, neither mirrored nor turned. Of a scan made frame by frame the whole shot, of a strip the frame with 2 mm of film before and after it, 40 mm at least. |
+| `infrared` | The infrared picture, 16 bit. Left out where the scan has none; the notes then say `"infrared": false`. |
+| `dust` | 8 bit, 255 where the repair painted. Where nothing was repaired the marks are drawn; `"dust": {"layer"}` in the notes says `repaired`, `marks` or `none`. |
+| `streaks` | A strip scanner's only: one line of 32-bit numbers, what each sensor pixel is multiplied with against streaks (NaN: a bad column). They are measured on the whole pass, which one frame does not show. |
+
+- `data`, `infrared` and `dust` share one grid: a pixel is the same place of the film in each. In a `pass.raw` red and green lag behind
+  blue by some lines; in the pack the colours are brought together. No sample is changed by that.
+- The inner images hang from the first by the tag SubIFDs (330), in the order the notes give (`"inside"`). NewSubFileType is 0: they
+  are no smaller copies.
+- The notes are JSON in the XMP packet of the first image, `optiscan:Settings`, the namespace of the DNG. `"tiff_pack"` is the number of
+  the layout; then program, scan, frame, scanner, model, dpi, the film with its numbers, the window of the picture in the data,
+  mirror, all settings of the frame, exposure, the dust marks, and the number the repair draws its grain from (without it the
+  repaired places came out with other grain). No serial number.
+- **Deflate, not LZW** (Compression 8, horizontal predictor). The data of a Frontier SP-500 frame, 191 MB as they are, came to 106 MB with
+  deflate and to 125 with LZW (113 without the predictor), and Python's standard library writes no LZW. The price: TIFF 6.0 does not
+  name deflate, and `exiftool -validate` gives one warning for it. `exiftool`, `tiffinfo` and macOS (`sips`) read the file.
+- A file with another layout number is refused by its number. So are one without notes, one whose inner images another program changed or took
+  out, and one cut short. What the notes say is checked: a name in them makes no folder outside the scans folder.
+- Size on 2026-12-29: a frame of an OpticFilm 135 at 3600 dpi 233 MB. Two to four seconds to write, two to open (M3).
+- Tried on one frame each of a 135, a 135i and an 8200i, from stored scans: the data are the samples of the pass bit for bit, and the picture exported again
+  from the opened pack is the one in it.
+- **Not checked**: Lightroom, Photoshop, Capture One and any raw converter; Windows and Linux; whether a program that saves the file
+  again keeps the inner images and the notes (OptiScan refuses such a file when they are gone).
 
 ## Dust: the window
 
@@ -450,6 +588,19 @@ What it was compared with, on the author's own edits (read only):
   frame, the marks and the view as they were (`dustShown`, asked by `tabs.js`); it opens a frame anew only when another
   one is chosen or this one is developed otherwise since, and loads anew only for another scan. Before, every visit
   fetched the developed frame again (12 MB, 2 s).
+- **Erase mark** (until 2026-12-30 "Erase") rubs out marks, never the picture; a line under the tools says what the chosen one does. "Area" is
+  gone: it said that a part had been looked through, for the samples of a dust finder that is no longer there. Neither the finding, the
+  repair nor the export used it. The pieces passed in Mark are still remembered, as a tick after their number (`checked`).
+- **Remove object** (2026-12-30, asked for by the author): paint over a large thing or a large fault, or draw a line round it, and press Remove. It is a
+  mark of a third kind (`"kind": "object"`, `"loop"` for a line drawn round), so it is saved, taken back, turned, cut and exported
+  like the others; the infrared never takes it away. All that is painted is replaced (`dust.take_out`), after the dust: the place is filled by the model in a
+  picture made so small that the hole is a quarter of what the model sees, and the grain and the fine detail the small picture lacks are laid
+  back from the clear film round it. More than a third of the frame is refused, and then an export leaves the dust of that
+  frame in too and says so. A line drawn round has to come back to where it began. Undo, or a click with Erase mark on its outline, brings the thing back.
+  - The export writes the frame without the thing; a DNG as scanned and the picture in Edit keep it, as they keep the dust.
+  - Tried 2026-12-30 on four frames of a Frontier SP-500 only, places of 220 to 3200 pixels, 0.5 to 2.7 s on an M3: very good on sky, walls and paving, good before
+    a pattern, soft in 1000 pixels of leaves, and a van in front of cars leaves smeared cars. **Not tried**: a scan of an OpticFilm, black and white, slides.
+  - Up to 0.3.6 the program does not know such marks: it drops them when it saves the frame.
 - A repair goes on while another window is shown, and its bar is found again. Stop (in the place of Repair while it runs) ends
   it after the piece in work: the frame stays as it was, and the pieces already made are kept for the next Repair.
 - A repair that ends leaves the view as the person has it (since 2026-12-29; before, it went over to Check). In Whole and Mark the
@@ -461,7 +612,7 @@ What it was compared with, on the author's own edits (read only):
   leaves what is repaired. Other frames can be opened, marked and checked meanwhile; the cut cannot change until it ends. The
   count on a card turns green when the repair is of the marks of now. Tried 2026-12-26 on a copy of a six-frame 3600 dpi pass with
   a drawn infrared picture, on an M3: 13.5 s for the strip (5 frames of 80 to 200 marks, one without any). Not tried on a scan of
-  an owner. Each repaired frame leaves about 210 MB in `dust-marks` (`frame-N.npy`, `repaired-N.tif`), as before.
+  an owner. Each repaired frame leaves about 210 MB in `OptiScan data/dust-marks` (`frame-N.npy`, `repaired-N.tif`), as before.
 - The model of the repair is `lama_lean.onnx`, made from `lama_fp32.onnx` by `packaging/lean_lama.py` (needs `onnx`; without the file
   the original is taken, on the processor). On a Mac with an Apple chip it runs on the graphics chip (`session_of` in
   `app/scans/dust.py`), small places sixteen in one picture (`together`). Measured 2026-12-25 on an M3 only: 0.56 to 0.8 s a piece, 2.8 s
@@ -628,7 +779,29 @@ and freed push the large ones out of the allocator's queue (5.1 GB to 18 MB in 0
   outside a function: WebKit before Safari 27 (bug 242740) starts some of the scripts that import such a module before it
   is ready. Up to 0.1.3 and `trial-3` `prefs.js` had one; on an owner's macOS 26.7 the page stayed at "Loading..." and
   showed neither the preview nor the scan (issue 3, 2026-12-22). It does not happen on macOS 27, where this was looked for.
-- A line over the top bar (`#busy`) says when the page or a scan is loading. After a change of the cut the other
+- The five windows are numbered folder tabs over a yellow edge, the open one yellow and taller (2026-12-30; small grey segments before, which
+  were overlooked). The height of the bar is `--top` in `style.css`: 50 pixels, 44 in a low window.
+- With no scan open Cut and Edit show no tools but "No scan is open" with **Scan a film** and **Open a scan…** (`#no-scan`,
+  the class `no-scan` of `#app`), and Dust says the same in a line. Before 2026-12-30 the tools stood there and every press of
+  one was a page error. Until the first frame of a scan is there (class `empty`) they are dim and take no click.
+- A scan opened from the list, a folder or a TIFF Pack puts a card in the middle of every window at once (`#opening`, `opening.js`): the
+  scan's name, a bar, and what is being done ("Developing frame 13 of 25"). It stays while the page loads anew and goes when the first frame is on the
+  screen. The first opening of a scan of 25 frames, a roll from an SP-500, took 13 s, the next ones about one (2026-12-30; only the line at the top
+  said so before).
+- On the Cut table nothing is laid over a picture: the chosen frame has a yellow outline, boxes that overlap a red dashed one (until
+  2026-12-30 they were also tinted).
+- The loupe of the Cut table is as sharp at the edge of a frame as in its middle; beyond the edge it is grey. The table opens on the chosen frame
+  (until 2026-12-30 always on the first).
+- **Highlights** and **Shadows** (2026-12-30) print the light or the dark places of a frame darker or lighter and leave the rest, as burning in and
+  dodging do under an enlarger (`optiscan/picture/lights.py`, the shader in `gl.js`). To the left Highlights bring back what the scan has in a sky or a
+  white wall. A print draws its lights together: on 25 frames of a Frontier SP-500 0.2 to 0.4 of density there lay within 0.05 of the scale. Brightness parted
+  them but darkened the whole frame, and the Highs of the tones only made them grey. The colour of a place stays. How light it is round a place is
+  measured on the frame at 320 pixels, up to its edges (`GET /api/frame/<n>/lights`), one map for the screen, the small pictures and the file. Far to the left a
+  narrow rim can show along hard edges. Reset brightness takes both back. They are not learned from the exports. At 0 every picture is as it was.
+  Tried on frames of the SP-500 only, on no scan of an OpticFilm yet, and on no slide.
+- A slider of Detail that is moved shows its work at once, at full size (Preview goes to 100 %); the button of the whole frame, 25 % and 50 % go back. Before
+  2026-12-30 it changed only the file until Preview was pressed, which looked like a slider that does nothing.
+- A line at the right end of the top bar (`#busy`) says when the page or a scan is loading. After a change of the cut the other
   windows read the frames again in place; so they do when a scan ends or the side of the film is changed, unless Cut or
   Dust is on the screen. The page still loads anew when another scan is opened from the list.
 - While the server opens the other scan the page still shows the frames of the old one, dimmed, and takes no correction

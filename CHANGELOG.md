@@ -5,6 +5,27 @@ Settings › General › About and in `optiscan --version`.
 
 ## Not released yet
 
+Tried on stored scans and on models of the scanners; none of this has run on a scanner yet.
+
+- **Highlights and Shadows in Edit.** Highlights below 0 brings back a sky that is nearly white, Shadows above 0 opens what lies in the dark; the
+  rest of the frame and the colour of each place stay.
+- **Open a scan… stands at the top of every window.** It lists the scans in the folder and opens a folder elsewhere. The side tab Scans is
+  gone, and a card says how far the opening of a scan is. With no scan open, Cut, Edit, Dust and Export say so and lead to one.
+- **The panel of Edit is in the order of the work.** What is used on every frame comes first; Detail, Curves and Film fold away, and the
+  resets say in words what they reset. The colour ring begins with a step of 20 and goes to 10, 5 and 2.5 by itself as you come closer.
+- **Detail shows its work.** While Grain, Sharpness or Microcontrast is moved, the picture goes to 100 %.
+- **Auto crop, or no crop, for all frames or for the chosen one.** Frames stay whole until you press Auto crop; a frame you set by hand
+  can be put back alone.
+- **The export asks once per film where the files go**: beside the scan or in a folder of yours. It is remembered for that film.
+- **A finished DNG.** Format › DNG holds the scanner's samples as before, or, with Finished, the picture as you see it, for Lightroom.
+- **TIFF Pack: one frame in one file.** Any program shows its finished picture; OptiScan opens it again as a scan, with the samples of the
+  scanner, your corrections and the dust marks, on another computer too.
+- **The name of the film** can be typed in Edit › Film. It is in the list of scans and in the exported files.
+- **Dust: Remove object** paints out what you outline, and Erase mark takes one mark away.
+- **The folder of a scan is tidier.** What the program keeps for itself moves into `OptiScan data`, the exported files into `Export`; it is done
+  when a scan is opened. **Version 0.3.6 and earlier do not find the dust marks of a scan that this version has opened**; the
+  pass and the corrections open there as before.
+
 - **An export of more than a minute said "Export failed: Load failed"** while every file was written, and its bar stayed on the screen.
   The window gave up waiting for the answer after a minute; it now asks for it again until the export has ended. Seen with folders on a
   network disk. Found by sipkewoudstra, who wrote the repair this follows.

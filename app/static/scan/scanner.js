@@ -5,6 +5,7 @@
 // what was painted and how many rows show (`shown`).
 // Which scanner answers decides what is shown: a 135's controls are the page's own; a 135i tells what it can be asked for
 // (snapshot "limits"), a scanner whose holder is pushed by hand (an 8200i, an 8300i) what a frame can have ("offers").
+import { openingAsked, openingOver } from "../shared/opening.js";
 import { lastPart } from "../shared/paths.js";
 import { pref, setPref } from "../shared/prefs.js";
 import { action } from "../shared/settings.js";
@@ -59,60 +60,84 @@ $("sc-where").querySelector("a").onclick = async (e) => {
   if (status === 404) post("/api/reveal");  // the folder is made when the first lines come: the folder of the scans till then
 };
 
-// ---------- open a stored scan ----------
+// ---------- open a stored scan: the window "Open a scan", from the button at the top in every window ----------
+// Until 2026-12-31 the list was a side tab of Scan, out of sight as soon as a scan was open.
+const openAsk = $("open-ask");
+const openFault = (text = "") => { $("open-error").textContent = text; $("open-error").hidden = !text; };
 async function loadList() {
   const [list, current] = await Promise.all([fetch("/api/scans").then((x) => x.json()), fetch("/api/scan").then((x) => x.json())]);
-  const sel = $("scan-list");
-  sel.replaceChildren();
-  for (const s of list) {
-    const o = document.createElement("option");
-    o.value = s.name;
-    o.textContent = s.label || `${s.name} (${s.lines} lines)`;
-    o.title = s.name;
-    sel.append(o);
-  }
   if (current.name) {
-    if (current.elsewhere) {  // a folder that is not in the scans folder: one more entry, the full path in the note
-      const o = document.createElement("option");
-      o.value = `path:${current.path}`;
-      o.textContent = `${current.name} (elsewhere)`;
-      o.title = current.where;
-      sel.prepend(o);
-      $("scan-folder").textContent = `This scan: ${current.where}`;
-    }
-    sel.value = current.elsewhere ? `path:${current.path}` : current.name;
     opened = current.elsewhere ? { path: current.path } : { name: current.name };
     openScan = { hand: !!current.by_hand, mirror: !!current.mirror };
     putSide();
+    if (current.elsewhere) list.unshift({ path: current.path, label: `${current.name} · elsewhere`, title: current.where });  // a folder that is not in the scans folder
   }
-  $("open-scan").disabled = !list.length;
+  $("scan-list").replaceChildren(...list.map((s) => {
+    const row = document.createElement("button"), [when, ...more] = (s.label || `${s.name} · ${s.lines} lines`).split(" · ");
+    const on = !!opened && (s.path ? s.path === opened.path : s.name === opened.name);
+    const b = document.createElement("b"), what = document.createElement("span"), now = document.createElement("i");
+    b.textContent = when;
+    what.textContent = more.join(" · ");
+    now.textContent = on ? "open now" : "";
+    row.title = s.title || s.name;
+    row.className = `${on ? "on" : ""}${more.includes("preview") ? " slight" : ""}`;
+    row.append(b, what, now);
+    row.onclick = () => openChosen(s);
+    if (on) $("film-scan").textContent = s.label || s.name;  // Film in the Edit window: which scan this is
+    return row;
+  }));
+  if (!list.length) $("scan-list").textContent = "There are no scans here yet.";
 }
-async function openChosen() {
-  const v = $("scan-list").value;
-  if (!v || v.startsWith("path:")) return;
-  const { status, data } = await openOnServer({ name: v });  // the corrections of the scan on screen are kept first
+$("open-scan").onclick = async () => {
+  openFault();
+  if (!openAsk.open) openAsk.showModal();
+  await loadList().catch(() => openFault("The list did not come: OptiScan does not answer."));  // some may have been made or removed meanwhile
+  ($("scan-list").querySelector(".on") || $("scan-list").querySelector("button") || $("open-close")).focus();
+};
+$("open-close").onclick = () => openAsk.close();
+// A scan that was opened and cannot be read: only Edit has a line for it, and one may be in any window.
+window.optiscanOpenFault = (text) => { $("open-scan").onclick(); openFault(`The scan could not be read: ${text}`); };
+openAsk.addEventListener("click", (e) => { if (e.target === openAsk && !$("open-folder").disabled) openAsk.close(); });  // beside the window; not while the system asks
+async function openChosen(s) {
+  openAsk.close();
+  openingAsked(s.label || s.name);
+  const { status, data } = await openOnServer(s.path ? { path: s.path } : { name: s.name }).catch((e) => ({ status: 503, data: { error: `The scan was not opened: ${e.message}` } }));  // the corrections of the scan on screen are kept first
   if (status >= 400) {  // the one on screen stays
-    $("scan-folder").textContent = data?.error || "Could not open that scan";
-    $("scan-list").value = opened?.name ?? (opened ? `path:${opened.path}` : "");
+    openingOver();
+    openFault(data?.error || "Could not open that scan");
+    openAsk.showModal();
     window.dispatchEvent(new Event("optiscan:opened"));
     return;
   }
+  goOn();
+}
+// The page anew with the scan. It opens in the window one is in. In Edit when that is Dust, which can only be shown once a frame is
+// there, and for a TIFF Pack (`pack`) asked for in Scan: there is nothing to scan of it.
+function goOn(pack = false) {
+  if (tabNow() === "dust" || (pack && tabNow() === "scan")) sessionStorage.setItem("optiscan-tab", "edit");
   location.reload();
 }
-$("open-scan").onclick = openChosen;
 window.addEventListener("optiscan:scans", () => loadList().catch(() => {}));  // some were removed (room.js)
-$("scan-list").onchange = () => { if ($("scan-list").value !== (opened?.name ?? `path:${opened?.path}`)) openChosen(); };
-// Any folder with a pass.raw: the server asks macOS for it. A cancelled dialog changes nothing.
-$("open-folder").onclick = async () => {
-  await window.optiscanSave?.();
-  const { status, data } = await post("/api/open-folder", {});
-  if (data.cancelled) return;
-  if (status >= 400) { $("scan-folder").textContent = data.error || "Could not open that folder"; return; }
-  location.reload();
-};
+// Any folder with a pass.raw, or a TIFF Pack, of which the server makes a scan (some seconds for a large one): it asks the
+// system for it. A cancelled dialog changes nothing.
+for (const [id, url, then] of [["open-folder", "/api/open-folder", () => goOn()], ["open-pack", "/api/open-pack", () => goOn(true)]]) {
+  $(id).onclick = async () => {
+    openFault();
+    await window.optiscanSave?.();
+    for (const b of openAsk.querySelectorAll("button")) b.disabled = true;  // the dialog of the system stands over the window
+    const { status, data } = await post(url, {}).catch((e) => ({ status: 503, data: { error: e.message } }));
+    for (const b of openAsk.querySelectorAll("button")) b.disabled = false;
+    if (data?.cancelled) return;
+    if (status >= 400) { openFault(data?.error || "Could not open that"); return; }
+    openAsk.close();
+    openingAsked();
+    then();
+  };
+}
+openAsk.addEventListener("cancel", (e) => { if ($("open-folder").disabled) e.preventDefault(); });  // Esc while the system asks: its answer is still to come
 // Where the scans are kept (the folder is chosen in the Settings menu of the Mac app).
 fetch("/api/scans/folder").then((x) => x.json()).then((f) => {
-  if (!$("scan-folder").textContent) $("scan-folder").textContent = `Kept in ${f.path}`;
+  $("scan-folder").textContent = `Kept in ${f.path}`;
   if (f.problem) $("scan-folder").textContent = `Cannot list the scans in ${f.path} (${f.problem}). On a Mac: System Settings, Privacy & Security, Files and Folders, allow OptiScan 135 the folder.`;
 }).catch(() => {});
 
@@ -1103,12 +1128,12 @@ function redrawLive() {
 loadList().catch(() => {});
 get("/api/scanner").then(({ data }) => { apply(data); schedule(false); }).catch(() => {});
 
-// The panel of the Scan tab: the scanner step by step, the scans made before, or the calibration; kept between starts.
+// The panel of the Scan tab: the scanner step by step, or the calibration; kept between starts.
 {
   const SIDE = "optiscan-side", seg = document.getElementById("side-tabs");
   const set = (v) => {
-    if (!seg.querySelector(`[data-v="${v}"]`)) v = "scanner";  // "more" of before: the scans and the calibration were one
-    for (const name of ["scans", "calibration"]) document.getElementById("app").classList.toggle(`side-${name}`, v === name);
+    if (!seg.querySelector(`[data-v="${v}"]`)) v = "scanner";  // "scans" of before: the list has a window of its own
+    document.getElementById("app").classList.toggle("side-calibration", v === "calibration");
     for (const b of seg.querySelectorAll("button")) b.classList.toggle("on", b.dataset.v === v);
     try { localStorage.setItem(SIDE, v); } catch (e) {}
   };

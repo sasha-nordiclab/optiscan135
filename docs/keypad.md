@@ -26,8 +26,13 @@ press the new one, on the keyboard or on the pad. On Windows and Linux ⌥ is Al
 | --- | --- | --- |
 | Brightness | ↑ | ↓ |
 | Contrast | R | F |
+| Highlights, Shadows | none until you set one | |
 | Saturation | Y | H |
-| Cyan, magenta, yellow, by the chosen step | Q, W, E | A, S, D |
+| Red, green, blue, by the chosen step | Q, W, E | A, S, D |
+
+| In Edit | Key |
+| --- | --- |
+| Step 20, 10, 5, 2.5 | 1, 2, 3, 4 |
 
 - In Scan the arrow keys alone move along the film; Page Up and Page Down go from frame to frame. An arrow given to an action in
   the settings by hand goes before this. In Dust the plain keys are the tools of that window.

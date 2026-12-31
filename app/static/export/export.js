@@ -1,19 +1,23 @@
-// The Export window: which frames go out, in which formats and into which folders. Each format is a "target" with a
-// folder of its own: "next to the scan" (the server's export/<format>/ beside the pass) or a folder the person chose
-// in the dialog of macOS (the file names there begin with the name of the scan). Export writes every ticked target
-// in one request: the server develops a frame once for all the formats it can. The targets are kept with the other
-// choices of the page (prefs.js, key "export"); the frames ticked are kept for the scan open now. The Export button of the Edit window writes the targets for its frame.
+// The Export window: which frames go out, in which formats and into which folder. The formats ticked are kept with the other
+// choices of the page (prefs.js, "export"); the frames ticked for the scan open now. The folder is asked for at the first Export
+// of a film and kept for that film alone ("export_to"): a folder of an earlier film is never used by itself. Export writes every
+// ticked format in one request: the server develops a frame once for all the formats it can. "Export this frame" of Edit writes the same formats.
 import { lastPart } from "../shared/paths.js";
 import { pref, setPref } from "../shared/prefs.js";
 
 const $ = (id) => document.getElementById(id);
 // DNG first: the format of a first start and of "+ Format" (the author's choice, 2026-12-12)
-const FORMATS = { dng: "DNG: the raw scan", "tiff-prophoto": "TIFF 16 bit, ProPhoto RGB", tiff: "TIFF 16 bit, sRGB", jpeg: "JPEG full size", instagram: "JPEG for Instagram" };
-const SHORT = { "tiff-prophoto": "TIFF ProPhoto", tiff: "TIFF sRGB", jpeg: "JPEG", instagram: "Instagram", dng: "DNG" };
-const EXT = { "tiff-prophoto": "tif", tiff: "tif", jpeg: "jpg", instagram: "jpg", dng: "dng" };
-const SUB = { "tiff-prophoto": "tiff-prophoto", tiff: "tiff-srgb", jpeg: "jpeg", instagram: "instagram", dng: "dng" };  // app/scans/exports.py EXPORT_FOLDERS
+const FORMATS = { dng: "DNG 16 bit, linear", "tiff-prophoto": "TIFF 16 bit, ProPhoto RGB", tiff: "TIFF 16 bit, sRGB", jpeg: "JPEG full size", instagram: "JPEG for Instagram", "tiff-pack": "TIFF Pack: raw scan inside" };
+const SHORT = { "tiff-prophoto": "TIFF ProPhoto", tiff: "TIFF sRGB", jpeg: "JPEG", instagram: "Instagram", dng: "DNG", "tiff-pack": "TIFF Pack" };
+const EXT = { "tiff-prophoto": "tif", tiff: "tif", jpeg: "jpg", instagram: "jpg", dng: "dng", "tiff-pack": "tiffpack.tif" };
 const FITS = { crop: "Crop", pad: "Pad", none: "As is" };
 const FIT_TITLES = { crop: "Crop: a frame that is not 4:5 is cut to 4:5, 1080 x 1350", pad: "Pad: the whole frame inside 4:5, the rest of the 1080 x 1350 canvas filled with the border colour", none: "As is: nothing cropped, nothing added; the frame only made smaller to fit 1080 x 1350" };
+// What a DNG holds. Lightroom and other raw programs know nothing of our settings: of the scan as it is they show the negative
+// (the author, 2026-12-31). Until one is chosen, the scan: app/scans/exports.py, dng_holds.
+const HOLDS = { developed: "Finished", scan: "As scanned" };
+const HOLDS_TITLES = { developed: "The finished picture: colour, tone, detail and dust repair in it, linear 16 bit in ProPhoto RGB. Lightroom and Camera Raw show it as OptiScan does, and their controls work on it as on a raw file. The settings of the frame are kept inside as notes",
+  scan: "The frame as the scanner read it: linear 16 bit, still a negative, nothing developed, no dust repair. The editor's settings of the frame and the numbers of the film are kept inside the file (XMP and DNGPrivateData), and a small positive as its preview. Other programs show the negative" };
+const holds = (t) => (HOLDS[t.holds] ? t.holds : "scan");
 const COLOURS = { white: "White", black: "Black" };
 
 let scan = null;  // {name, path, frames} of the open scan
@@ -26,38 +30,87 @@ let lastFrame = 0;  // the frame clicked last: the one the large picture shows (
 function targets() {
   const kept = pref("export", {});
   const list = Array.isArray(kept.targets) && kept.targets.length ? kept.targets.map((t) => ({ ...t }))
-    : [{ on: true, format: FORMATS[kept.format] ? kept.format : "dng", border: kept.border,
-      ...(kept.folder ? { folder: kept.folder, folderText: kept.folderText } : {}) }];
+    : [{ on: true, format: FORMATS[kept.format] ? kept.format : "dng", border: kept.border }];
   // The Instagram options: what was once one choice "border" (white, black, crop) is now fit, size and colour.
   for (const t of list) {
     if (!FITS[t.fit]) t.fit = t.border === "crop" ? "crop" : "pad";
     t.colour = COLOURS[t.colour] ? t.colour : t.border === "black" ? "black" : "white";
     t.margin = Math.min(20, Math.max(0, Number.isFinite(+t.margin) ? +t.margin : 0));
     delete t.border;
+    delete t.folder;  // up to 0.3.6 a format kept a folder for every film to come
+    delete t.folderText;
   }
   return list;
 }
 // What is sent for a target: the options of POST /api/export and of the preview (fit, size and colour only for Instagram).
 const isTiff = (t) => EXT[t.format] === "tif";
 const options = (t) => ({ format: t.format, ...(t.format === "instagram" ? { border: t.colour, fit: t.fit, margin: t.margin, margin_colour: t.colour } : {}),
-  ...(isTiff(t) && t.optisave ? { optisave: true } : {}) });
+  ...(isTiff(t) && t.optisave ? { optisave: true } : {}), ...(t.format === "dng" ? { holds: holds(t) } : {}) });
 const keep = (list) => setPref("export", { targets: list });
 
-// Two ticked targets that would write the same files: the same format twice into one folder, or two formats of one
-// kind (the two TIFFs, JPEG and Instagram) into one chosen folder; next to the scan every format has a folder of its own.
-function clash(list) {
-  const seen = new Map();
-  for (const t of list.filter((t) => t.on)) {
-    const key = t.folder ? `${t.folder}|${EXT[t.format]}` : `|${t.format}`;
-    if (seen.has(key)) {
-      const into = t.folderText || t.folder || "the folder next to the scan", other = seen.get(key).format;
-      return other === t.format ? `${SHORT[t.format]} is ticked twice into ${into}: untick or remove one.`
-        : `${SHORT[other]} and ${SHORT[t.format]} would write the same files into ${into}: choose another folder for one of them.`;
-    }
-    seen.set(key, t);
-  }
-  return "";
+// ---------- where the files go: asked once for a film, whichever of its scans is open ----------
+const FILMS = 60;  // films whose folder is kept: the settings have room for little (PREFS_LIMIT of app/server.py)
+const filmOf = (s) => s.path.slice(0, s.path.length - s.name.length) + (s.film_of || s.name);
+const goesTo = (s) => (pref("export_to", {}).films || {})[filmOf(s)] || null;  // { folder, text } or { beside: true }; null: not asked yet
+function keepTo(s, to) {
+  const films = { ...(pref("export_to", {}).films || {}) };
+  delete films[filmOf(s)];
+  if (to) films[filmOf(s)] = to;  // the last one chosen at the end: the oldest go first
+  setPref("export_to", { films: Object.fromEntries(Object.entries(films).slice(-FILMS)) });
 }
+const toText = (to) => (to.beside ? "Export, in the folder of the scan" : lastPart(to.text || to.folder));  // the whole path is in the tooltip
+// The folder chosen last, for whichever film: offered by a button of the question, never taken by itself.
+const lastTo = () => Object.values(pref("export_to", {}).films || {}).reverse().find((to) => to?.folder);
+function drawWhere() {
+  const to = scan && goesTo(scan);
+  $("ex-where").hidden = !scan;
+  $("ex-where-text").textContent = to ? `Into ${toText(to)}` : "Export asks for the folder";
+  $("ex-where-text").title = to ? `The files of this film go into ${to.beside ? `${scan.path}/Export, a folder for each format` : to.folder}` : "Asked once for a film (with a film holder: for a strip). OptiScan does not choose a folder by itself";
+  $("ex-where-change").textContent = to ? "Change…" : "Choose…";
+  $("ex-where-show").hidden = !to;
+  $("ex-where-change").disabled = running;
+  $("ex-go").textContent = to ? "Export" : "Export…";
+}
+// The question. Answers { folder, text }, { beside: true } or null (Cancel, Esc). A folder dialog that is closed comes back here.
+const whereAsk = $("ex-ask");
+function askWhere(s, text, why = "", gone = "") {  // gone: the folder that is not there any more
+  const wrong = (line) => { $("ex-ask-error").textContent = line; $("ex-ask-error").hidden = !line; };
+  const buttons = ["ex-ask-last", "ex-ask-choose", "ex-ask-beside", "ex-ask-cancel"].map($), last = lastTo();
+  $("ex-ask-last-row").hidden = !last || last.folder === gone;
+  $("ex-ask-last").textContent = last ? `Into ${toText(last)} again` : "";
+  $("ex-ask-last").title = last?.folder || "";
+  $("ex-ask-text").textContent = text;
+  $("ex-ask-beside").title = `Into ${s.path}/Export, a folder for each format`;
+  $("ex-ask-path-row").hidden = true;
+  wrong(why);
+  return new Promise((done) => {
+    let answer = null;
+    const take = (to) => { answer = to; whereAsk.close(); };
+    const ask = async (path) => {
+      for (const b of buttons) b.disabled = true;  // the dialog of the system stands over the window
+      try {
+        const r = await fetch("/api/export-folder", { method: "POST", body: JSON.stringify(path ? { path } : {}) }), out = await r.json();
+        if (r.status === 501) $("ex-ask-path-row").hidden = false;  // no dialog on this system: the path is typed
+        if (!r.ok) throw new Error(out.error || r.status);
+        wrong("");
+        if (!out.cancelled) take(out.beside ? { beside: true } : { folder: out.path, text: out.text });
+      } catch (e) { wrong(e.message); }
+      for (const b of buttons) b.disabled = false;
+      if (whereAsk.open) ($("ex-ask-path-row").hidden ? $("ex-ask-choose") : $("ex-ask-path")).focus();
+    };
+    $("ex-ask-choose").onclick = () => ask($("ex-ask-path-row").hidden ? "" : $("ex-ask-path").value.trim());
+    $("ex-ask-path").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); $("ex-ask-choose").click(); } };
+    $("ex-ask-last").onclick = () => take(last);
+    $("ex-ask-beside").onclick = () => take({ beside: true });
+    whereAsk.oncancel = (e) => { if ($("ex-ask-choose").disabled) e.preventDefault(); };  // Esc while the dialog of the system is open: its answer is still to come
+    $("ex-ask-cancel").onclick = () => whereAsk.close();
+    whereAsk.addEventListener("close", () => { if (answer) keepTo(s, answer); drawWhere(); done(answer); }, { once: true });
+    whereAsk.showModal();
+    $("ex-ask-choose").focus();
+  });
+}
+$("ex-where-change").onclick = () => { if (scan && !running) askWhere(scan, `The exported files of ${scan.name} and the other scans of this film. OptiScan asks again for the next film or strip.`); };
+$("ex-where-show").onclick = () => reveal();
 
 function drawTargets() {
   const list = targets(), box = $("ex-targets");
@@ -70,57 +123,37 @@ function drawTargets() {
       + `<button class="del" title="Remove this format"${list.length > 1 ? "" : " disabled"}>&times;</button></div>`
       + `<div class="row opti"${isTiff(t) ? "" : " hidden"}><label title="OptiSave: each frame is written no larger than its own detail needs. The sharpness of the frame says up to how many dpi the scanner gave detail; the TIFF is made that fine with a margin of 15 %, never below a quarter of the size, and stays at full size when that would save under 10 %. A soft frame or an Ultra scan becomes a much smaller file with the same detail"><input type="checkbox" class="optisave"${t.optisave ? " checked" : ""}> OptiSave: only as large as the detail</label></div>`
       + `<div class="saving" title="What OptiSave does with the frame shown"></div>`
-      + `<div class="about"${t.format === "dng" ? "" : " hidden"} title="A DNG holds the frame as the scanner read it: linear 16 bit, still a negative, nothing developed, no dust repair. The editor's settings of the frame and the numbers of the film are kept inside the file (XMP and DNGPrivateData), and a small positive as its preview. Other programs show the negative">The frame as scanned (a negative), the editor's settings inside</div>`
+      + `<div class="about"${t.format === "dng" ? "" : " hidden"} title="${HOLDS_TITLES[holds(t)]}"><span class="seg holds" title="What the DNG holds">${Object.entries(HOLDS).map(([v, n]) => `<button data-v="${v}" title="${HOLDS_TITLES[v]}"${v === holds(t) ? ' class="on"' : ""}>${n}</button>`).join("")}</span><div>${holds(t) === "developed" ? "Lightroom shows it as you see it here" : "Lightroom shows it undeveloped, as the scanner read it"}</div></div>`
+      + `<div class="about"${t.format === "tiff-pack" ? "" : " hidden"} title="Any program shows the finished picture (16 bit, sRGB, dust repaired). Inside the same file lie the scanner's data of the whole shot, untouched, its infrared picture where the scanner has one, the places the dust repair painted and every setting of the frame. Open a scan… › TIFF Pack… opens the file again, and colour, crop and dust can be redone. A frame of 135 film at 3600 dpi or more takes 100 to 250 MB">The finished picture, with the raw scan and the settings inside. OptiScan opens it again</div>`
       + `<div class="ig"${t.format === "instagram" ? "" : " hidden"}>`
       + `<div class="row"><span class="lab">Fit</span><span class="seg fit" title="What is done with a frame that is not 4:5">${Object.entries(FITS).map(([v, n]) => `<button data-v="${v}" title="${FIT_TITLES[v]}"${v === t.fit ? ' class="on"' : ""}>${n}</button>`).join("")}</span></div>`
       + `<div class="row"><span class="lab">Border</span><label title="Border: a margin round the picture on all four sides, in per cent of its shorter side (0 to 20)"><input type="number" class="margin" min="0" max="20" step="0.5" value="${t.margin}"> %</label>`
       + `<span class="seg quick"><button data-m="5" title="A border of 5 %">5</button><button data-m="10" title="A border of 10 %">10</button></span></div>`
-      + `<div class="row"><span class="lab">Colour</span><span class="seg colour" title="The colour of the border and of the padding">${Object.entries(COLOURS).map(([v, n]) => `<button data-v="${v}"${v === t.colour ? ' class="on"' : ""}>${n}</button>`).join("")}</span></div></div>`
-      + `<div class="row"><span class="lab">Folder</span><button class="folder"></button><button class="default" title="Back to the folder next to the scan"${t.folder ? "" : " hidden"}>Default</button><button class="show" title="Show this folder in the Finder">Show</button></div>`
-      + `<div class="where"></div>`;
-    const folder = el.querySelector(".folder");
-    folder.textContent = t.folder ? `Into ${lastPart(t.folderText || t.folder)}` : "Next to the scan";
-    folder.title = t.folder ? `Into ${t.folderText || t.folder}, the name of the scan first in each file name. Click to choose another folder`
-      : `Into export/${SUB[t.format]} beside the pass of each scan. Click to choose a folder`;
-    el.querySelector(".where").textContent = t.folder ? (t.folderText || t.folder) : `export/${SUB[t.format]} beside the scan`;
-    el.querySelector(".where").title = el.querySelector(".where").textContent;
+      + `<div class="row"><span class="lab">Colour</span><span class="seg colour" title="The colour of the border and of the padding">${Object.entries(COLOURS).map(([v, n]) => `<button data-v="${v}"${v === t.colour ? ' class="on"' : ""}>${n}</button>`).join("")}</span></div></div>`;
     const change = (part) => { const now = targets(); now[i] = { ...now[i], ...part }; keep(now); drawTargets(); };
     el.querySelector(".on").onchange = (e) => change({ on: e.target.checked });
     el.querySelector(".fmt").onchange = (e) => change({ format: e.target.value });
     el.querySelector(".optisave").onchange = (e) => change({ optisave: e.target.checked });
+    el.querySelectorAll(".holds button").forEach((b) => (b.onclick = () => change({ holds: b.dataset.v })));
     el.querySelectorAll(".fit button").forEach((b) => (b.onclick = () => change({ fit: b.dataset.v })));
     el.querySelectorAll(".colour button").forEach((b) => (b.onclick = () => change({ colour: b.dataset.v })));
     el.querySelectorAll(".quick button").forEach((b) => (b.onclick = () => change({ margin: +b.dataset.m })));
     el.querySelector(".margin").onchange = (e) => change({ margin: Math.min(20, Math.max(0, +e.target.value || 0)) });
     el.addEventListener("pointerdown", () => { if (focus !== i) { focus = i; schedulePreview(); } });
     el.querySelector(".del").onclick = () => { const now = targets(); now.splice(i, 1); keep(now); drawTargets(); };
-    el.querySelector(".default").onclick = () => { const now = targets(); delete now[i].folder; delete now[i].folderText; keep(now); drawTargets(); };
-    folder.onclick = async () => {
-      try {
-        const r = await fetch("/api/export-folder", { method: "POST", body: "{}" }), out = await r.json();
-        if (!r.ok) throw new Error(out.error || r.status);
-        if (!out.cancelled) change({ folder: out.path, folderText: out.text });
-      } catch (e) { note(`No folder chosen: ${e.message}`); }
-    };
-    el.querySelector(".show").onclick = () => reveal(t);
     box.append(el);
   });
   drawSaving();
   schedulePreview();
-  const problem = clash(list);
-  if (problem) note(problem);
-  else if ($("ex-note").dataset.clash) note("");
-  $("ex-note").dataset.clash = problem ? "1" : "";
 }
 
-async function reveal(t) {
-  const sub = scan ? `${scan.path}/export/${SUB[t.format]}` : "";
-  for (const path of t.folder ? [t.folder] : [sub, scan ? `${scan.path}/export` : "", scan?.path].filter(Boolean)) {
-    const r = await fetch("/api/reveal", { method: "POST", body: JSON.stringify({ path }) });
-    if (r.ok) return;
-    if (r.status !== 404) { note(`Not shown: ${(await r.json()).error || r.status}`); return; }
-  }
-  note(t.folder ? `The folder ${t.folderText || t.folder} is not there any more: choose another.` : "No scan is open.");
+// The folder with the files, the newest of them selected in it: not the folder of the scan, whose files are nobody's to look at.
+async function reveal() {
+  const to = scan && goesTo(scan);
+  if (!to) return;
+  const r = await fetch("/api/reveal", { method: "POST", body: JSON.stringify({ path: to.beside ? `${scan.path}/Export` : to.folder, inside: true }) });
+  if (r.status === 404) note(to.beside ? "Nothing is exported beside this scan yet." : `The folder ${toText(to)} is not there any more: press Change…`);
+  else if (!r.ok) note(`Not shown: ${(await r.json()).error || r.status}`);
 }
 
 function note(text, title = "") {
@@ -189,7 +222,7 @@ async function drawPreview() {
         pane.scrollTop = zoomAt.y * pane.scrollHeight - pane.clientHeight / 2;
       }
     }
-    const about = !dust ? "" : t.format === "dng" ? ". Written as the negative, without the dust repair" : dust === "marks" ? ". Dust repair is made at export" : dust === "repaired" ? ". Dust repaired" : "";
+    const about = !dust ? "" : t.format === "dng" && holds(t) === "scan" ? ". Written as the scan, without the dust repair" : dust === "marks" ? ". Dust repair is made at export" : dust === "repaired" ? ". Dust repaired" : "";
     caption(`${about}${zoomed ? ". Full size: click to fit" : ""}`);
   } catch (e) {
     if (seq === previewSeq) caption(`. No preview: ${e.message}`);
@@ -235,7 +268,7 @@ async function loadFrames() {
   if (!s?.ready) { scan = null; drawFrames(); return; }
   const fresh = !scan || scan.name !== s.name || scan.frames.length !== s.frames.length;
   const before = scan && JSON.stringify([scan.at, scan.frames]);
-  scan = { name: s.name, path: s.path, preview: s.preview, frames: s.frames, at: Math.max(fresh ? Date.now() : scan.at, window.optiscanVersion?.() || 0) };  // at: the thumbnails' version
+  scan = { name: s.name, path: s.path, film_of: s.film_of, preview: s.preview, frames: s.frames, at: Math.max(fresh ? Date.now() : scan.at, window.optiscanVersion?.() || 0) };  // at: the thumbnails' version
   if (fresh) ticked = new Set(s.frames.map((f) => f.number));
   if (fresh || before !== JSON.stringify([scan.at, scan.frames])) drawFrames();  // the same frames as they were: the row stays as it is
   schedulePreview(true);
@@ -258,7 +291,7 @@ function tick(n, on) {
 function drawFrames() {
   const grid = $("ex-frames");
   grid.replaceChildren();
-  $("ex-empty").textContent = scan ? "" : "No scan is open. Scan, or open one in the Scan window.";
+  $("ex-empty").textContent = scan ? "" : "No scan is open. Scan a film in the Scan window, or press Open a scan… at the top.";
   const v = scan?.at, now = shownFrame();
   for (const f of scan?.frames || []) {
     const card = document.createElement("div"), name = f.label ?? f.number;
@@ -281,6 +314,7 @@ function count() {
   $("ex-preview-only").hidden = !scan?.preview;
   if (!scan) $("ex-preview").hidden = true;
   $("ex-all").disabled = $("ex-none").disabled = !scan;
+  drawWhere();
 }
 $("ex-all").onclick = () => { for (const f of scan?.frames || []) tick(f.number, true); };
 $("ex-none").onclick = () => { for (const f of scan?.frames || []) tick(f.number, false); };
@@ -346,70 +380,85 @@ function dustText(done) {
 async function run(numbers) {
   if (running) return;
   const list = targets().filter((t) => t.on);
-  const problem = clash(list);
-  if (!list.length || problem) {
-    const text = problem || "No format is ticked in the Export window.";
+  if (!list.length) {
+    const text = "No format is ticked in the Export window.";
     note(text);
     $("saved").textContent = text;
     return;
   }
-  running = true;
+  running = true;  // from here on, the question included: a second press does nothing
   $("ex-go").disabled = true;
-  $("ex-stop").disabled = false;
-  $("ex-stop").textContent = "Stop";
-  const done = [];
+  const say = (line) => { note(line); $("saved").textContent = line; };
   try {
     await window.optiscanSave?.();
-    const text = `Exporting ${list.map((t) => SHORT[t.format]).join(", ")}`;
-    const say = (line) => { note(line); $("saved").textContent = line; };
-    say(`${text}…`);
-    let asking = true, r, out;
-    const poll = setInterval(async () => {
-      try {
-        const s = await (await fetch("/api/export")).json();
-        if (asking && s.running) {  // here the box with the bar says it, in the other windows the footer
-          $("saved").textContent = progress(text, s);
-          if ($("ex-note").textContent === `${text}…`) note("");
-        }
-      } catch { /* asked again at the next tick */ }
-    }, POLL);
-    try {
-      const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const body = { id, ...(numbers ? { frames: numbers } : {}), targets: list.map((t) => ({ ...options(t), ...(t.folder ? { folder: t.folder } : {}) })) };
-      try {
-        r = await fetch("/api/export", { method: "POST", body: JSON.stringify(body) });
-        out = await r.json();
-      } catch (e) {  // the window gave the request up (after a minute without an answer): the export goes on
-        out = await answered(id);
-        if (!out) throw e;
-        r = { ok: true };
-      }
-    } finally {
-      asking = false;
-      clearInterval(poll);
-      $("ex-progress").hidden = true;
+    const open = await fetch("/api/scan").then((r) => (r.ok ? r.json() : null));  // asked here: Edit exports a frame without this window having been shown
+    if (!open?.ready) throw new Error("the scan is not open yet");
+    const formats = list.map((t) => SHORT[t.format]).join(", "), n = numbers ? numbers.length : open.frames.length;
+    drawWhere();
+    for (let to = goesTo(open), why = "", gone = ""; ; to = null) {
+      to ??= await askWhere(open, `${n} frame${plural(n)} of ${open.name} as ${formats}. OptiScan asks again for the next film or strip.`, why, gone);
+      if (!to) { say("Not exported: no folder was chosen."); return; }
+      why = await write(open, numbers, list, to, say);  // the folder is gone since: asked for again
+      if (!why) return;
+      gone = to.folder;
+      keepTo(open, null);
     }
-    if (!r.ok) throw new Error(out.error || r.status);
-    // one answer for all the targets: the time and the dust are of the whole export, said with the first
-    list.forEach((t, i) => done.push({ t, out: { ...out.results[i], seconds: i ? 0 : out.seconds, ...(i ? {} : { dust: out.dust }) } }));
-    const files = done.reduce((n, d) => n + d.out.files.length, 0), seconds = done.reduce((n, d) => n + d.out.seconds, 0);
-    const end = out.stopped ? "Export stopped" : "Exported";  // stopped: the frames written until then are whole files
-    const where = done.map((d) => `${SHORT[d.t.format]}: ${d.t.folder ? d.t.folderText || d.t.folder : `export/${SUB[d.t.format]} beside the scan`}`).join("; ");
-    const title = done.map((d) => d.out.files.join(", ") + (d.out.note ? `. ${d.out.note}` : "")).join("\n");
-    const dust = dustText(done);  // said in the line itself, not in its tooltip: dust left in a file is to be seen
-    const small = done.flatMap((d) => (d.out.optisave || []).map((o) => `${o.frame}: ${Math.round(100 * o.scale)} %`));
-    const saved = done.some((d) => d.out.optisave) && (small.length || !out.stopped) ? `. OptiSave: ${small.length ? `frame${plural(small.length)} ${[...new Set(small)].join(", ")} of the full size` : "every frame needed the full size"}` : "";
-    note(`${out.stopped ? "Stopped: " : ""}${files} file${plural(files)} in ${Math.round(seconds)} s. ${where}${saved}${dust ? `. ${dust}` : ""}`, title);
-    $("saved").textContent = `${end}: ${files} file${plural(files)}${dust ? `. ${dust}` : ""}`;
-    $("saved").title = title;
   } catch (e) {
-    note(`Export failed: ${e.message}`);
-    $("saved").textContent = `Export failed: ${e.message}`;
+    say(`Export failed: ${e.message}`);
   } finally {
     running = false;
     $("ex-go").disabled = false;
     count();
+    drawWhere();
   }
+}
+// The export itself, into `to`; "" when it is over, else what is wrong with the folder.
+async function write(open, numbers, list, to, say) {
+  $("ex-stop").disabled = false;
+  $("ex-stop").textContent = "Stop";
+  const done = [];
+  const text = `Exporting ${list.map((t) => SHORT[t.format]).join(", ")}`;
+  say(`${text}…`);
+  let asking = true, r, out;
+  const poll = setInterval(async () => {
+    try {
+      const s = await (await fetch("/api/export")).json();
+      if (asking && s.running) {  // here the box with the bar says it, in the other windows the footer
+        $("saved").textContent = progress(text, s);
+        if ($("ex-note").textContent === `${text}…`) note("");
+      }
+    } catch { /* asked again at the next tick */ }
+  }, POLL);
+  try {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const body = { id, ...(numbers ? { frames: numbers } : {}), targets: list.map((t) => ({ ...options(t), ...(to.folder ? { folder: to.folder } : {}) })) };
+    try {
+      r = await fetch(`/api/export?scan=${encodeURIComponent(open.name)}`, { method: "POST", body: JSON.stringify(body) });
+      out = await r.json();
+    } catch (e) {  // the window gave the request up (after a minute without an answer): the export goes on
+      out = await answered(id);
+      if (!out) throw e;
+      r = { ok: true };
+    }
+  } finally {
+    asking = false;
+    clearInterval(poll);
+    $("ex-progress").hidden = true;
+  }
+  if (out.gone) return out.error;
+  if (!r.ok) throw new Error(out.error || r.status);
+  // one answer for all the targets: the time and the dust are of the whole export, said with the first
+  list.forEach((t, i) => done.push({ t, out: { ...out.results[i], seconds: i ? 0 : out.seconds, ...(i ? {} : { dust: out.dust }) } }));
+  const files = done.reduce((n, d) => n + d.out.files.length, 0), seconds = done.reduce((n, d) => n + d.out.seconds, 0);
+  const end = out.stopped ? "Export stopped" : "Exported";  // stopped: the frames written until then are whole files
+  const title = done.map((d) => d.out.files.join(", ") + (d.out.note ? `. ${d.out.note}` : "")).join("\n");
+  const dust = dustText(done);  // said in the line itself, not in its tooltip: dust left in a file is to be seen
+  const small = done.flatMap((d) => (d.out.optisave || []).map((o) => `${o.frame}: ${Math.round(100 * o.scale)} %`));
+  const saved = done.some((d) => d.out.optisave) && (small.length || !out.stopped) ? `. OptiSave: ${small.length ? `frame${plural(small.length)} ${[...new Set(small)].join(", ")} of the full size` : "every frame needed the full size"}` : "";
+  note(`${out.stopped ? "Stopped: " : ""}${files} file${plural(files)} in ${Math.round(seconds)} s, into ${toText(to)}${saved}${dust ? `. ${dust}` : ""}`, title);
+  $("saved").textContent = `${end}: ${files} file${plural(files)} into ${toText(to)}${dust ? `. ${dust}` : ""}`;
+  $("saved").title = title;
+  return "";
 }
 window.optiscanExport = run;
 // Stop in the box with the bar: the export ends at its next step, and its request answers with what was written.
@@ -438,7 +487,7 @@ async function askProject() {
   $("project-ask-error").hidden = true;
   const del = $("project-delete");
   if (info.exports_inside) {
-    $("project-ask-text").textContent = `Exported files lie inside ${info.folder}. Deleting it would delete them too, so it stays. Export into another folder first (Export, Into a folder), or keep the project.`;
+    $("project-ask-text").textContent = `Exported files lie inside ${info.folder}. Deleting it would delete them too, so it stays. Move its folder Export somewhere else first, or keep the project.`;
     del.hidden = true;
   } else {
     const preview = info.preview ? ` The preview it was made of, ${info.preview} (${size(info.preview_bytes)}), goes with it.` : "";

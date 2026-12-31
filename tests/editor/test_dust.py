@@ -168,7 +168,7 @@ class MarksFile(unittest.TestCase):
         def settings(self, n):
             return {"rotation": 0}
 
-        def look(self, s):
+        def look(self, s, n=None):
             return s
 
         def final_size(self, n, rotation):
@@ -177,7 +177,7 @@ class MarksFile(unittest.TestCase):
     def test_no_folder_until_saved_and_damaged_file_kept(self):
         with tempfile.TemporaryDirectory() as t:
             marks = dust.Marks(self.Scan(t))
-            self.assertFalse((Path(t) / "dust-marks").exists())
+            self.assertFalse((Path(t) / "OptiScan data" / "dust-marks").exists())
             marks.save()
             self.assertEqual(json.loads(marks.file.read_text()), {"frames": {}})
             marks.file.write_text("{broken")

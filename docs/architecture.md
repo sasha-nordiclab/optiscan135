@@ -120,7 +120,7 @@ sequenceDiagram
     St->>F: new folder: pass.raw, scan.json
     Pg->>S: GET /api/scanner/strip (the live strip)
     Pg->>S: POST /api/open, GET /api/scan
-    S->>F: Scan reads pass.raw, finds the frames, fills app-cache
+    S->>F: Scan reads pass.raw, finds the frames, fills OptiScan data/app-cache
     Pg->>S: GET /api/scanner/plan (frames, exposure advised)
 
     P->>Pg: Scan (frames ticked)
@@ -131,11 +131,11 @@ sequenceDiagram
 
     P->>Pg: Cut, Edit, Dust
     Pg->>S: POST /api/cut, PUT /api/frame/N/settings, /api/dust/...
-    S->>F: cut.json, edit.json, turns.json, dust-marks/
+    S->>F: cut.json, edit.json, turns.json, OptiScan data/dust-marks/
 
     P->>Pg: Export
     Pg->>S: POST /api/export, then GET /api/export (how far); POST /api/export/stop ends it
-    S->>F: the export folder beside the pass, or the folder chosen
+    S->>F: the folder the person chose, or Export/ in the scan's folder
 ```
 
 This is the route of a 135 and a 135i: a scan is never changed in place by the scanner, a Preview and every Scan
@@ -214,7 +214,7 @@ folder chosen in the settings, or in `OPTISCAN_SCANS`. From a checkout `app/serv
 
 | File | Written by | What it is |
 |---|---|---|
-| `editor.json` | server (`Handler.prefs`) | the person's choices in the page: keys, panels, look, holder |
+| `editor.json` | server (`Handler.prefs`) | the person's choices in the page: keys, panels, look, holder, folded sections (`folds`), smaller steps when one goes back (`narrow`), the export folder of each film (`export_to`) |
 | `scanner-calibration.json` | `Station` | what the last calibration of the sensor found |
 | `135i-logs/`, `8200i-logs/`, `8300i-logs/` | the drivers of those models | the log of every step they take |
 | `<date>-<time>[-suffix]/` | `Station` | one folder per scan: a preview, a whole pass, or frames |
@@ -224,17 +224,22 @@ In a scan's folder:
 | File | Written by | What it is |
 |---|---|---|
 | `pass.raw` | `Station` | the lines as the sensor read them; the pictures and the cache are made from it (an 8200i's frames are appended to it) |
-| `scan.json` | `Station`, server | resolution, exposure, side of the film, kind of film, the frames, the preview it was made of (`of`); the `model` that made it (none: a 135), the `table_level` of a 135i's passes, and the film base (`base`) of a film scanned by hand ([editor.md](editor.md)) |
+| `scan.json` | `Station`, server | resolution, exposure, side of the film, kind of film, the frames, the preview it was made of (`of`), the name of the film when the person wrote one (`film_name`); of a frame taken along cut, the window it was scanned with (`whole`) and how it was cut (`way`); the `model` that made it (none: a 135), the `table_level` of a 135i's passes, and the film base (`base`) of a film scanned by hand ([editor.md](editor.md)) |
 | `dark-lines.bin`, `white-lines.bin` | driver | the calibration lines of the pass |
 | `sensor.raw`, `sensor.json` | driver | both rows of the sensor; `sensor.raw` is deleted once `pass.raw` is made of it |
 | `frame-N.raw`, `part-F.raw`, `passes.json`, `pass.json` | driver, `Station` | the passes of a scan frame by frame, and their join |
 | `infrared.raw` | `Station`, or `optiscan scan --infrared` | the infrared picture beside the pass, of a 135i, an 8200i or an 8300i; see below (`optiscan/picture/infrared.py` holds the format) |
-| `cut.json` | `Station`, server | the frame windows: those of the scan's plan, written by every scan of frames (`join_frames`, `join_preview`, an 8200i's frame), then those the person sets on the Cut table |
+| `cut.json` | `Station`, server | the frame windows: those of the scan's plan, written by every scan of frames (`join_frames`, `join_preview`, an 8200i's frame), then those the person sets on the Cut table; `how` each came to be (`whole`, `auto`, `hand`), and how many were `removed` |
 | `edit.json` | server | the settings of each frame; when frames are added to a scan, `carry_settings` copies them from that scan into the new one |
 | `turns.json` | server | who turned each frame last: `auto` or `hand`; copied the same way |
-| `dust-marks/` | `app/scans/dust.py` | `marks.json` and the repair of each frame |
-| `app-cache/` | server | previews, measures, strip and table pictures; made again when missing or of an older version; of another model than the 135 the names end in `-<model>v1` |
-| `export/<format>/` | server | exported files, when "next to the scan" is chosen |
+| `streaks.npy` | `app/scans/pack.py` | only in a scan made of a TIFF Pack: the streaks of the pass its frame is from |
+| `OptiScan data/dust-marks/` | `app/scans/dust.py` | `marks.json` and the repair of each frame |
+| `OptiScan data/app-cache/` | server | previews, measures, strip and table pictures; made again when missing or of an older version; of another model than the 135 the names end in `-<model>v1` |
+| `Export/<format>/` | server | exported files, when "Beside the scan, in Export" is chosen |
+
+Where these three lie is said in one place, `app/system/scanfolder.py`. Up to 0.3.6 they lay beside `pass.raw` as `dust-marks`, `app-cache` and `export`:
+`scanfolder.tidy` puts them away when such a scan is opened, and until then (a disk that cannot be written, a scan that is being exported) they are used where they lie.
+A version up to 0.3.6 does not look there: it shows no dust marks of a scan put in order, and makes its cache anew.
 
 `infrared.raw` is written in three places, and `app/scans/dust.py` only reads it. A scan of a 135 never has one.
 
@@ -274,7 +279,7 @@ places `app/system/desktop.py` names for each system.
 | the Cut table | `app/static/cut/cut.js`, `cutview.js` → `Handler.cut_route` → `Scan.put_cut` (`app/scans/openscan.py`) |
 | how the passes of a frame become one, where a frame lies in the scan | `app/scanning/framesjob.py`, `app/scanning/joins.py`; `optiscan/picture/merge.py`, `place.py`; tests `test_merge.py` and `test_place.py` in `tests/picture/` for the arithmetic, `tests/editor/test_faults.py` and `test_joins.py` for the editor |
 | dust | `app/static/dust.html`, `app/scans/dust.py` |
-| an export format | `app/static/export/export.js` → `Exports.export_many` (`app/scans/exports.py`); `optiscan/core/tiff.py`, `optiscan/core/dng.py`, `optiscan/picture/colour.py`. The resolution in a file comes from `pitch_dpi` in `optiscan/film/frames.py` |
+| an export format | `app/static/export/export.js` → `Exports.export_many` (`app/scans/exports.py`); `optiscan/core/tiff.py`, `optiscan/core/dng.py`, `optiscan/core/tiffpack.py` (with `app/scans/pack.py`), `optiscan/picture/colour.py`. The resolution in a file comes from `pitch_dpi` in `optiscan/film/frames.py` |
 | settings and keys | `app/static/shared/settings.js`, `prefs.js` → `Handler.prefs` |
 | dialogs, the file manager, where files live | `app/system/desktop.py` |
 | the log, the problem report, the look for updates | `app/system/support.py` |

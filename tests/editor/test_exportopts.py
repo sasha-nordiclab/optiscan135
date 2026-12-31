@@ -16,8 +16,9 @@ from PIL import Image
 
 from app import server
 from app.scans import exports, openscan
-from optiscan.picture import detail, develop
+from optiscan.picture import colour, detail, develop
 from tests.editor.test_dustexport import MARK, Bed
+from tests.picture.test_develop import read_tiff
 
 ROOT = Path(__file__).resolve().parents[2]
 openscan.AUTO_TURN = False  # the tests open scans without asking the turn model about every frame
@@ -134,7 +135,7 @@ class Served(Bed):
             self.assertEqual(status, 200)
             old = np.asarray(Image.open(self.folder / json.loads(body)["files"][0]).convert("RGB"))
             self.scan.export([1], "instagram", border, None, fit="crop" if border == "crop" else "pad")
-            self.assertTrue(np.array_equal(old, np.asarray(Image.open(self.folder / "export" / "instagram" / "frame-1.jpg").convert("RGB"))))
+            self.assertTrue(np.array_equal(old, np.asarray(Image.open(self.folder / "Export" / "instagram" / "frame-1.jpg").convert("RGB"))))
 
     def test_the_new_options_reach_the_file_and_bad_ones_are_a_400(self):
         status, body, _ = self.call("/api/export", {"frames": [1], "format": "instagram", "fit": "none", "margin": 10, "margin_colour": "black"})
@@ -196,6 +197,12 @@ class Served(Bed):
         self.assertIn(b"optiscan:Settings", bytes(tags[700]))
         with Image.open(self.folder / json.loads(self.call("/api/export", {"frames": [1], "format": "tiff"})[1])["files"][0]) as full:
             size = full.size
+        self.assertEqual(notes["picture"].split(",")[0], "the scanner's samples")  # the scan, unless the finished picture is asked for
+        self.assertEqual(self.call("/api/export", {"frames": [1], "format": "dng", "holds": "all"})[0], 400)
+        more = self.folder / json.loads(self.call("/api/export", {"frames": [1], "format": "dng", "holds": "developed"})[1])["files"][0]
+        self.assertEqual(json.loads(dng.read_notes(more))["picture"].split(",")[0], "developed")
+        tif = self.folder / json.loads(self.call("/api/export", {"frames": [1], "format": "tiff-prophoto"})[1])["files"][0]
+        self.assertTrue(np.array_equal(np.frombuffer(more.read_bytes()[-size[0] * size[1] * 6:], dtype="<u2").reshape(size[1], size[0], 3), colour.prophoto_light()[read_tiff(tif)]))  # the picture of the TIFF, as light
         raw = np.frombuffer(path.read_bytes()[-size[0] * size[1] * 6:], dtype="<u2")  # the raw picture is the end of the file
         self.assertGreater(int(raw.max()), 255)  # 16 bit samples of the pass, as large as the developed frame
         self.assertEqual(self.call("/api/export/preview?frame=1&format=dng")[0], 200)
@@ -254,7 +261,7 @@ class Served(Bed):
         self.assertEqual(status, 200)
         answer = json.loads(body)
         self.assertEqual(json.loads(self.call("/api/export?id=word-1")[1]), {"running": False, "answer": answer})
-        self.assertEqual(answer["results"][0]["files"], ["export/jpeg/frame-1.jpg"])
+        self.assertEqual(answer["results"][0]["files"], ["Export/jpeg/frame-1.jpg"])
         for other in ("/api/export", "/api/export?id=word-2"):  # the bar of another window, and another export's word
             self.assertEqual(json.loads(self.call(other)[1]), {"running": False}, other)
         self.call("/api/export", {"id": "word-2", "frames": [2], "targets": [{"format": "jpeg"}]})
@@ -273,8 +280,8 @@ class Served(Bed):
             status, body, _ = self.call("/api/export", {"frames": [1, 2, 3], "targets": [{"format": "jpeg"}, {"format": "tiff"}]})
         out = json.loads(body)
         self.assertEqual((status, out.get("stopped")), (200, True))
-        self.assertEqual([r["files"] for r in out["results"]], [["export/jpeg/frame-1.jpg"], ["export/tiff-srgb/frame-1.tif"]])
-        self.assertEqual(sorted(p.name for p in (self.scan.dir / "export").rglob("frame-*")), ["frame-1.jpg", "frame-1.tif"])
+        self.assertEqual([r["files"] for r in out["results"]], [["Export/jpeg/frame-1.jpg"], ["Export/tiff-srgb/frame-1.tif"]])
+        self.assertEqual(sorted(p.name for p in (self.scan.dir / "Export").rglob("frame-*")), ["frame-1.jpg", "frame-1.tif"])
         self.assertEqual(json.loads(self.call("/api/export")[1]), {"running": False})
         real_dng = openscan.Scan._dng
 
@@ -284,9 +291,9 @@ class Served(Bed):
 
         with mock.patch.object(openscan.Scan, "_dng", raw):
             out = json.loads(self.call("/api/export", {"frames": [1, 2, 3], "format": "dng"})[1])
-        self.assertEqual((out["files"], out.get("stopped")), (["export/dng/frame-1.dng"], True))
+        self.assertEqual((out["files"], out.get("stopped")), (["Export/dng/frame-1.dng"], True))
         out = json.loads(self.call("/api/export", {"frames": [2], "format": "jpeg"})[1])  # the next one runs to its end
-        self.assertEqual((out["files"], "stopped" in out), (["export/jpeg/frame-2.jpg"], False))
+        self.assertEqual((out["files"], "stopped" in out), (["Export/jpeg/frame-2.jpg"], False))
 
     def test_stop_and_the_bar_reach_an_export_of_a_scan_no_longer_open(self):
         """The scanner's new scan is taken while the old one is exported: the page asks about the export that runs."""
@@ -301,7 +308,7 @@ class Served(Bed):
 
         with mock.patch.object(openscan.Scan, "_dust", watch):
             out = json.loads(self.call("/api/export", {"frames": [1, 2, 3], "format": "jpeg"})[1])
-        self.assertEqual((said, out["files"], out["stopped"]), ([2, 2, {"stopping": True}], ["export/jpeg/frame-1.jpg"], True))
+        self.assertEqual((said, out["files"], out["stopped"]), ([2, 2, {"stopping": True}], ["Export/jpeg/frame-1.jpg"], True))
         self.assertEqual((exports._at_work, exports._running), ([], []))
         self.assertEqual(self.call("/api/export")[0], 503)  # none runs, none is open
 

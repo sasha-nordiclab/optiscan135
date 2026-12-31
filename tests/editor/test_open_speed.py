@@ -19,7 +19,7 @@ from app import server
 from app.scanning import joins, scanner
 from app.scans import openscan, orient
 from optiscan.film import frames
-from optiscan.picture import develop, negative
+from optiscan.picture import chain, develop, negative
 
 ROOT = Path(__file__).resolve().parents[2]
 openscan.AUTO_TURN = False  # the tests open scans without asking the turn model about every frame
@@ -244,6 +244,38 @@ class Opened(unittest.TestCase):
             self.assertTrue(scan.let_go(openscan.RESTS, openscan.RESTS))
             self.assertEqual(([n for n in (1, 2, 3) if scan.density.held(n)], len(scan.crops)), ([3], 0))
             self.assertFalse(scan.let_go(openscan.RESTS, openscan.RESTS))
+
+    def test_highlights_are_the_same_on_the_page_and_in_the_file(self):
+        for mirror in (False, True):
+            with self.subTest(mirror=mirror):
+                self.lit_alike(mirror)
+
+    def lit_alike(self, mirror: bool):
+        scan = openscan.Scan(self.folder, mirror)
+        scan.load()
+        self.assertIsNone(scan.error)
+        scan.put_settings(1, {"highlights": -80})
+        s, d = scan.look(scan.settings(1), 1), scan.density[1]
+        self.assertIs(s.light, scan.light_map(1))  # one map for the page, the small pictures and the export
+        self.assertEqual(s.light.mirror, mirror)
+        self.assertIsNone(scan.look(scan.settings(2), 2).light)  # a frame without them has none measured
+        words = scan.with_pass(lambda samples, data: develop.developed(data, scan.windows[0], scan.dpi, mirror, scan.gains, scan.numbers, 1, s))
+        k = words.shape[0] // d.shape[0]
+        h, w = (min(words.shape[i] // k, d.shape[i]) for i in (0, 1))
+        file, page = words[: h * k, : w * k].reshape(h, k, w, k, 3).mean((1, 3)) / 65535, scan.render(1, d)
+        self.assertLess(np.abs(file - page[:h, :w]).mean(), 0.004)
+        self.assertGreater(np.abs(page - scan.render(1, d, {})).max(), 0.02)  # it does something here
+        self.assertNotEqual(scan.detail_fit(1, scan.settings(1), 64), scan.detail_fit(1, {}, 64))  # and in the frame of Fit
+
+    def test_a_frame_without_highlights_and_shadows_keeps_its_key(self):
+        """The repairs of dust kept with a scan go by frame_key: those made before there were Highlights and Shadows stay."""
+        scan = self.opened()
+        s = scan.look(scan.settings(1), 1)
+        before = {k: v for k, v in s.items() if k not in ("highlights", "shadows")}  # as a version without them had the settings
+        self.assertEqual(scan.frame_key(1, s), scan.frame_key(1, before))
+        for name in ("highlights", "shadows"):
+            self.assertNotEqual(scan.frame_key(1, scan.look(chain.clean({name: 30}), 1)), scan.frame_key(1, s), name)
+        self.assertNotEqual(scan.frame_key(1, scan.look(chain.clean({"highlights": 30}), 1)), scan.frame_key(1, scan.look(chain.clean({"shadows": 30}), 1)))
 
     def test_a_cache_that_cannot_be_read_is_made_again(self):
         """Files an earlier version wrote in place, or a disk that lost them: a scan opened with any of them broken is
@@ -490,8 +522,8 @@ class Opened(unittest.TestCase):
 
     def test_a_file_left_half_written_long_ago_is_taken_away(self):
         import os
-        cache = self.folder / "app-cache"
-        cache.mkdir()
+        cache = self.folder / "OptiScan data" / "app-cache"
+        cache.mkdir(parents=True)
         old, new = cache / "preview-1-p.npy.1-2.tmp", cache / "preview-2-p.npy.3-4.tmp"
         old.write_bytes(b"half")
         new.write_bytes(b"half")  # another opening may be writing it now
@@ -529,7 +561,7 @@ class Page(unittest.TestCase):
         main = (ROOT / "app" / "static" / "edit/main.js").read_text(encoding="utf-8")
         self.assertIn("setTimeout(r, 150)", main)
         self.assertNotIn("setTimeout(r, 700)", main)
-        self.assertIn("Promise.all([2, 3].map(level))", main)
+        self.assertIn("...[2, 3].map(level)]).then(([light, ...small])", main)
         self.assertIn("Promise.all([0, 1].map(level))", main)
         self.assertIn("&was=", main)
         self.assertLess(main.index("await entry.whole;"), main.index("for (const m of [n + 1, n - 1])"))  # the neighbours after the whole frame

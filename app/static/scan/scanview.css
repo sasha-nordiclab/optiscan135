@@ -3,7 +3,7 @@
 #scan-view { display: none; }
 /* the column's width follows the window's height only, for a whole strip of six frames (121 / 842), not the pass shown:
    with the pass the large picture jumped sideways when a pass began or opened */
-#app.tab-scan { --sv-col: clamp(96px, calc((100vh - 30px - 20px) * (121 / 842) + 20px), 190px); grid-template-columns: 280px var(--sv-col) minmax(0, 1fr); }
+#app.tab-scan { --sv-col: clamp(96px, calc((100vh - var(--top) - 20px) * (121 / 842) + 20px), 190px); grid-template-columns: 280px var(--sv-col) minmax(0, 1fr); }
 #app.tab-scan #strip { display: block !important; grid-column: 2; grid-row: 1; padding: 10px; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; background: var(--panel2); }
 #app.tab-scan #strip-box { width: 100%; height: auto; aspect-ratio: var(--sv-pass, 121 / 842); box-shadow: 0 0 0 1px var(--line); touch-action: none; }
 /* the boxes of the frames show in the column while the open scan does; while the scanner's rows stand there, live.css hides them */

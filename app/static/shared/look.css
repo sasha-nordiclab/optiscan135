@@ -16,11 +16,6 @@ input[type=range]::-webkit-slider-runnable-track { height: 4px; }
 input[type=range]::-webkit-slider-thumb { width: 14px; height: 14px; margin-top: -5px; background: #fff; border: 0; box-shadow: 0 1px 3px rgba(0, 0, 0, .6); }
 input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
 #settings { border-radius: 12px; }
-/* The windows of the program as one switch of segments, in place of a row of words with a line under the chosen one. */
-#tabs { background: #323232; gap: 2px; }
-#tabs button { margin: 4px 0; padding: 0 14px; border-radius: 6px; box-shadow: none; }
-#tabs button + button::before { content: none; }
-#tabs button.on { background: #646464; box-shadow: 0 1px 2px rgba(0, 0, 0, .5); }
 .seg button.on, #viewbar .tog.on { background: #646464; box-shadow: none; }
 .card, .ex-card, .fcard { border-radius: 5px; overflow: hidden; }
 
@@ -33,26 +28,26 @@ html[data-look="contrast"] {
 }
 html[data-look="contrast"] button, html[data-look="contrast"] select { box-shadow: none; border-color: #6a6a6a; }
 html[data-look="contrast"] h2 { color: var(--accent); font-weight: 800; }
-html[data-look="contrast"] #tabs { background: var(--accent); gap: 0; }
+html[data-look="contrast"] #tabs { background: var(--accent); border-bottom-color: #0b0b0b; gap: 0; }
 html[data-look="contrast"] #tabs #logo, html[data-look="contrast"] #tabs #logo * { color: #000; }
-html[data-look="contrast"] #tabs button { margin: 0; border: 0; border-radius: 0; color: #000; font-weight: 700; text-transform: uppercase; font-size: 11px; letter-spacing: .06em; }
+html[data-look="contrast"] #tabs button { border: 0; border-radius: 0; color: #000; background: none; font-weight: 700; text-transform: uppercase; font-size: 14px; letter-spacing: .06em; }
 html[data-look="contrast"] #tabs button:hover:not(.on) { color: #000; background: rgba(0, 0, 0, .12); }
-html[data-look="contrast"] #tabs button.on { background: #0b0b0b; color: var(--accent); box-shadow: none; }
-html[data-look="contrast"] .seg button.on, html[data-look="contrast"] #viewbar .tog.on { background: var(--accent); color: #000; }
+html[data-look="contrast"] #tabs button.on { background: #0b0b0b; color: var(--accent); }
+html[data-look="contrast"] #tabs button.on::before { background: var(--accent); color: #000; }
+html[data-look="contrast"] .seg button.on, html[data-look="contrast"] #tools .seg button.on, html[data-look="contrast"] #viewbar .tog.on { background: var(--accent); color: #000; }
 html[data-look="contrast"] :is(#update-note, #cloud-note, #scanned-note, #room-note) { color: #000; border-color: #000; border-radius: 0; font-weight: 700; }
 html[data-look="contrast"] #settings, html[data-look="contrast"] .card, html[data-look="contrast"] .ex-card, html[data-look="contrast"] .fcard { border-radius: 0; }
-html[data-look="contrast"] #curves-box summary { color: var(--accent); font-weight: 800; }
 html[data-look="contrast"] input[type=range]::-webkit-slider-thumb { border-radius: 0; width: 7px; background: var(--accent); box-shadow: none; }
 
 /* What changes under the hand changes softly, and a button gives under the press. Colours only: nothing here moves or is laid out anew. */
 button, select, .card, .ex-card, .fcard { transition: background-color .12s, color .12s, border-color .12s, box-shadow .12s; }
 button:active:not(:disabled) { filter: brightness(.86); transition: none; }  /* the press itself at once, the release softly */
 .card:not(.on):hover, .ex-card:not(.shown):hover, .fcard:not(.on):hover { border-color: var(--track); }
-#settings[open], #project-ask[open], #closing-ask[open], #report-ask[open], #tip { animation: look-come .12s ease-out; }
+#settings[open], #ex-ask[open], #project-ask[open], #closing-ask[open], #report-ask[open], #open-ask[open], #tip { animation: look-come .12s ease-out; }
 @keyframes look-come { from { opacity: 0; } }
 :focus-visible { outline: 2px solid var(--dim2); outline-offset: 1px; }
 .frame-row .exp:focus-visible { outline-offset: -1px; }  /* the table cuts a ring outside it */
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition: none !important; }
-  #settings[open], #project-ask[open], #closing-ask[open], #report-ask[open], #tip { animation: none; }
+  #settings[open], #ex-ask[open], #project-ask[open], #closing-ask[open], #report-ask[open], #open-ask[open], #tip { animation: none; }
 }

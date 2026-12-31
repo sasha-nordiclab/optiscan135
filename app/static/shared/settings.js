@@ -72,10 +72,9 @@ window.addEventListener("keyup", (e) => {
 document.addEventListener("click", (e) => { if (e.detail > 0) e.target.closest?.("button")?.blur(); });
 
 // ---------- panels: what is shown ----------
-// ["scans", "Scans"] is left out since 2026-12-11: opening other scans is put away.
 const PANELS = [["scanner", "Scanner"], ["quality", "Scan quality"], ["sc-frames", "Frames"], ["calibration", "Calibration"], ["frames-cut", "Cut"], ["frame-section", "Frame"],
-  ["detail-section", "Detail"], ["steps-section", "Curves"], ["tools", "Cell tools"], ["filmstrip", "Frame strip"],
-  ["navigator", "Navigator"], ["compass", "Colour wheel"], ["cell-tags", "Dots on the cells"], ["viewbar", "View buttons"], ["status", "Status line"]];
+  ["detail-section", "Detail"], ["steps-section", "Curves"], ["film-section", "Film"], ["tools", "Cell tools"], ["filmstrip", "Frame strip"],
+  ["navigator", "Navigator"], ["compass", "Colour wheel"], ["cell-tags", "Names on the pictures"], ["viewbar", "View buttons"], ["status", "Status line"]];
 function applyPanels() {
   const hidden = pref("hidden", []);
   for (const [id] of PANELS) $(id)?.classList.toggle("off", hidden.includes(id));
@@ -225,7 +224,7 @@ function drawCloud() {
   line.textContent = f.cloud ? `This folder is kept by ${f.cloud}, which may take scans off this disk to make room, also during a scan. Better choose a folder it does not keep. The scans made so far stay where they are.` : "";
   // the default folder was Documents/OptiScan up to 0.2.1: said the same way to whoever has scans there
   $("set-folder-before").hidden = !f.before;
-  $("set-folder-before").textContent = f.before ? `New scans are kept here, out of the reach of iCloud Drive and OneDrive. The scans made before are still in ${f.before}: open them with Folder… in Scan › Scans.${notCarried(f)}` : "";
+  $("set-folder-before").textContent = f.before ? `New scans are kept here, out of the reach of iCloud Drive and OneDrive. The scans made before are still in ${f.before}: open them with Open a scan…, Another folder….${notCarried(f)}` : "";
   bar.hidden = !(f.cloud || f.before) || pref("cloudseen", "") === f.full;
   bar.title = f.cloud ? "The scans folder is kept by a cloud service, which may take scans off this disk: open the settings" : `New scans go to ${f.path}, the earlier ones are still in ${f.before}: open the settings`;
   bar.textContent = f.cloud ? `Scans folder is in ${f.cloud}` : f.before ? `Scans folder is now ${f.path}` : "";
@@ -316,7 +315,8 @@ export function openSettings() {
   note = "";
   drawKeys();
   drawPanels();
-  $("set-step").value = String(pref("step", 10));
+  $("set-step").value = String(pref("step", 20));
+  $("set-narrow").checked = pref("narrow", true) !== false;
   $("set-exposure").value = String(pref("exposure", 2));
   $("set-look").value = document.documentElement.dataset.look;
   $("set-autoturn").checked = pref("autoturn", true) !== false;
@@ -445,7 +445,8 @@ $("set-infrared-dpi").onchange = () => setPref("infrared_dpi", Number($("set-inf
 $("set-close").onclick = () => dialog.close();
 $("set-keys-defaults").onclick = () => { recording = null; note = ""; setPref("keys", {}); drawKeys(); };
 $("set-panels-all").onclick = () => { setPref("hidden", []); applyPanels(); drawPanels(); };
-$("set-step").onchange = () => setPref("step", +$("set-step").value);
+for (const [id, name, value] of [["set-step", "step", () => +$("set-step").value], ["set-narrow", "narrow", () => $("set-narrow").checked]])
+  $(id).onchange = () => { setPref(name, value()); window.dispatchEvent(new Event("optiscan:steps")); };  // main.js: the frames begin anew
 $("set-exposure").onchange = () => setPref("exposure", +$("set-exposure").value);
 // The look of the page (look.css): here, in the Dust window inside it, and kept for the next start.
 function setLook(look) {

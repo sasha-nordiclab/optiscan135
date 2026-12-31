@@ -7,15 +7,17 @@ import { createDetail } from "./detail.js";
 import { count, noteOf, paint } from "./histogram.js";
 import { pref, setPref } from "../shared/prefs.js";
 import { action } from "../shared/settings.js";
-import { clampPatch, clean, CURVES, curveTable, displayed, fineWorth, fullText, geometry, hasColour, hitSector, isIdentity, modeText, mono, slide, normalizeCmy, panPatch, patchAtScale, PATCH_SIZE, RANGES, rangeDelta, scaleOf, sectorSettings, shownRect, sourceUv, TILE_ROUND, withoutColour, zoomPatch } from "./ring.js";
+import { openingAt, openingOver } from "../shared/opening.js";
+import { clampPatch, clean, CURVES, curveTable, displayed, fineWorth, geometry, hasBrightness, hasColour, hasContrast, hasSaturation, hitSector, isIdentity, mono, slide, normalizeCmy, panPatch, patchAtScale, PATCH_SIZE, placeOf, RANGES, rangeDelta, rangeText, scaleOf, sectorSettings, shownRect, sourceUv, stepText, tagAt, TILE_ROUND, wheelSide, withoutBrightness, withoutColour, withoutContrast, withoutSaturation, zoomPatch } from "./ring.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("gl");
-const STEPS = [2.5, 5, 10, 20];
-const DETAIL = ["sharpen", "grain", "microcontrast"];
+const STEPS = [20, 10, 5, 2.5];  // a large one first, to see where to go
+const DETAIL = ["sharpen", "grain", "microcontrast"], TONE = ["brightness", "highlights", "shadows"];
+const LIGHTS_MOST = 75, DARKS_MOST = 60;  // chain.py: what Highlights and Shadows do at 100, in units of the brightness
 const ZOOMS = [0.25, 0.5, 1];  // the scale buttons: screen pixels for a pixel of the full-size frame
 const LAYOUTS = ["large", "tiles", "ring"];  // ring.js geometry()
-const state = { scan: null, frame: 1, settings: {}, mode: "colour", step: STEPS.includes(pref("step")) ? pref("step") : 10, cells: true, layout: LAYOUTS.includes(pref("layout")) ? pref("layout") : "large", view: "whole", range: "all", dprev: "off", preview: "display", hover: -1, lod: -1, plain: false };
+const state = { scan: null, frame: 1, settings: {}, mode: "colour", step: STEPS.includes(pref("step")) ? pref("step") : STEPS[0], cells: true, layout: LAYOUTS.includes(pref("layout")) ? pref("layout") : "large", view: "whole", range: "all", dprev: "off", preview: "display", hover: -1, lod: -1, plain: false };
 const textures = new Map(); // frame number -> {tex, promise}
 let renderer, detailView, geom, redrawPending = false, saveTimer = 0, version = Date.now();
 const dirty = new Set();
@@ -41,6 +43,7 @@ function showBw() {
   $("app").classList.toggle("next-bw", nextFilm === "bw");
   document.querySelectorAll("#film button").forEach((b) => b.classList.toggle("on", b.dataset.v === nextFilm));
   document.querySelectorAll("#scan-film button").forEach((b) => b.classList.toggle("on", b.dataset.v === film));
+  filmNow();
   if (!bw) return;
   state.mode = "tone";
   const which = $("curve-which");
@@ -78,6 +81,27 @@ function filmTaken(to) {
   askLearned();
   if (detailView) { detailView.forget(); detailView.request(0); }
 }
+// The name of the open scan's film: the exports write it into their files (app/scanning/filmname.py).
+let filmName = "";
+const filmNow = () => { $("film-now").textContent = [{ colour: "Colour", bw: "B&W", positive: "Positive" }[film], filmName].filter(Boolean).join(" · "); };  // said in the heading, folded or not
+function showFilmName(scan) {
+  filmName = scan.film_name || "";
+  const field = $("film-name");
+  if (document.activeElement !== field) field.value = filmName;
+  filmNow();
+}
+async function nameFilm() {
+  const field = $("film-name"), name = field.value.trim();
+  if (name === filmName) { field.value = filmName; return; }
+  try {
+    const r = await fetch("/api/film-name", { method: "POST", body: JSON.stringify({ name }) }), said = await r.json();
+    if (!r.ok) throw new Error(said.error || r.status);
+    showFilmName(said);
+  } catch (e) {
+    field.value = filmName;
+    $("message").textContent = `The name of the film was not kept: ${e.message}`;
+  }
+}
 const frameInfo = () => state.scan.frames[state.frame - 1];
 const sectors = () => state.scan.sectors[state.mode];
 
@@ -91,10 +115,11 @@ function requestRedraw() {
 }
 
 // The picture on the canvas gives way to the next one in `ms`, not at once; `from`: the next one comes flying from there.
+// What is on the canvas is kept for it, so there must be a finished picture: nothing is begun while the last one is on its way.
 function pass(ms, from = null) {
   if (calm?.matches || state.still || !renderer || !geom) return;
   renderer.keep();
-  state.passing = { at: performance.now(), ms, from };
+  state.passing = { at: performance.now(), ms, from, fresh: true };
   requestRedraw();
 }
 // What the canvas takes from the look the page has (look.css): the colour of the outline of the cell under the
@@ -196,7 +221,13 @@ function draw() {
   const s = look(shown()), info = frameInfo(), scan = state.scan;
   // another frame, turn, layout, view or step: the new picture comes over the one on the screen, not in its place at once
   const scene = [scan.name, state.frame, s.rotation, state.layout, state.cells, state.plain, state.view, state.mode, state.step, state.range, state.preview, film, !!state.before].join();
-  if (scene !== state.scene) { if (state.scene) pass(FADE); state.scene = scene; }
+  if (scene !== state.scene) {
+    if (state.scene && !state.passing && !state.atOnce) pass(FADE);
+    else if (!state.passing?.fresh) state.passing = null;
+    state.scene = scene;
+  }
+  state.atOnce = false;
+  if (state.passing) state.passing.fresh = false;
   const [dw, dh] = displayed(info, s.rotation);
   geom = layout();
   const cmy = new Float32Array(27), br = new Float32Array(9), con = new Float32Array(9);
@@ -217,12 +248,12 @@ function draw() {
     if (state.passing.from && geom.tiles) fly = [state.passing.from[0] * e * dpr, state.passing.from[1] * e * dpr, 1 - (1 - geom.k) * e];
     if (t < 1) requestRedraw(); else { state.passing = null; fly = null; mix = 1; }
   }
-  $("cell-tags").classList.toggle("away", !!fly);  // the dots lie over the canvas: not over the tile that flies
+  $("cell-tags").classList.toggle("away", !!fly);  // the names lie over the canvas: not over the tile that flies
   geom.off.forEach((o, k) => off.set([o[0] * dpr, o[1] * dpr], k * 2));
   const [u0, v0] = sourceUv(s.rotation, 0, 0);
   const [ux, vx] = sourceUv(s.rotation, 1 / f.w, 0), [uy, vy] = sourceUv(s.rotation, 0, 1 / f.h);
   renderer.draw({
-    tex: entry.tex, frame: { x: f.x * dpr, y: f.y * dpr, w: f.w * dpr, h: f.h * dpr },
+    tex: entry.tex, light: entry.light, lit: [LIGHTS_MOST * s.highlights / 100, DARKS_MOST * s.shadows / 100], frame: { x: f.x * dpr, y: f.y * dpr, w: f.w * dpr, h: f.h * dpr },
     dx: [(ux - u0) / dpr, (vx - v0) / dpr], dy: [(uy - u0) / dpr, (vy - v0) / dpr],
     sq: [geom.sc[0] * dpr, geom.sc[1] * dpr, geom.hw * dpr, geom.hh * dpr], r0: geom.r0 * dpr, off, gap: geom.gap * dpr, n: geom.n,
     lod: state.lod, px: dpr, rot: s.rotation, cells: geom.cells, tiles: !!geom.tiles, tile: [(geom.tw || 0) / 2 * dpr, (geom.th || 0) / 2 * dpr], fine: fineFor(),
@@ -249,6 +280,7 @@ function draw() {
 // The histogram of the picture in the middle as the canvas shows it (not of the cells round it); read back a moment
 // after the last draw, so that dragging a slider does not wait for it.
 let histogramTimer = 0;
+const HISTOGRAM_TIP = $("histogram").title || $("histogram").dataset.tip || "";
 function histogramSoon() {
   clearTimeout(histogramTimer);
   histogramTimer = setTimeout(histogram, 120);
@@ -263,7 +295,7 @@ function histogram() {
   if (w < 8 || h < 8) return;
   const bins = count(renderer.readRect(x, y, w, h), Math.max(1, Math.floor(w * h / 400000)) | 1);  // an odd step: no column pattern
   paint($("histogram"), bins);
-  $("histogram-note").textContent = noteOf(bins);
+  $("histogram").title = [HISTOGRAM_TIP, noteOf(bins)].filter(Boolean).join(". ");  // tips.js takes a title set again over the one before
 }
 
 function resize() {
@@ -277,16 +309,16 @@ function resize() {
   requestRedraw();
 }
 
-// ---------- status line: the correction of the frame, and what a click would do ----------
+// ---------- the line above the picture: what to do, and what a click would do ----------
+const first = (text) => text[0].toUpperCase() + text.slice(1);
 function updateStatus() {
   const s = cur();
-  let text = bw ? `black and white · brightness ${Math.round(s.brightness)} · contrast ×${s.contrast.toFixed(2)}` : fullText(s);
-  if (state.cells && !state.plain && state.hover >= 0) {
+  let text = state.before ? "Without corrections" : state.plain ? "Hold the mouse on the picture to see it without corrections. Space: back" : "";
+  if (state.dprev === "100" && !state.plain && !state.before) text = "Full size, as the file will be. Drag to look elsewhere; the button of the whole frame goes back";
+  else if (state.cells && !state.plain) {
     const sec = sectors()[state.hover];
-    const where = state.range === "all" ? "" : ` in ${state.range}`;
-    text = `→ ${sec.name}${where}: ${modeText(s, state.mode, state.range)} → ${modeText(sectorSettings(s, sec, state.step, state.range), state.mode, state.range)}`;
+    text = sec ? stepText(s, sec, state.step, state.range) : "Click the picture that looks better, until the large one is right";
   }
-  text += ` · ${renderer.space === "p3" ? "display P3" : "sRGB"}${state.preview === "proof" ? ", sRGB proof" : ""}${state.before ? " · without corrections" : state.plain ? " · Space: back to corrections · press the picture: without corrections" : ""}`;
   if ($("status").textContent !== text) $("status").textContent = text;
 }
 
@@ -294,9 +326,10 @@ function updateStatus() {
 function loadFrame(n) {
   let entry = textures.get(n);
   if (entry) { textures.delete(n); textures.set(n, entry); return entry.promise; }
-  entry = { tex: null, whole: null };
-  const level = (l) =>
-    fetch(`/api/frame/${n}/density?level=${l}`).catch(() => { throw new Error(`Frame ${n}: the server did not answer`); }).then(async (r) => {
+  entry = { tex: null, whole: null, light: null };  // light: the light map, for Highlights and Shadows
+  const level = (l) => numbers(`density?level=${l}`);
+  const numbers = (what) =>
+    fetch(`/api/frame/${n}/${what}`).catch(() => { throw new Error(`Frame ${n}: the server did not answer`); }).then(async (r) => {
       if (!r.ok) throw new Error(`Frame ${n}: the server answered ${r.status}`);
       const w = +r.headers.get("X-Width"), h = +r.headers.get("X-Height");
       const u16 = new Uint16Array(await r.arrayBuffer());
@@ -304,10 +337,12 @@ function loadFrame(n) {
       for (let i = 0; i < u16.length; i++) data[i] = u16[i] / 65535;
       return { w, h, data };
     });
+  // Without its light map (a server of before there were any) a frame is shown all the same: every place is then its own surroundings.
   // The two small levels first, a sixteenth of the bytes: the frame is on the screen with them at once (a little soft
   // where it is shown large). `whole`: the two large ones have come too, and the texture of all four has taken the
   // small one's place; the picture is then the same as when the four were waited for.
-  entry.promise = Promise.all([2, 3].map(level)).then((small) => {
+  entry.promise = Promise.all([numbers("lights").catch(() => ({ w: 1, h: 1, data: new Float32Array([1, 0]) })), ...[2, 3].map(level)]).then(([light, ...small]) => {
+    entry.light = renderer.makeLight(light.w, light.h, light.data);
     entry.tex = renderer.makeTexture(small);
     entry.whole = Promise.all([0, 1].map(level)).then((large) => {
       if (textures.get(n) !== entry) return;  // dropped meanwhile, and its small texture freed there
@@ -319,8 +354,7 @@ function loadFrame(n) {
     entry.whole.catch(() => {  // the small picture must not stay as if it were the frame: tried again next time
       if (textures.get(n) !== entry) return;
       textures.delete(n);
-      renderer.free(entry.tex);
-      entry.tex = null;
+      freed(entry);
     });
     return entry;
   });
@@ -330,9 +364,12 @@ function loadFrame(n) {
     const [old, e] = textures.entries().next().value;
     if (old === state.frame) break;
     textures.delete(old);
-    if (e.tex) renderer.free(e.tex);
+    freed(e);
   }
   return entry.promise;
+}
+function freed(entry) {
+  for (const k of ["tex", "light"]) if (entry[k]) { renderer.free(entry[k]); entry[k] = null; }
 }
 
 async function show(n) {
@@ -380,8 +417,9 @@ async function bring(n) {
 // another frame, ends it.
 let undo = null, copiedLast = "";  // what the last Copy to all frames wrote, as text: it is nobody's own work in the others
 function undoLast() {
-  const { before, kind } = undo;
+  const { before, kind, step } = undo;
   for (const n of Object.keys(before).map(Number)) if (JSON.stringify(before[n]) !== JSON.stringify(state.settings[n])) { state.settings[n] = { ...before[n], patch: state.settings[n].patch }; dirty.add(n); onlyPlace.delete(n); }  // the place looked at stays
+  if (step) Object.assign(ways, step);  // a reset had begun it anew
   changed(true);  // saves them and draws the frame the same way as any edit
   if (kind === "copy") copiedLast = "";  // its corrections are left in the frame they came from: that one's own again
   undo = null;
@@ -404,7 +442,7 @@ function apart(on) {
   $("app").classList.toggle("switching", on);
 }
 function changed(flush = false) {
-  if (between) return;
+  if (between || !cur()) return;
   undo = null;
   onlyPlace.delete(state.frame);
   state.settings[state.frame] = clean(cur());
@@ -473,31 +511,80 @@ function refreshThumb(n) {
   if (n === state.frame) $("nav-img").src = src;
 }
 
+// ---------- the step of the corrections ----------
+// Every frame begins with the start step of the settings, in Colour and in Tone. When a correction by the step brings the frame
+// back to where it has been, the step has shown both sides of what is wanted and the next smaller one takes its place: 20, 10,
+// 5, 2.5. A step chosen by hand stays until then. Switched off in the settings: one step for all frames, as it was chosen last.
+const startStep = () => (STEPS.includes(pref("step")) ? pref("step") : STEPS[0]);
+const narrows = () => pref("narrow", true) !== false;
+const ways = {};  // "frame mode": {step, been: the places it was at with it (ring.js placeOf)}
+const way = () => (ways[`${state.frame} ${state.mode}`] ??= { step: startStep(), been: new Set() });
+const beginAnew = (...keys) => { for (const k of keys.length ? keys : Object.keys(ways)) delete ways[k]; };
+function setStep(v) {
+  state.step = v;
+  if (narrows()) Object.assign(way(), { step: v, been: new Set() });
+  updateUi();
+  requestRedraw();
+}
+// The frame with a correction by the step: a picture round the middle, the wheel, − and + of a colour.
+function correct(next) {
+  const w = way(), was = placeOf(cur()), there = placeOf(clean(next));
+  if (between || there === was) return;
+  w.been.add(was);
+  if (narrows() && w.been.has(there) && w.step !== STEPS[STEPS.length - 1]) {
+    w.step = STEPS[STEPS.indexOf(w.step) + 1];
+    const seg = $("step");  // told where the step stands: it changed by itself
+    seg.classList.remove("lower");
+    void seg.offsetWidth;
+    seg.classList.add("lower");
+  }
+  w.been.add(there);
+  state.settings[state.frame] = next;
+  changed();
+}
+window.addEventListener("optiscan:steps", () => { beginAnew(); state.step = startStep(); if (state.scan?.ready) { updateUi(); requestRedraw(); } });  // settings.js
+
 // ---------- controls ----------
+// The resets of one thing: whether the frame has any of it, the settings without it, the words of the button.
+const RESETS = {
+  colour: [hasColour, withoutColour, "Reset colour", "Undo colour reset"],
+  brightness: [hasBrightness, withoutBrightness, "Reset brightness", "Undo reset"],
+  contrast: [hasContrast, withoutContrast, "Reset contrast", "Undo reset"],
+  saturation: [hasSaturation, withoutSaturation, "Reset saturation", "Undo reset"],
+};
+// Whether the frame shows anything Reset frame would take away. Not: which way up it lies and the place looked at (inPlace), the
+// colour put away for a black and white film.
+const seen = (s) => { const o = bw ? mono(s) : clean(s); return JSON.stringify({ ...o, contrast: o.contrast.toFixed(4) }); };
+const touched = () => seen(cur()) !== seen(inPlace({}));
 function updateUi() {
   const s = cur();
-  for (const [id, kind, off, now, tip] of [["reset", "reset", "Reset frame", "Undo reset", ["Reset every correction of this frame", "Put back the corrections this frame had before the reset"]], ["copy", "copy", "Copy to all frames", "Undo copy", ["Copy the corrections of this frame to all frames", "Put back the corrections every frame had before the copy"]]]) {
-    const on = undo?.kind === kind;
-    $(id).setAttribute("aria-label", on ? now : off);  // the button shows an icon only: its name is read from here and the title
-    $(id).title = tip[on ? 1 : 0];
-    $(id).style.boxShadow = on ? "inset 0 -2px 0 var(--accent)" : "";  // lit while the next click takes the step back
+  if (!s) return;  // no scan is open, or none of its frames is here yet
+  if (narrows()) state.step = way().step;
+  for (const [kind, off, back] of [["reset", "Reset frame", "Undo reset"], ["copy", "Copy to all frames", "Undo copy"]]) {
+    $(kind).textContent = undo?.kind === kind ? back : off;
+    $(kind).disabled = undo?.kind !== kind && !(kind === "reset" ? touched() : state.scan?.frames?.length > 1);
   }
-  const colour = $("reset-colour"), back = undo?.kind === "colour";
-  colour.textContent = back ? "Undo colour reset" : "Reset colour";
-  colour.title = back ? "Put back the colour this frame had before the reset" : "Cyan, magenta and yellow of this frame back to 0, in the whole picture and in the shadows, mids and highs. Everything else stays";
-  colour.disabled = !back && !hasColour(s);
+  for (const [kind, [has, , name, back]] of Object.entries(RESETS)) {
+    const b = $(`reset-${kind}`), on = undo?.kind === kind;
+    b.textContent = on ? back : name;
+    b.disabled = !on && !has(s);
+  }
+  $("reset-ranges").hidden = !RANGES.some((r) => rangeText(s.ranges[r]) !== "0");
   $("frame-title").textContent = `Frame ${label(state.frame)}`;
+  $("detail-now").textContent = DETAIL.some((k) => s[k]) ? "changed" : "";
+  $("curves-now").textContent = CURVES.some((c) => !(bw && c !== "master") && !isIdentity(s.curves[c])) ? "changed" : "";
+  for (const [id, own] of [["tones", state.range !== "all"], ["cells", !state.cells], ["preview", state.preview === "proof"], ["layout", state.layout !== "large"]]) $(id).classList.toggle("own", own);
   drawLearned();
-  for (const k of ["brightness", "contrast", "saturation", ...DETAIL]) {
+  for (const k of [...TONE, "contrast", "saturation", ...DETAIL]) {
     $(k).value = s[k];
-    $(k).nextElementSibling.textContent = k === "brightness" ? String(Math.round(s[k])) : DETAIL.includes(k) ? String(Math.round(s[k])) : s[k].toFixed(2);
+    $(k).nextElementSibling.textContent = [...TONE, ...DETAIL].includes(k) ? String(Math.round(s[k])) : s[k].toFixed(2);
   }
   document.querySelectorAll("#dprev button").forEach((b) => b.classList.toggle("on", b.dataset.v === state.dprev));
   const unseen = state.scan?.preview ? "Sharpness and Grain show only on a scanned frame. What is set here goes over to the scans" : state.dprev === "off" && DETAIL.some((k) => cur()?.[k]) ? "Press 100 % or Fit to see it" : "";
   $("detail-unseen").textContent = unseen;
   $("detail-unseen").hidden = !unseen;
   $("preview").classList.toggle("on", state.preview === "proof");
-  document.querySelectorAll("#pack .f b").forEach((b, i) => { b.textContent = `${["Cyan", "Magenta", "Yellow"][i]} ${+s.cmy[i].toFixed(2)}`; });
+  document.querySelectorAll("#pack .f b").forEach((b, i) => { b.textContent = `${PULLS[i]} ${+s.cmy[i].toFixed(2)}`; });
   document.querySelectorAll("#step button").forEach((b) => b.classList.toggle("on", +b.dataset.v === state.step));
   document.querySelectorAll("#mode button").forEach((b) => b.classList.toggle("on", b.dataset.v === state.mode));
   $("cells").classList.toggle("on", state.cells);
@@ -518,7 +605,7 @@ function learnedText(s) {
   const none = clean({}), out = [];
   for (const [k, name, digits] of [["brightness", "brightness", 0], ["contrast", "contrast", 2], ["saturation", "saturation", 2], ["sharpen", "sharpness", 0], ["grain", "grain", 0], ["microcontrast", "microcontrast", 0]])
     if (s[k] !== none[k] && !(bw && k === "saturation")) out.push(`${name} ${s[k].toFixed(digits).replace("-", "−")}`);
-  if (!bw) ["cyan", "magenta", "yellow"].forEach((name, i) => { if (s.cmy[i]) out.push(`${name} ${+s.cmy[i].toFixed(2)}`); });
+  if (!bw) PULLS.forEach((name, i) => { if (s.cmy[i]) out.push(`${name.toLowerCase()} ${+s.cmy[i].toFixed(2)}`); });
   for (const r of RANGES) if (s.ranges[r].brightness || (!bw && s.ranges[r].cmy.some(Boolean))) out.push(r);
   if (CURVES.some((c) => !(bw && c !== "master") && !isIdentity(s.curves[c]))) out.push("curves");
   return out.join(", ");
@@ -547,18 +634,26 @@ async function askLearned() {
 window.addEventListener("optiscan:learn", askLearned);  // settings.js: switched on or off, or forgotten
 // The frame with `settings` in place of its corrections; the button of that `kind` (Reset frame, Reset colour) takes the step back.
 function resetTo(settings, kind = "reset") {
+  if (!cur()) return;
+  const modes = { reset: ["colour", "tone"], colour: ["colour"], brightness: ["tone"], contrast: ["tone"] }[kind] || [];
+  const step = Object.fromEntries(modes.map((mode) => `${state.frame} ${mode}`).filter((k) => ways[k]).map((k) => [k, ways[k]]));
+  if (modes.length) beginAnew(...modes.map((mode) => `${state.frame} ${mode}`));
   const before = structuredClone(state.settings);
   state.settings[state.frame] = clean(inPlace(settings));
   changed(true);
-  undo = { kind, before, frame: state.frame };
+  undo = { kind, before, frame: state.frame, step };
   updateUi();
 }
 let away = false;  // another window of the editor is shown
 function buildControls() {
   document.querySelectorAll("#dprev button").forEach((b) => (b.onclick = () => { state.dprev = b.dataset.v; updateUi(); requestRedraw(); detailView.request(0); }));
   $("preview").onclick = () => { state.preview = state.preview === "proof" ? "display" : "proof"; updateUi(); requestRedraw(); detailView.request(0); };
-  for (const k of ["brightness", "contrast", "saturation", ...DETAIL]) {
-    $(k).addEventListener("input", () => { cur()[k] = +$(k).value; changed(); });
+  for (const k of [...TONE, "contrast", "saturation", ...DETAIL]) {
+    $(k).addEventListener("input", () => {
+      cur()[k] = +$(k).value;
+      if (DETAIL.includes(k) && state.dprev === "off" && !state.scan?.preview) state.dprev = "100";  // the canvas shows no detail work: a slider moved with nothing to be seen looked broken (2026-12-30)
+      changed();
+    });
     $(k).addEventListener("change", () => $(k).blur());
     // anywhere on the row: the name, the slider, the number; the clicks before it have moved the slider already
     $(k).parentElement.addEventListener("dblclick", () => { cur()[k] = clean({})[k]; changed(); });
@@ -567,9 +662,9 @@ function buildControls() {
   [0, 1, 2].forEach((i) => {
     const f = document.createElement("span");
     f.className = "f";
-    const name = ["cyan", "magenta", "yellow"][i];
-    f.innerHTML = `<button title="Less ${name}, by the step">−</button><b title="${name[0].toUpperCase() + name.slice(1)} of the frame"></b><button title="More ${name}, by the step">+</button>`;
-    const bump = (d) => { const s = cur(); s.cmy[i] += d * state.step; s.cmy = normalizeCmy(s.cmy); changed(); };
+    const name = PULLS[i].toLowerCase();
+    f.innerHTML = `<button title="Less ${name}, by the step">−</button><b title="How much ${name}er the frame is made. All three together would be no colour: the least of them is always 0"></b><button title="More ${name}, by the step">+</button>`;
+    const bump = (d) => correct({ ...cur(), cmy: normalizeCmy(cur().cmy.map((v, j) => (j === i ? v + d * state.step : v))) });
     f.children[0].onclick = () => bump(-1);
     f.children[2].onclick = () => bump(1);
     pack.append(f);
@@ -578,14 +673,19 @@ function buildControls() {
     const b = document.createElement("button");
     b.textContent = v; b.dataset.v = v; b.dataset.act = `step-${v}`;
     b.title = `Step ${v}; hold its key to use it only while held`;
-    b.onclick = () => { state.step = v; updateUi(); requestRedraw(); };
+    b.onclick = () => setStep(v);
     $("step").append(b);
   }
   document.querySelectorAll("#film button").forEach((b) => (b.onclick = () => setFilm(b.dataset.v, true)));
   document.querySelectorAll("#scan-film button").forEach((b) => (b.onclick = () => setFilm(b.dataset.v)));
+  $("film-name").onchange = nameFilm;
+  $("film-name").onkeydown = (e) => {
+    if (e.key === "Escape") e.target.value = filmName;
+    if (e.key === "Enter" || e.key === "Escape") { e.stopPropagation(); e.target.blur(); }
+  };
   document.querySelectorAll("#mode button").forEach((b) => (b.onclick = () => { if (bw) return; state.mode = b.dataset.v; state.hover = -1; updateUi(); requestRedraw(); }));
   document.querySelectorAll("#range button").forEach((b) => (b.onclick = () => { state.range = b.dataset.v; updateUi(); requestRedraw(); }));
-  $("reset-ranges").onclick = () => { cur().ranges = clean({}).ranges; changed(true); };
+  $("reset-ranges").onclick = () => { beginAnew(`${state.frame} colour`, `${state.frame} tone`); cur().ranges = clean({}).ranges; changed(true); };
   buildCurves({ cur, changed });
   document.querySelectorAll("#layout button").forEach((b) => (b.onclick = () => {
     state.layout = b.dataset.v; state.cells = true; state.hover = -1;
@@ -595,13 +695,26 @@ function buildControls() {
   $("zoom").insertAdjacentHTML("beforeend", ZOOMS.map((z) => `<button data-z="${z}" data-act="zoom-${z * 100}" title="${z === 1 ? "One pixel of the frame on one pixel of the screen" : `${z * 100} % of the full size`}">${z * 100} %</button>`).join(""));
   document.querySelectorAll("#zoom button").forEach((b) => (b.onclick = () => (b.dataset.z === "fit" ? setView("whole") : setScale(+b.dataset.z))));
   $("cells").onclick = () => { state.cells = !state.cells; state.hover = -1; updateUi(); requestRedraw(); };
-  $("rot-left").onclick = () => { cur().rotation = (cur().rotation + 270) % 360; changed(true); };
-  $("rot-right").onclick = () => { cur().rotation = (cur().rotation + 90) % 360; changed(true); };
+  // also pressed by the buttons of Cut and by keys, which work with no scan open too
+  for (const [id, by] of [["rot-left", 270], ["rot-right", 90]]) $(id).onclick = () => { if (!cur()) return; cur().rotation = (cur().rotation + by) % 360; changed(true); };
+  // The second click of a double click is not taken: it would put back what the first one reset. Nor is it the row's (back to the default).
+  for (const b of document.querySelectorAll("#frame-section .resets button, #frame-section .slider button, #copy")) {
+    b.addEventListener("click", (e) => { if (e.detail > 1) { e.stopImmediatePropagation(); b.blur(); } }, true);
+    b.addEventListener("dblclick", (e) => e.stopPropagation());
+  }
+  const more = (on) => { state.more = on; $("editor").classList.toggle("more", on); $("edit-more").classList.toggle("on", on); requestRedraw(); };
+  more(pref("edit_more", false) === true);
+  $("edit-more").onclick = () => { more(!state.more); setPref("edit_more", state.more); };
+  $("no-scan-scanner").onclick = () => { for (const s of ['#tabs [data-tab="scan"]', '#side-tabs [data-v="scanner"]']) document.querySelector(s).click(); };
+  $("no-scan-open").onclick = () => $("open-scan").click();
+  $("film-scans").onclick = () => $("open-scan").click();
+  // Detail folded away: its preview goes with it, or the pictures round the middle would be gone and nothing in sight would say why
+  window.addEventListener("optiscan:fold", (e) => { if (e.detail.id === "detail-section" && e.detail.shut && state.dprev !== "off") document.querySelector('#dprev [data-v="off"]').click(); });
   $("reset").onclick = () => {
     if (undo?.kind === "reset") undoLast(); else resetTo({});
   };
-  $("reset-colour").onclick = () => {
-    if (undo?.kind === "colour") undoLast(); else if (!bw && hasColour(cur())) resetTo(withoutColour(cur()), "colour");
+  for (const [kind, [has, without]] of Object.entries(RESETS)) $(`reset-${kind}`).onclick = () => {
+    if (undo?.kind === kind) undoLast(); else if (!(bw && kind === "colour") && has(cur())) resetTo(without(cur()), kind);
   };
   document.querySelectorAll("#learned-seg button").forEach((b) => (b.onclick = () => { if (!b.classList.contains("on")) resetTo(b.dataset.v === "learned" ? offer.settings : {}); }));
   $("copy").onclick = () => {
@@ -623,6 +736,7 @@ function buildControls() {
     updateUi();
   };
   buildCanvasInput();
+  buildWheel();
   buildKeys();
   window.addEventListener("blur", () => { held = null; setBefore(false); });
   window.addEventListener("resize", () => {  // tabs.js sends it too, when a window of the editor is shown
@@ -639,25 +753,24 @@ function buildControls() {
 // The keys, each an action the settings window lists and the person can move to another key or switch off.
 // The step keys: a short press sets the step; a key held down sets it only while it is held (for a look at a
 // finer or a coarser step, or a click or two with it) and the step from before comes back.
-const FLY = 320, FADE = 160;  // ms a chosen tile takes to reach the middle; ms of any other change of the whole picture
+const FLY = 240, FADE = 160;  // ms a chosen tile takes to reach the middle; ms of any other change of the whole picture
+const QUICK = 500;  // ms: a choice that comes sooner after the last one changes the picture at once, and nothing flies
 const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 const HOLD = 350;  // ms: longer than this is holding
 let held = null;   // {step, before, at}
 function stepKey(step, down) {
   if (down) {
     held = { step, before: held ? held.before : state.step, at: performance.now() };
-    state.step = step;
+    setStep(step);
   } else {
     if (!held || held.step !== step) return;
-    if (performance.now() - held.at > HOLD) state.step = held.before;
+    if (performance.now() - held.at > HOLD) setStep(held.before);
     held = null;
   }
-  updateUi();
-  requestRedraw();
 }
 function buildKeys() {
   const click = (selector) => () => document.querySelector(selector)?.click();
-  const here = (f) => () => { if (!hidden()) f(); };  // what is seen in Edit only: pressed in another window it would change this one unseen
+  const here = (f) => () => { if (!hidden() && cur()) f(); };  // what is seen in Edit only: pressed in another window it would change this one unseen. Nor with no scan open
   const other = (id, now) => () => [...document.querySelectorAll(`#${id} button`)].find((b) => b.dataset.v !== String(now()))?.click();
   window.optiscanStep = (by) => { if (state.scan) show(state.frame + by); };  // the keys of the frame are in keys.js
   STEPS.forEach((v, i) => action(`step-${v}`, `Step ${v} (held: only while held)`, `Digit${i + 1}`, here(() => stepKey(v, true)), { up: () => stepKey(v, false) }));
@@ -669,55 +782,64 @@ function buildKeys() {
   action("layout", "Next layout of the cells", "KeyT", here(() => click(`#layout [data-v="${LAYOUTS[(LAYOUTS.indexOf(state.layout) + 1) % LAYOUTS.length]}"]`)()));
   action("bw", "Black and white film on or off", "", () => setFilm(bw ? "colour" : "bw"));
   action("mode", "Colour or tone steps", "KeyM", here(other("mode", () => state.mode)));
-  for (const r of RANGES) action(`range-${r}`, `Range: ${r}`, "", here(click(`#range button[data-v="${r}"]`)));
-  action("range-all", "Range: all", "", here(click('#range button[data-v="all"]')));
+  for (const r of RANGES) action(`range-${r}`, `Tones: ${r}`, "", here(click(`#range button[data-v="${r}"]`)));
+  action("range-all", "Tones: all", "", here(click('#range button[data-v="all"]')));
   action("rotate-left", "Rotate left", "BracketLeft", click("#rot-left"));
   action("rotate-right", "Rotate right", "BracketRight", click("#rot-right"));
   // a pair of keys for each correction, or a knob of a pad: up and down (docs/keypad.md)
   const nudge = (k, d) => here(() => { if (!state.scan) return; const el = $(k); cur()[k] = Math.min(+el.max, Math.max(+el.min, Math.round((cur()[k] + d) * 100) / 100)); changed(); });
-  for (const [k, name, d, more, less] of [["brightness", "Brightness", 2, "ArrowUp", "ArrowDown"], ["contrast", "Contrast", 0.05, "KeyR", "KeyF"], ["saturation", "Saturation", 0.05, "KeyY", "KeyH"]]) {
+  for (const [k, name, d, more, less] of [["brightness", "Brightness", 2, "ArrowUp", "ArrowDown"], ["highlights", "Highlights", 5, "", ""], ["shadows", "Shadows", 5, "", ""], ["contrast", "Contrast", 0.05, "KeyR", "KeyF"], ["saturation", "Saturation", 0.05, "KeyY", "KeyH"]]) {
     action(`${k}-more`, `${name}: more`, more, nudge(k, d), { repeat: true });
     action(`${k}-less`, `${name}: less`, less, nudge(k, -d), { repeat: true });
   }
-  [["cyan", "KeyQ", "KeyA"], ["magenta", "KeyW", "KeyS"], ["yellow", "KeyE", "KeyD"]].forEach(([name, more, less], i) => {
+  [["cyan", "KeyQ", "KeyA"], ["magenta", "KeyW", "KeyS"], ["yellow", "KeyE", "KeyD"]].forEach(([id, more, less], i) => {  // the ids are of before the names were those of the pictures
+    const name = PULLS[i].toLowerCase();
     const bump = (button) => here(() => { if (state.scan) $("pack").children[i].children[button].click(); });
-    action(`${name}-more`, `More ${name}, by the step`, more, bump(2), { repeat: true });
-    action(`${name}-less`, `Less ${name}, by the step`, less, bump(0), { repeat: true });
+    action(`${id}-more`, `More ${name}, by the step`, more, bump(2), { repeat: true });
+    action(`${id}-less`, `Less ${name}, by the step`, less, bump(0), { repeat: true });
   });
   action("reset", "Reset frame", "", click("#reset"));
   action("reset-colour", "Reset colour", "", here(click("#reset-colour")));
+  action("reset-brightness", "Reset brightness", "", here(click("#reset-brightness")));
+  action("reset-contrast", "Reset contrast", "", here(click("#reset-contrast")));
+  action("reset-saturation", "Reset saturation", "", here(click("#reset-saturation")));
+  action("edit-more", "More tools round the picture", "", here(click("#edit-more")));
   action("export", "Export this frame", "", () => window.optiscanExport?.([state.frame]));
   window.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.plain && !document.querySelector("dialog[open]")) setPlain(false); });
 }
 
-// ---------- which way a correction lies: a dot of its colour on every cell, the wheel of the colours ----------
+// ---------- which way a correction lies: its name on every cell, the wheel of the colours ----------
 const LETTER = { "1,0,0": "R", "-1,0,0": "C", "0,1,0": "G", "0,-1,0": "M", "0,0,1": "B", "0,0,-1": "Y" };
+const COLOURS = { R: "Red", Y: "Yellow", G: "Green", C: "Cyan", B: "Blue", M: "Magenta" };
+const PULLS = ["Red", "Green", "Blue"];  // what each number of cmy makes more of (the filters of a darkroom work the other way round, and the names are those of the pictures)
 const WHEEL_FULL = 60;  // CC of correction that puts the dot on the rim of the wheel
 let guidesFor = "";
 function updateGuides(s) {
   const tags = $("cell-tags"), wheel = $("compass"), secs = sectors(), colour = state.mode === "colour" && !bw;
   const shown = geom.cells && state.dprev === "off";
-  tags.hidden = !(shown && geom.tiles);
+  tags.hidden = !(shown && (geom.tiles || !colour));  // in the ring the wheel names the colours
   wheel.style.display = shown && colour ? "" : "none";
   if (!shown) return;
-  const hue = (sec) => (colour ? `hsl(${sec.angle} 85% 55%)` : `hsl(0 0% ${50 + 30 * sec.brightness}%)`);
-  const key = [state.mode, bw, geom.tiles, geom.sw, geom.sh, geom.sc, geom.off].join();
+  const hue = (sec) => `hsl(${sec.angle} 85% 55%)`;
+  const key = [state.mode, bw, geom.tiles, geom.sw, geom.sh, geom.sc, geom.off, geom.hw, geom.hh].join();
   if (key !== guidesFor) {
     guidesFor = key;
-    if (geom.tiles) {
-      const dot = (o, fill) => {
-        const el = document.createElement("i");
-        Object.assign(el.style, { background: fill, left: `${geom.sc[0] + o[0] - geom.sw / 2 + 8}px`, top: `${geom.sc[1] + o[1] - geom.sh / 2 + 8}px` });
-        return el;
-      };
-      tags.replaceChildren(...secs.map((sec, k) => dot(geom.off[k], hue(sec))));
-    }
+    tags.classList.toggle("ring", !geom.tiles);
+    tags.replaceChildren(...secs.map((sec, k) => {
+      const el = document.createElement("span"), [x, y] = tagAt(geom, k);
+      Object.assign(el.style, { left: `${x}px`, top: `${y}px` });
+      if (colour) el.append(Object.assign(document.createElement("i"), { style: `background: ${hue(sec)}` }));
+      el.append(colour ? COLOURS[LETTER[sec.cmy.join()]] : first(sec.name));
+      return el;
+    }));
     if (colour) {
+      const side = `${wheelSide(geom)}px`;
+      Object.assign(wheel.style, { width: side, height: side });
       const at = (deg, r) => [r * Math.cos((deg * Math.PI) / 180), -r * Math.sin((deg * Math.PI) / 180)].map((v) => v.toFixed(1));
       const half = 180 / secs.length;
-      wheel.innerHTML = wheel.querySelector("title").outerHTML + secs.map((sec) => {
+      wheel.innerHTML = wheel.querySelector("title").outerHTML + `<circle class="back" r="68"/>` + secs.map((sec, k) => {
         const a = sec.angle - half, b = sec.angle + half;
-        return `<path fill="${hue(sec)}" d="M${at(a, 16)} L${at(a, 46)} A46 46 0 0 0 ${at(b, 46)} L${at(b, 16)} A16 16 0 0 1 ${at(a, 16)} Z"/><text x="${at(sec.angle, 58)[0]}" y="${at(sec.angle, 58)[1]}">${LETTER[sec.cmy.join()] || ""}</text>`;
+        return `<path data-k="${k}" fill="${hue(sec)}" d="M${at(a, 16)} L${at(a, 46)} A46 46 0 0 0 ${at(b, 46)} L${at(b, 16)} A16 16 0 0 1 ${at(a, 16)} Z"/><text data-k="${k}" x="${at(sec.angle, 58)[0]}" y="${at(sec.angle, 58)[1]}">${LETTER[sec.cmy.join()] || ""}</text>`;
       }).join("") + `<circle class="mid" r="14"/><circle class="at" r="4"/>`;
     }
   }
@@ -810,11 +932,19 @@ function setPlain(on) {
 // Whole: the frame fitted into the working rectangle. Zoom: the patch. Moving the patch or its size goes to Zoom.
 function setView(v) {
   state.view = v;
+  offDetail();
   updateUi();
   requestRedraw();
 }
+// The preview of Detail gives way to the view that was asked for: with it on, the buttons of the size changed nothing to be seen.
+function offDetail() {
+  if (state.dprev === "off") return;
+  state.dprev = "off";
+  detailView.request(0);
+}
 // The zoom view at a scale (1: 100 %), round the place of the patch.
 function setScale(scale) {
+  if (scale < 1) offDetail();
   ensureZoom();
   geom = layout();  // the layout may have changed since the last draw
   cur().patch = patchAtScale(geom, cur().patch, fullWidth(), pixelRatio(), scale);
@@ -840,6 +970,23 @@ window.addEventListener("optiscan:view", (e) => {
 });
 
 // ---------- the canvas: hover, click on a cell, drag to pan, wheel and pinch to zoom ----------
+// Cell k takes the middle: a click on it, or on its colour in the wheel. A choice made while the last one is still on its way ends that one:
+// a picture half way there must not be kept and shown again under the next.
+function pick(k) {
+  const next = sectorSettings(cur(), sectors()[k], state.step, state.range), at = performance.now();
+  if (placeOf(next) === placeOf(cur())) return;  // at the end of the scale
+  if (state.passing || at - (state.picked ?? -QUICK) < QUICK) { state.passing = null; state.atOnce = true; }
+  else pass(geom.tiles ? FLY : FADE, geom.tiles ? geom.off[k].slice() : null);
+  state.picked = at;
+  correct(next);
+}
+function buildWheel() {
+  const wheel = $("compass"), of = (e) => (e.target.dataset?.k === undefined ? -1 : +e.target.dataset.k);
+  const point = (k) => { if (k !== state.hover) { state.hover = k; requestRedraw(); } };  // the picture it stands for is outlined
+  wheel.addEventListener("pointermove", (e) => point(of(e)));
+  wheel.addEventListener("pointerleave", () => point(-1));
+  wheel.addEventListener("click", (e) => { if (of(e) >= 0 && geom?.cells) pick(of(e)); });
+}
 function buildCanvasInput() {
   let down = null;  // {id, x, y, lx, ly, moved}
   const hover = (x, y) => {
@@ -874,9 +1021,7 @@ function buildCanvasInput() {
     if (moved || !geom || !state.cells) return;
     const k = hitSector(geom, e.offsetX, e.offsetY);
     if (k < 0) return;
-    pass(geom.tiles ? FLY : FADE, geom.tiles ? geom.off[k].slice() : null);
-    state.settings[state.frame] = sectorSettings(cur(), sectors()[k], state.step, state.range);
-    changed();
+    pick(k);
   });
   canvas.addEventListener("pointercancel", () => { down = null; setBefore(false); });
   for (const end of ["pointerup", "pointercancel"]) window.addEventListener(end, () => setBefore(false));  // pressed on the detail preview
@@ -945,9 +1090,12 @@ async function openScan(want = 1) {  // want: the frame to show first
   undo = offer = null;  // what was kept belongs to the scan that was open
   copiedLast = "";
   const mine = ++opening;
-  if (state.scan) apart(true);
+  const again = !!state.scan;  // the frames of the one before stay on the screen meanwhile
+  if (again) apart(true);
   let scan = await json("/api/scan");
-  if (scan.error === "no scan") { $("message").textContent = "No scan is open. Scan, or open one from the list."; return; }
+  const none = scan.error === "no scan";
+  $("app").classList.toggle("no-scan", none);
+  if (none) { openingOver(); $("message").textContent = ""; return; }
   // The frames the server has since the last look, into the page. Before the scan is ready these are its first frames,
   // each with the numbers it keeps (Scan.info): the first is shown while the others are made, and the filmstrip
   // grows as they come.
@@ -957,7 +1105,7 @@ async function openScan(want = 1) {  // want: the frame to show first
     const forget = () => {  // another scan in place of the open one: nothing of the old one may stay
       clearTimeout(saveTimer);  // the server has the new scan open already: an edit still unsent would land on its frames
       dirty.clear();
-      for (const e of textures.values()) if (e.tex) renderer.free(e.tex);
+      for (const e of textures.values()) freed(e);
       textures.clear();
       if (fine.tex) renderer.free(fine.tex);
       clearTimeout(fine.timer);
@@ -975,28 +1123,31 @@ async function openScan(want = 1) {  // want: the frame to show first
       version = Date.now();
       state.settings = {};
       state.frame = 1;
+      beginAnew();
       for (const n of Object.keys(known)) delete known[n];
       film = filmOf(scan.film, scan.bw);
       bw = film === "bw";
       showBw();
       apart(false);
+      $("app").classList.remove("empty");
     }
     for (const f of news) { state.settings[f.number] = settings[f.number]; known[f.number] = settings[f.number].rotation; }
     state.scan = scan.ready ? scan : { ...scan, ready: true, partial: true };  // ready: the page draws the frames it has
     $("preview-only").hidden = !scan.preview;
+    showFilmName(scan);
     baseNote();
     buildStrips(had);
     had = scan.frames.length;
-    if (!first && had && (had >= want || scan.ready)) { $("message").textContent = ""; first = show(Math.min(want, had)); }
+    if (!first && had && (had >= want || scan.ready)) { $("message").textContent = ""; first = show(Math.min(want, had)); first.then(openingOver, openingOver); }
   };
   while (!scan.ready) {
-    if (scan.error) { busy(""); $("message").textContent = scan.error; return; }
+    if (scan.error) { busy(""); openingOver(); $("message").textContent = scan.error; window.optiscanOpenFault?.(scan.error); return; }
     // not the scan whose frames were taken (another was opened meanwhile, or this one cut anew): all anew
     if (had && (state.scan?.name !== scan.name || (scan.frames?.length || 0) < had)) { had = 0; first = null; }
     if ((scan.frames?.length || 0) > had) await take();
     if (mine !== opening) return;
     const p = scan.progress, text = p ? `${p.stage} (${p.done}/${p.total})` : "Opening the scan…";
-    if (had) busy(`Opening the scan: ${text}`); else $("message").textContent = text;  // with a frame on the screen the line at the top says it
+    if (had) busy(`Opening the scan: ${text}`); else if (again) $("message").textContent = text; else openingAt(p);  // with a frame on the screen the line at the top says it
     await new Promise((r) => setTimeout(r, 150));  // the question costs the server a millisecond
     scan = await json("/api/scan");
   }
@@ -1005,7 +1156,7 @@ async function openScan(want = 1) {  // want: the frame to show first
   await take();
   if (mine !== opening) return;
   busy("");
-  if (!first) $("message").textContent = "";
+  if (!first) { openingOver(); $("message").textContent = ""; }
   if (scan.turning || (early && scan.turned?.length)) followTurn(mine);  // also a turn that ended before this look
   await first;
 }
@@ -1051,7 +1202,7 @@ showBw();
 start()
   .finally(() => busy(""))
   .then(() => { if (new URLSearchParams(location.search).has("check")) runCheck(); })
-  .catch((e) => { console.error(e); $("message").textContent = String(e); });
+  .catch((e) => { console.error(e); openingOver(); $("message").textContent = String(e); });
 
 // ---------- export: the formats, folders and the work are export.js's; the corrections are saved first ----------
 // The frame on screen: of which scan, its place there and its number on the film; null while another scan is being opened.
@@ -1061,6 +1212,7 @@ window.optiscanSave = async (last = false) => {  // last: also after "optiscan:o
   clearTimeout(saveTimer);
   await saving;  // a save already sent: the server may not have it yet
   if (dirty.size && (last || !between)) await save();  // the server develops with the saved settings
+  if (state.scan && !between && $("film-name").value.trim() !== filmName) await nameFilm();  // typed, and the window closed from within the field
 };
 
 // ---------- the check of the shader against the server's numpy render ----------

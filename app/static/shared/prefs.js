@@ -8,10 +8,15 @@ try {
   data = JSON.parse(document.getElementById("prefs").textContent) || {};
 } catch (e) { /* a page without them: the defaults */ }
 
-let queue = Promise.resolve();
+let queue = Promise.resolve(), refused = false;
 const write = () => {
   const body = JSON.stringify(data);
-  queue = queue.then(() => fetch("/api/prefs", { method: "PUT", body, keepalive: true })).catch(() => {});
+  queue = queue.then(() => fetch("/api/prefs", { method: "PUT", body, keepalive: true })).then((r) => {
+    if (r.ok || refused) return;
+    refused = true;  // said once: every later change would be refused too
+    const line = document.getElementById("message");
+    if (line) line.textContent = "What you choose in the window is no longer kept: the scans folder did not take editor.json.";
+  }).catch(() => {});
   return queue;
 };
 

@@ -22,16 +22,16 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from app.scanning import joins, scanner
+from app.scanning import filmname, joins, scanner
 from app.scanning.joins import CUT_FILE, film_numbers, told_numbers
-from app.scans import learn, orient
+from app.scans import learn, orient, pack
 from app.scans.exports import Exports
 from app.scans.projects import link_inside, linked
-from app.system import jsonfile, memory
+from app.system import jsonfile, memory, scanfolder
 from app.system.desktop import folder_text
 from optiscan.core import atomic, stored
 from optiscan.film import framefind, frames, meter
-from optiscan.picture import chain, colour, crop, defects, detail, develop, fill, negative, noise, sharpness, stripes
+from optiscan.picture import chain, colour, crop, defects, detail, develop, fill, lights, negative, noise, sharpness, stripes
 from optiscan.plustek import models
 from optiscan.plustek.model8200i import editor8200i
 
@@ -130,7 +130,7 @@ def found_windows(samples, data, dpi: int, width: int, holder: str = "auto", pos
     return windows, {**about, "frames": kept, "count": len(windows), "label": framefind.describe({**about, "frames": kept}, len(windows))}
 
 
-_taken_out = {}  # folder of a scan -> {window: (settings, who turned it)} of the frames its last cut took out (Scan.put_cut)
+_taken_out = {}  # folder of a scan -> {window: (settings, who turned it, how it was cut)} of the frames its last cut took out (Scan.put_cut)
 
 
 def validate_windows(windows, lines: int, width: int, dpi: int) -> list[tuple[int, int, int, int]]:
@@ -337,11 +337,11 @@ class Scan(Exports):
         self.scale = joins.scale_for(self.model, directory)  # what the samples are reckoned with for how full the scale was
         self.other = "" if self.model is models.OF135 else f"-{self.model.key}v{OTHER_CACHE}"  # in the names of its cache files
         self.base = self.base_moved = None  # by hand: the film's own ends (joins.film_base), and whether this opening moved them
-        self.cache = directory / "app-cache"
         self.lock = threading.RLock()  # the settings and who turned a frame; taken again by the turn that writes both
         self.ready, self.error, self.stage, self.done, self.total = False, None, "starting", 0, 0
         self.export_lock = threading.Lock()
         self.levels, self.stats, self.windows, self.edits = {}, {}, [], {}  # levels: (frame, times smaller) -> its density (smaller_of)
+        self.light_maps: dict = {}  # frame -> (what it was measured on, the print, the map): light_map
         self.density = Densities(lambda n, preview: develop.density(preview, self.numbers, n), self._preview_again)
         self.looked = None  # the frame Edit asked for last: it stays in memory (let_go)
         self.shown = False  # the film's numbers are known: frames can be shown one by one before `ready` (info)
@@ -385,6 +385,8 @@ class Scan(Exports):
             self.ckey += self._grown()
         self.found = None  # what found_windows said of the frames (None: the person's cut, or a cache made before it)
         self.used = self._used()
+        self.film_of = filmname.first(directory)  # one answer in Export for all the scans of a film
+        self.film_named = filmname.told(directory)  # its name, the person's (name_film)
         edit = directory / "edit.json"
         if edit.exists():
             try:
@@ -393,6 +395,10 @@ class Scan(Exports):
                 aside = edit.with_name(f"edit-unreadable-{int(time.time())}.json")
                 edit.rename(aside)
                 print(f"{directory.name}: edit.json cannot be read ({e}); kept as {aside.name}", file=sys.stderr)
+
+    @property
+    def cache(self) -> Path:
+        return scanfolder.cache(self.dir)  # asked for each time: the folder may be put away (scanfolder.tidy) while a scan of it is kept
 
     @property
     def bw(self) -> bool:
@@ -417,6 +423,11 @@ class Scan(Exports):
             except OSError:
                 pass
 
+    def name_film(self, name) -> dict:
+        """The person's name for the film, kept with every scan of it (filmname.name)."""
+        self.film_named = filmname.name(self.dir, name)
+        return self.film_named
+
     def set_film(self, film: str) -> bool:
         """Keeps the choice with the scan. Between colour and black and white the pictures are not made again: the
         settings of a frame are read through look(). True when the film became a positive or stopped being one: its
@@ -428,10 +439,15 @@ class Scan(Exports):
             self.fit_cache.clear()
         return anew
 
-    def look(self, s: dict) -> dict:
+    def look(self, s: dict, n: int | None = None) -> dict:
         """Cleaned settings as the pictures are made with them: for a black and white film without colour, for a
-        positive with contrast and saturation counted from the film's own (chain.slide)."""
-        return chain.mono(s) if self.bw else chain.slide(s) if self.positive else s
+        positive with contrast and saturation counted from the film's own (chain.slide). `n`: the frame, wherever the picture
+        itself is made: Highlights and Shadows get its light map (light_map). Never twice."""
+        s = chain.mono(s) if self.bw else chain.slide(s) if self.positive else s
+        if n is not None and chain.lit(s):
+            s = chain.Clean(s)
+            s.light = self.light_map(n)
+        return s
 
     def _used(self) -> float | None:
         """The exposure the pass was made with, from scan.json (the app writes it); None when unknown."""
@@ -440,8 +456,9 @@ class Scan(Exports):
 
     def _own_dpi(self) -> int | None:
         """The dpi pass.json gives for a scan of an OpticFilm 8200i or 8300i (scan.json "model"), whose frames are not a
-        135's whole pass that the line count tells the dpi of (app/scanning/scanner.py Station._frame); None for any other scan."""
-        if not self.by_hand:
+        135's whole pass that the line count tells the dpi of (app/scanning/scanner.py Station._frame), and for a frame
+        opened from a TIFF Pack; None for any other scan."""
+        if not self.by_hand and not isinstance(jsonfile.read(self.dir / "scan.json").get("pack"), dict):
             return None
         dpi = jsonfile.read(self.dir / "pass.json").get("dpi")
         return dpi if isinstance(dpi, int) and not isinstance(dpi, bool) and dpi > 0 else None
@@ -455,7 +472,9 @@ class Scan(Exports):
     def only_preview(self) -> bool:
         """Whether this is only a preview: a pass at 300 dpi or, of a scanner fed by hand, a frame that no scan was made of
         (scan.json lists the frames of a scan; its preview is a pass at 1200 or 600 dpi and lists none)."""
-        return not self._listed() if self.by_hand else self.dpi == meter.PRESCAN_DPI
+        if self.by_hand:  # a frame of a preview opened from a TIFF Pack is listed, and says what it is (pack.unpack)
+            return not self._listed() or jsonfile.read(self.dir / "scan.json").get("preview") is True
+        return self.dpi == meter.PRESCAN_DPI
 
     def _frame_passes(self) -> dict:
         """Frame number of this scan -> (the exposure of its first pass, the exposures of all its passes), from scan.json of
@@ -507,6 +526,36 @@ class Scan(Exports):
     def _read_cut(self):
         return self.cut_of(self.dir)
 
+    def _ways(self) -> list:
+        """Per window how it came to be: "whole", as the scanner or the search gave the frame; "auto", as Auto crop left it; "hand"."""
+        now = self.windows if self.cut is None else self.cut  # the cut is known before the scan is built
+        if self.cut is None:
+            return ["whole"] * len(now)
+        doc = jsonfile.read(self.dir / CUT_FILE)
+        cut, told, listed = doc.get("windows") or [], doc.get("how"), self._listed()
+        if told is None and self.by_hand and not listed and len(cut) == 1:  # the preview of one frame, which wrote this file itself before 2026-12-30
+            return ["whole"] * len(now)
+        # a frame taken along from the scan before says itself how it was cut there (joins.with_cut)
+        how = {tuple(f["window"]): f["way"] for f in listed if isinstance(f, dict) and isinstance(f.get("window"), list) and f.get("way") in ("auto", "hand")}
+        how.update(zip([tuple(w) for w in cut], told) if isinstance(told, list) and len(told) == len(cut) else {})
+        how.update({tuple(w): "whole" for w in self._listed_whole()})
+        return [how.get(tuple(w), "hand") for w in now]
+
+    def _laid(self) -> list:
+        """_listed, each frame with the window it was scanned with: a later scan of the film writes the person's cut over that of a
+        frame it takes along, and keeps the one before as "whole" (joins.with_cut)."""
+        return [{**f, "window": f["whole"]} if isinstance(f, dict) and isinstance(f.get("whole"), list) else f for f in self._listed()]
+
+    def _listed_whole(self) -> list:
+        """The windows the frames were scanned with (_laid)."""
+        made = [(list(f["window"]), bool(f.get("kept"))) for f in self._laid() if isinstance(f, dict) and isinstance(f.get("window"), list) and len(f["window"]) == 4]
+        for (a, before), (b, _) in zip(made, made[1:]):  # a frame scanned later into the room a cut had freed: the older one ends there
+            if a[1] > b[0] and before:
+                a[1] = b[0]
+            elif a[1] > b[0]:
+                b[0] = a[1]
+        return [w for w, _ in made]
+
     @staticmethod
     def cut_of(directory: Path):
         """The windows of cut.json in `directory` as a list of tuples, or None when there is no usable file."""
@@ -520,31 +569,50 @@ class Scan(Exports):
         return (self.dir / "pass.raw").stat().st_size // (self.width * 6)
 
     def cut_info(self) -> dict:
-        """The windows in force, whether they are the person's (a scan made frame by frame writes its own cut.json, the
-        windows scan.json lists), and what the page needs to draw and move them in the strip: the lines a frame may lie
-        in, kl lines and kp pixels of the pass per pixel of the strip."""
-        kp = self.strip_pixels()
-        made = [f.get("window") for f in self._listed() if isinstance(f, dict)]
-        return {"windows": [list(w) for w in self.windows], "custom": self.cut is not None and [list(w) for w in self.cut] != made,
+        """The windows in force, how each came to be (_ways), whether the person set any or took a frame out (a scan made frame by
+        frame writes a cut.json of its own, the windows scan.json lists), and what the page needs to draw and move them in the strip: the lines a
+        frame may lie in, kl lines and kp pixels of the pass per pixel of the strip."""
+        kp, how = self.strip_pixels(), self._ways()
+        return {"windows": [list(w) for w in self.windows], "how": how, "custom": self.cut is not None and ("hand" in how or self._out() > 0),
                 "lines": frames.last_line(self.pass_lines(), self.dpi), "pixels": self.width,
                 "dpi": self.dpi, "kl": max(1, STRIP_PIXELS * self.dpi // frames.DPI), "kp": kp, "strip_width": len(range(0, self.width, kp)),
                 "flipped": self.flipped, "max_frames": MAX_FRAMES, "found": self.found}
 
-    def put_cut(self, windows, origin=None) -> None:
+    def _out(self) -> int:
+        """How many frames the person took out of the cut that is kept: they come back when all frames are cut anew."""
+        out = jsonfile.read(self.dir / CUT_FILE).get("removed")
+        return out if isinstance(out, int) and out > 0 else 0
+
+    def cut_by_hand(self) -> bool:
+        """Whether the cut that is kept now holds a frame set by hand, or one was taken out: what cutting all anew would drop."""
+        doc = jsonfile.read(self.dir / CUT_FILE)
+        return "hand" in (doc.get("how") or []) or self._out() > 0
+
+    def put_cut(self, windows, origin=None, how=None, anew: bool = False) -> None:
         """Keeps `windows` as the person's cut (ValueError if they are not sound). `origin[i]` is the number of the frame
         that the new frame i + 1 comes from (None for a new one); the settings of edit.json and the records of turns.json
         follow it. Without it frame i keeps them while there is such a frame. A new frame in the very window of one that
-        the cut before took out is that frame put back, and has them again. The caller opens the scan again."""
+        the cut before took out is that frame put back, and has them again. `how`: per window what _ways is to say of it; without it
+        those that were there before keep theirs. `anew`: all frames are cut again, none is out any more. The caller opens the scan again."""
         windows = validate_windows(windows, self.pass_lines(), self.width, self.dpi)
+        told = how is not None
+        if not told:
+            known = dict(zip([tuple(w) for w in self.windows], self._ways()))
+            how = [known.get(w, "hand") for w in windows]
         if origin is None:
             origin = [i if i <= len(self.windows) else None for i in range(1, len(windows) + 1)]
         if not (isinstance(origin, list) and len(origin) == len(windows)):
             raise ValueError("origin must have one entry per window")
         with self.lock:
             by = self.turned_by()
-            gone = {tuple(w): (self.edits.get(str(n)), by.get(str(n))) for n, w in enumerate(self.windows, 1) if n not in origin}
+            ways = self._ways()
+            gone = {tuple(w): (self.edits.get(str(n)), by.get(str(n)), ways[n - 1]) for n, w in enumerate(self.windows, 1) if n not in origin}
             was = _taken_out.get(self.dir, {})
-            of = [was.get(w, (None, None)) if n is None else (self.edits.get(str(n)), by.get(str(n))) for w, n in zip(windows, origin)]
+            if not told:  # a frame put back is cut as it was
+                how = [was[w][2] if n is None and w in was else h for w, n, h in zip(windows, origin, how)]
+            missing = [w for w in gone if not any(v[0] <= (w[0] + w[1]) // 2 < v[1] for v in windows)]  # not one that was joined with its neighbour
+            out = 0 if anew else max(0, self._out() + len(missing) - sum(n is None and w in was for w, n in zip(windows, origin)))
+            of = [was.get(w, (None, None))[:2] if n is None else (self.edits.get(str(n)), by.get(str(n))) for w, n in zip(windows, origin)]
             if windows != [tuple(w) for w in self.windows]:  # the same cut sent once more takes nothing out
                 _taken_out[self.dir] = gone
             self.edits = moved = {str(i): s for i, (s, _) in enumerate(of, 1) if s is not None}
@@ -552,14 +620,35 @@ class Scan(Exports):
             turned = {str(i): who for i, (_, who) in enumerate(of, 1) if who is not None}
             if turned != by:
                 atomic.write(self.dir / TURNS_FILE, json.dumps(turned, indent=1))
-            atomic.write(self.dir / CUT_FILE, json.dumps({"windows": [list(w) for w in windows]}))
+            atomic.write(self.dir / CUT_FILE, json.dumps({"windows": [list(w) for w in windows], "how": how, **({"removed": out} if out else {})}))
 
-    def auto_cut(self, trim: float = 0.0) -> dict:
+    def _put_one(self, number: int, found: list, way: str) -> int:
+        """The window of frame `number` alone in place of its own: the one of `found` that covers most of it. Returns which."""
+        if not (isinstance(number, int) and not isinstance(number, bool) and 1 <= number <= len(self.windows)):
+            raise ValueError("no such frame")
+        x0, x1 = self.windows[number - 1][:2]
+        shared = [min(x1, w[1]) - max(x0, w[0]) for w in found]
+        i = max(range(len(found)), key=lambda k: shared[k], default=None)
+        if i is None or shared[i] <= 0:
+            raise ValueError("This frame lies where the scan has none: set it by hand")
+        windows, how = [list(w) for w in self.windows], self._ways()
+        windows[number - 1], how[number - 1] = list(found[i]), way
+        for k, w in enumerate(windows):
+            over = min(w[1], found[i][1]) - max(w[0], found[i][0])
+            if k != number - 1 and over > 0:
+                if 2 * over > min(w[1] - w[0], found[i][1] - found[i][0]):
+                    raise ValueError("Another box lies on the same photograph: remove it first, or do it for all frames")
+                raise ValueError(f"Frame {film_numbers(self.windows, self._listed())[k]} reaches into this one: make its box smaller first")
+        self.put_cut(windows, how=how)
+        return i
+
+    def auto_cut(self, trim: float = 0.0, frame: int | None = None) -> dict:
         """The frames found anew (found_windows), each brought in to its picture
         (optiscan/picture/crop.py: the slivers of clear film between two pictures and the half shadow of the
         holder's edge are left out), kept as the cut. Frame numbers and their settings stay. Returns per frame the
         lines and pixels taken off each side, and the frames where no picture was told from clear film. `trim`: per cent
-        of the picture's length and height taken off every side on top of that (0 to MOST_TRIM), for a clean edge."""
+        of the picture's length and height taken off every side on top of that (0 to MOST_TRIM), for a clean edge.
+        `frame`: this one alone, the others stay as they are cut."""
         if not (isinstance(trim, (int, float)) and not isinstance(trim, bool) and 0 <= trim <= MOST_TRIM):
             raise ValueError(f"trim: 0 to {MOST_TRIM} per cent")
         def work(samples, data):
@@ -584,7 +673,10 @@ class Scan(Exports):
         found = [[t[0] - w[0], w[1] - t[1], t[2] - w[2], w[3] - t[3]] for w, (t, _) in zip(windows, tight)]  # before the trim
         inside = lambda t: (lambda dx, dy: (t[0] + dx, t[1] - dx, t[2] + dy, t[3] - dy))(round((t[1] - t[0]) * trim / 100), round((t[3] - t[2]) * trim / 100))
         tight = [(inside(t), ok) for t, ok in tight]
-        self.put_cut([list(t) for t, _ in tight], self._came_from([t for t, _ in tight]))
+        if frame is not None:
+            i = self._put_one(frame, [t for t, _ in tight], "auto")
+            return {"frame": frame, "trim": trim, "found": found[i], "sure": bool(tight[i][1]), "windows": self.cut_of(self.dir)}
+        self.put_cut([list(t) for t, _ in tight], self._came_from([t for t, _ in tight]), ["auto"] * len(tight), anew=True)
         self.windows = [t for t, _ in tight]  # for strip_window below; the caller opens the scan again
         return {"found": found, "trim": trim, "strip": list(self.strip_size),
                 # where the page draws each frame on the strip: with the trim, and as found (the page moves the
@@ -606,7 +698,7 @@ class Scan(Exports):
     def _find(self, samples, data, dpi: int) -> tuple:
         """(windows, about): where the frames of this pass lie with no cut of the person's."""
         if self.by_hand:
-            return listed_windows(data, self._listed(), dpi, self.holder)
+            return listed_windows(data, self._laid(), dpi, self.holder)
         return found_windows(samples, data, dpi, self.width, self.holder, self.positive, self.model)
 
     def _found_before(self, meta: dict) -> bool:
@@ -615,10 +707,24 @@ class Scan(Exports):
         about = meta.get("found")
         return not self.by_hand and isinstance(about, dict) and about.get("grid") is False and meta.get("finder") != framefind.FINDER
 
-    def reset_cut(self) -> None:
-        """Back to the frames found in the pass (_find); the settings stay with the frames. The base kept of a
-        film scanned by hand is found anew too: the way back from one that was taken of something else than film."""
-        if self.by_hand and self.windows and (found := self.with_pass(lambda samples, data: self._find(samples, data, self.dpi)[0])) and (origin := self._came_from(found)):
+    def reset_cut(self, frame: int | None = None) -> None:
+        """Without a crop: back to the frames found in the pass (_find); the settings stay with the frames. The base kept of a
+        film scanned by hand is found anew too: the way back from one that was taken of something else than film. `frame`: this one alone.
+        A scan of chosen frames goes back to where these were laid; nothing is searched for there."""
+        laid = [] if self.by_hand or self.only_preview else [tuple(w) for w in self._listed_whole()]
+        if len(laid) != len(self._listed()):
+            laid = []
+        if frame is not None:
+            self._put_one(frame, laid or self.with_pass(lambda samples, data: self._find(samples, data, self.dpi)[0]), "whole")
+            if not laid and not self.by_hand and not self._out() and set(jsonfile.read(self.dir / CUT_FILE).get("how") or ["hand"]) == {"whole"}:
+                self.windows = [tuple(w) for w in self.cut_of(self.dir)]  # the caller opens the scan again
+                atomic.remove(self.dir / CUT_FILE, missing_ok=True)  # all as found again: not a cut of the person's
+            return
+        if laid:
+            if [tuple(w) for w in self.windows] != laid or self._out():
+                self.put_cut([list(w) for w in laid], self._came_from(laid), ["whole"] * len(laid), anew=True)
+            return
+        if self.windows and (found := self.with_pass(lambda samples, data: self._find(samples, data, self.dpi)[0])) and (origin := self._came_from(found)):
             self.put_cut([list(w) for w in found], origin)
         atomic.remove(self.dir / CUT_FILE, missing_ok=True)
         for path in self.cache.glob("meta-*.json"):  # frames an earlier finder found are not read back
@@ -627,7 +733,8 @@ class Scan(Exports):
                     atomic.remove(path, missing_ok=True)
             except UNREADABLE:
                 continue
-        if self.by_hand and "base" in jsonfile.read(self.dir / "scan.json"):
+        about = jsonfile.read(self.dir / "scan.json")
+        if self.by_hand and "base" in about and not about.get("like"):  # the base of a TIFF Pack is its film's: one frame cannot give it again
             jsonfile.change(self.dir / "scan.json", "base")
 
     def _with_defects(self, gains: np.ndarray | None) -> np.ndarray | None:
@@ -733,7 +840,7 @@ class Scan(Exports):
         return out
 
     def _load(self):
-        self.cache.mkdir(exist_ok=True)
+        self.cache.mkdir(parents=True, exist_ok=True)
         if self.prior is not None and self.prior.ready:  # its previews are this one's donors: written within a second of its being ready
             self.prior.kept.wait(20)  # (one given up before it was ready writes none, and is not waited for)
         for left in self.cache.glob("*.tmp"):  # of keep_file, when the app was closed while it wrote: nothing reads them
@@ -987,7 +1094,10 @@ class Scan(Exports):
         return meta, previews, late
 
     def streaks_path(self) -> Path:
-        """The streaks of the pass in the cache: a 135i's by a name of their own (the 135's film lies elsewhere across)."""
+        """The streaks of the pass in the cache: a 135i's by a name of their own (the 135's film lies elsewhere across). A frame
+        opened from a TIFF Pack brings those of its whole pass."""
+        if (self.dir / pack.STREAKS).exists():
+            return self.dir / pack.STREAKS
         return self.cache / f"gains{self.other}.npy"
 
     def _no_streaks(self) -> np.ndarray:
@@ -1002,7 +1112,8 @@ class Scan(Exports):
         or the light of all the frames came to lie more than EXPOSURE_APART times off, they are taken anew, all the
         frames alike, and the page is told (info "base"). None when nothing of the film is known: the frames are
         then measured as they are."""
-        told = jsonfile.read(self.dir / "scan.json").get("base")
+        about = jsonfile.read(self.dir / "scan.json")
+        told = about.get("base")
         told = told if isinstance(told, dict) else None
         k = measure_binning(dpi)
         pictures = {n: previews[n] if k == 3 else negative.binned(negative.window(data, *self.windows[n - 1], dpi, self.mirror), k)
@@ -1015,7 +1126,8 @@ class Scan(Exports):
         else:
             head = head_of(np.asarray(base["low"]), np.asarray(base["high"]), negative.with_film([negative.film_only(p) for p in pictures.values()]))
             before = base.get("exposure")
-            if before and 1 / EXPOSURE_APART <= head["exposure"] / before <= EXPOSURE_APART:
+            # "like": the scan of the whole film the numbers came from (pack.unpack); one frame of it says nothing against them
+            if before and (about.get("like") or 1 / EXPOSURE_APART <= head["exposure"] / before <= EXPOSURE_APART):
                 head["exposure"] = before
         self.base = {**base, "exposure": head["exposure"]}
         self.base_moved = bool(told) and any(told.get(name) != self.base[name] for name in ("low", "high", "exposure"))
@@ -1031,9 +1143,12 @@ class Scan(Exports):
         frame), measured on that pass as the editor opens it: its cut, else the frames found in it, its streaks taken out,
         strip_numbers. So a frame is developed as its strip is and as the preview shows it, whether it was scanned alone or
         with others, once or more, at any resolution. None when the scan has no such pass: its own numbers then. Only the
-        three numbers of each frame (black, white, pivot) are its own, measured on its own picture."""
+        three numbers of each frame (black, white, pivot) are its own, measured on its own picture. A frame opened from a TIFF
+        Pack brings them along."""
         if not (self.dir / "scan.json").exists():
             return None
+        if kept := pack.film_numbers(jsonfile.read(self.dir / "scan.json"), self.positive):
+            return kept
         try:
             of = jsonfile.read(self.dir / "scan.json").get("of")
             src = self.dir.parent / of if of and "/" not in of else None
@@ -1047,7 +1162,7 @@ class Scan(Exports):
                 dpi = frames.dpi_of(samples, width)
                 windows = within(self.cut_of(src) or found_windows(samples, data, dpi, width, self.holder, self.positive, self.model)[0], len(data), dpi)
                 gains = None
-                kept = src / "app-cache" / self.streaks_path().name  # the preview's streaks, when it was opened since it was made; read, not written
+                kept = scanfolder.cache(src) / self.streaks_path().name  # the preview's streaks, when it was opened since it was made; read, not written
                 if kept.exists() and kept.stat().st_mtime >= (src / "pass.raw").stat().st_mtime:
                     try:
                         gains = np.load(kept)
@@ -1261,9 +1376,10 @@ class Scan(Exports):
         first ones, in order, with the numbers they keep; "count" says how many there will be): the page shows them
         while the others are made; the strip and the fill of the whole scan come with "ready". "turning": the
         automatic turn is still at work, "turned" the frames it has turned since the scan was opened."""
-        out = {"name": self.dir.name, "path": str(self.dir), "where": folder_text(self.dir), "elsewhere": self.dir.parent != scanner.SCANS.resolve(), "custom_cut": self.cut is not None,
+        out = {"name": self.dir.name, "path": str(self.dir), "where": folder_text(self.dir), "film_of": self.film_of, "elsewhere": self.dir.parent != scanner.SCANS.resolve(), "custom_cut": self.cut is not None,
                "found": self.found, "holder": self.holder,
-               "mirror": self.mirror, "by_hand": self.by_hand, "bw": self.bw, "film": self.film, "ready": self.ready,
+               "mirror": self.mirror, "by_hand": self.by_hand, "bw": self.bw, "film": self.film,
+               "film_name": self.film_named.get("film_name", ""), "ready": self.ready,
                "error": None if self.dropped else self.error,  # one given up for a newer cut: that one is told next
                "progress": {"stage": self.stage, "done": self.done, "total": self.total},
                "calibration": self.calibration["date"] if self.calibration else None}
@@ -1341,6 +1457,14 @@ class Scan(Exports):
                 with self.lock:
                     kept = self.levels.setdefault((n, k), kept)
         return kept
+
+    def light_map(self, n: int) -> lights.Guide:
+        """How light it is round every place of frame n, for Highlights and Shadows: one map for the page, the small pictures and the export."""
+        d, print_ = self.smaller_of(n, lights.times(self.density.shape(n))), lights.Print(self.exposure, *self.stats[n])
+        kept = self.light_maps.get(n)
+        if kept is None or kept[0] is not d or kept[1] != print_:
+            kept = self.light_maps[n] = (d, print_, lights.of(d, print_, bool(self.mirror)))
+        return kept[2]
 
     def smaller(self, d: np.ndarray, k: int) -> np.ndarray:
         """develop.smaller of a frame's density or a part of it."""
@@ -1420,8 +1544,9 @@ class Scan(Exports):
             if self._gains_key[0] is not self.gains:
                 self._gains_key = (self.gains, zlib.crc32(np.ascontiguousarray(self.gains).tobytes()))
             gains = self._gains_key[1]
+        unlit = () if chain.lit(s) else ("highlights", "shadows")  # a frame without them keeps the key it had before there were any, and its kept repair
         what = [develop.code(), n, bool(self.mirror), [int(v) for v in self.windows[n - 1]], self.dpi, self.width, self.numbers,
-                {k: v for k, v in s.items() if k != "patch"}, raw, gains]
+                {k: v for k, v in s.items() if k != "patch" and k not in unlit}, raw, gains]
         return hashlib.sha1(json.dumps(what, sort_keys=True).encode()).hexdigest()[:16]
 
     def put_settings(self, n: int, settings: dict) -> dict:
@@ -1451,11 +1576,14 @@ class Scan(Exports):
                 except OSError:
                     pass  # a folder that cannot be written opens all the same
 
-    def render(self, n: int, d: np.ndarray, settings: dict | None = None, space: str = "srgb") -> np.ndarray:
+    def render(self, n: int, d: np.ndarray, settings: dict | None = None, space: str = "srgb", at: tuple = (0.0, 0.0, 1.0, 1.0)) -> np.ndarray:
         """The picture burned for an output: "srgb" (previews, thumbnails), "p3" (Display P3, what a P3 canvas
-        shows), "p3proof" (the sRGB burn re-expressed in P3: what the sRGB file looks like on a P3 canvas)."""
+        shows), "p3proof" (the sRGB burn re-expressed in P3: what the sRGB file looks like on a P3 canvas).
+        `at`: the part of the frame `d` (rows, columns, 3) is of, in shares of its columns and rows."""
         black, white, pivot = self.stats[n]
-        wide = chain.render_wide(d, self.look(self.settings(n) if settings is None else chain.clean(settings)), self.exposure, black, white, pivot)
+        s = self.look(self.settings(n) if settings is None else chain.clean(settings))
+        base = lights.base(self.light_map(n), d, at, lights.Print(self.exposure, black, white, pivot)) if chain.lit(s) else None
+        wide = chain.render_wide(d, s, self.exposure, black, white, pivot, base=base)
         return {"srgb": colour.to_srgb, "p3": colour.to_display_p3, "p3proof": colour.srgb_proof_in_p3}[space](wide)
 
     def grain_level(self, n: int, settings: dict) -> dict:
@@ -1467,6 +1595,7 @@ class Scan(Exports):
         with self.grain_lock:
             if key not in self.grain:
                 plain = chain.Clean({**settings, **{k: 0.0 for k in detail.KEYS}})
+                plain.light = getattr(settings, "light", None)
                 rows, cols = develop.frame_size(self.windows[n - 1], self.dpi, self.width)
                 pitch = develop.pitch_dpi(self.dpi, self.width)
                 side = int(detail.GRAIN_CROP * pitch / 3600)
@@ -1503,7 +1632,7 @@ class Scan(Exports):
         No lock is held: crops, the table picture and the thumbnails do not wait for one another, and the last
         crops are kept (the same frame, settings and place: the same bytes). `kind`: latest()."""
         check = self.latest(kind)
-        s = self.look(chain.clean(settings))
+        s = self.look(chain.clean(settings), n)
         W, H = self.final_size(n, s["rotation"])
         w, h = max(1, min(w, W)), max(1, min(h, H))
         x0, y0 = min(max(round(cx * W - w / 2), 0), W - w), min(max(round(cy * H - h / 2), 0), H - h)
@@ -1560,7 +1689,7 @@ class Scan(Exports):
         frame and settings), reduced with Lanczos to fit a square of `fit` pixels (develop.fitted). `space`: detail_crop. `kind`: latest(); a request
         that waited for the render of an older one and is itself no longer the newest renders nothing."""
         check = self.latest(kind)
-        s = self.look(chain.clean(settings))
+        s = self.look(chain.clean(settings), n)
         key = (n, json.dumps({k: v for k, v in s.items() if k not in ("patch",)}, sort_keys=True), space)
         grain = self.grain_level(n, s) if self.needs_grain(s) else None
         with self.detail_lock:  # one whole frame is kept (107 MB): one render at a time

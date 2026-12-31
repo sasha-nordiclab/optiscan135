@@ -1,7 +1,7 @@
-"""What the editor asks of the operating system, on macOS, Linux and Windows: a dialog to choose a folder, a folder or
+"""What the editor asks of the operating system, on macOS, Linux and Windows: a dialog to choose a folder or a file, a folder or
 file shown in the file manager, a text file opened, a folder put into the Trash, and where the log and the settings of the application live.
 
-The application (packaging/optiscan_app.py) sets CHOOSER to the dialog of its own window, which works on every system;
+The application (packaging/optiscan_app.py) sets CHOOSER and FILE_CHOOSER to the dialogs of its own window, which work on every system;
 the editor run from a checkout has no window of its own and falls back on what the system offers (AppleScript on
 macOS, zenity or kdialog on Linux, PowerShell on Windows).
 """
@@ -21,10 +21,41 @@ TRASH = "Recycle Bin" if WINDOWS else "Trash"  # what the system calls it
 
 # A function (prompt) -> str | None of the application's window: the folder picked, None when the dialog was closed.
 CHOOSER = None
+FILE_CHOOSER = None  # the same for a TIFF
 
 
 class NoDialog(Exception):
-    """This system offers no dialog to choose a folder (a Linux without zenity or kdialog, and no application window)."""
+    """This system offers no dialog to choose a folder or a file (a Linux without zenity or kdialog, and no application window)."""
+
+
+def choose_tiff(prompt: str) -> Path | None:
+    """The TIFF the person picks in a dialog, None when they close it. The dialogs of Windows and Linux were not tried."""
+    if FILE_CHOOSER is not None:
+        picked = FILE_CHOOSER(prompt)
+    elif MAC:
+        picked = _picked(["osascript", "-e", f'POSIX path of (choose file with prompt "{prompt}" of type {{"public.tiff"}})'])
+    elif WINDOWS:
+        picked = _picked(_powershell(f"$d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = '{prompt}'; "
+                                     "$d.Filter = 'TIFF|*.tif;*.tiff'; if ($d.ShowDialog() -eq 'OK') { $d.FileName }"), encoding="utf-8-sig", errors="replace")
+    elif shutil.which("zenity"):
+        picked = _picked(["zenity", "--file-selection", f"--title={prompt}", "--file-filter=TIFF | *.tif *.tiff"])
+    elif shutil.which("kdialog"):
+        picked = _picked(["kdialog", "--getopenfilename", str(Path.home()), "*.tif *.tiff | TIFF", "--title", prompt])
+    else:
+        raise NoDialog("No dialog to choose a file here: install zenity")
+    return Path(picked) if picked else None
+
+
+def _picked(command: list, **how) -> str | None:
+    """What a dialog that is a program of its own says was picked."""
+    done = subprocess.run(command, capture_output=True, text=True, **how)
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def _powershell(script: str) -> list:
+    return ["powershell", "-NoProfile", "-STA", "-Command",
+            "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "  # else a name with an umlaut comes in another code page than Python reads
+            "Add-Type -AssemblyName System.Windows.Forms; " + script]
 
 
 def choose_folder(prompt: str) -> Path | None:
@@ -32,22 +63,14 @@ def choose_folder(prompt: str) -> Path | None:
     if CHOOSER is not None:
         picked = CHOOSER(prompt)
     elif MAC:
-        done = subprocess.run(["osascript", "-e", f'POSIX path of (choose folder with prompt "{prompt}")'],
-                              capture_output=True, text=True)
-        picked = done.stdout.strip() if done.returncode == 0 else None
+        picked = _picked(["osascript", "-e", f'POSIX path of (choose folder with prompt "{prompt}")'])
     elif WINDOWS:
-        script = ("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "  # else a name with an umlaut comes in another code page than Python reads
-                  "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.FolderBrowserDialog; "
-                  f"$d.Description = '{prompt}'; if ($d.ShowDialog() -eq 'OK') {{ $d.SelectedPath }}")
-        done = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", script], capture_output=True, text=True,
-                              encoding="utf-8-sig", errors="replace")
-        picked = done.stdout.strip() if done.returncode == 0 else None
+        picked = _picked(_powershell(f"$d = New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description = '{prompt}'; "
+                                     "if ($d.ShowDialog() -eq 'OK') { $d.SelectedPath }"), encoding="utf-8-sig", errors="replace")
     elif shutil.which("zenity"):
-        done = subprocess.run(["zenity", "--file-selection", "--directory", f"--title={prompt}"], capture_output=True, text=True)
-        picked = done.stdout.strip() if done.returncode == 0 else None
+        picked = _picked(["zenity", "--file-selection", "--directory", f"--title={prompt}"])
     elif shutil.which("kdialog"):
-        done = subprocess.run(["kdialog", "--getexistingdirectory", str(Path.home()), "--title", prompt], capture_output=True, text=True)
-        picked = done.stdout.strip() if done.returncode == 0 else None
+        picked = _picked(["kdialog", "--getexistingdirectory", str(Path.home()), "--title", prompt])
     else:
         raise NoDialog("No dialog to choose a folder here: install zenity, or type the path")
     if not picked:

@@ -36,7 +36,7 @@
   // A disabled control takes no pointer events: it is looked for by its place, as tips.js does.
   const disabledAt = (e) => [...e.target.querySelectorAll(":disabled")].find((el) => {
     const r = el.getBoundingClientRect();
-    return e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
+    return e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom && getComputedStyle(el).visibility !== "hidden";
   }) || e.target.closest(":disabled");
 
   let down = null;

@@ -100,7 +100,9 @@ After the scan the program has four more windows:
   the one that looks right, and again, until it is. Then tone and detail. The colour of a negative
   starts from the film's own grey, measured over the whole strip.
 - **Dust**: mark dust and scratches with a brush and have them repaired.
-- **Export**: 16-bit TIFF, DNG (the scanner's own samples with your settings inside) or JPEG.
+- **Export**: 16-bit TIFF, DNG (the scanner's own samples with your settings inside, or the
+  finished picture), JPEG, or TIFF Pack: the finished picture and the untouched scan in one file,
+  which OptiScan opens again.
 
 Colour negative, black and white and slide film.
 

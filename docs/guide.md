@@ -22,16 +22,25 @@ film into the holder.
 4. **Scan.** Tick the frames you want, change an exposure or tick **OptiScan** for more passes of a dense frame, and
    press **Scan**. A single frame can be scanned again later; it takes the place of the earlier one.
 5. **Cut.** Look at the boxes over the pass: move an edge where a frame is cut wrong, turn a frame that lies on its
-   side.
-6. **Edit.** Every frame starts as **Auto** develops it. Correct the colour, the tone and the detail where you want to.
+   side. A new scan begins with **Without crop**, every frame whole; **Auto crop** brings the frames in to their pictures.
+   Both are for all frames, or for the chosen one with **This frame**.
+6. **Edit.** Every frame starts as **Auto** develops it. Correct the colour, the tone and the detail where you want to:
+   click the small picture that looks better than the one in the middle, or a colour of the wheel in the corner. The step
+   begins large and gets smaller by itself when you go back. The word **Reset** beside a number puts it back. **Detail**,
+   **Curves** and **Film** open with a click on their headings; the rest is under **More tools**.
 7. **Dust.** Mark dust and scratches, or let the infrared picture mark them where the scanner has one, press
-   **Repair** and judge the result in **Check**.
-8. **Export.** Tick the frames and the formats and press **Export**.
+   **Repair** and judge the result in **Check**. **Remove object** takes out a large thing: paint over it and press
+   **Remove**.
+8. **Export.** Tick the frames and the formats and press **Export**. The first time for a film it asks where the files
+   go, and keeps the answer for that film.
 9. **Eject.** Back in the Scan window, **Eject** brings the holder out. For another strip of film press **New strip**
    before its Preview: without it the next frames are added to the strip before.
 
-Nothing has to be saved: corrections are kept as you make them, and every scan is a folder under Scan › Scans that can
-be opened again.
+Nothing has to be saved: corrections are kept as you make them, and every scan is a folder of its own. **Open a scan…**, at
+the top of every window, lists them and opens one again.
+
+**New, and not yet tried on frames of an OpticFilm**: the sliders Highlights and Shadows in Edit, Remove object in Dust and the
+Finished DNG in Export. They were tried on frames of another scanner, a Fujifilm Frontier SP-500. Look at what they make.
 
 ## The windows
 
@@ -46,6 +55,21 @@ be opened again.
 - There is little room left on the disk of the scans: see which scans are only earlier copies and can go.
 - A newer version of OptiScan is out: open its page.
 - The scans folder is kept by a cloud service, which may take scans off this disk: open the settings.
+- **Open a scan…**: The scans made before, a folder from elsewhere or a TIFF Pack: open one to go on with its frames; its corrections are as they were left.
+
+### Open a scan
+
+- **Another folder…**: Open a folder with a pass.raw from anywhere.
+- **TIFF Pack…**: Open a TIFF Pack (a format of Export): its frame becomes a scan of its own in the scans folder, with the settings and the dust marks it was exported with.
+- **Close**: Go on with the scan that is open.
+- Where the scans are kept.
+- The room left on the disk the scans are kept on.
+- **Earlier copies…**: Every scan of frames is a folder with the whole strip in it. Lists the folders whose frames all lie in a newer scan of the same film too, for you to remove.
+
+### With no scan open
+
+- **Scan a film**: Go to the scanner.
+- **Open a scan…**: The list of the scans made before.
 
 ### Under the panels
 
@@ -55,11 +79,12 @@ be opened again.
 
 The scanner: resolution, exposure, preview and scan, the quality of the scan, calibration. The pass is shown as the sensor read it, a negative.
 
+A scan made before is opened with Open a scan… at the top, in every window: see The windows › Open a scan.
+
 ### Left column
 
 - The scanner step by step with the quality of the scan, or the calibration.
 - **Scanner**: The scanner, from top to bottom in the order of the work, and how full the sensor is in every frame.
-- **Scans**: The scans made before: open one to go on with its frames; its corrections are as they were left.
 - **Calibration**: The calibration of the sensor: the pixels that read wrong, the noise.
 
 ### Scanner
@@ -120,15 +145,6 @@ The holder of this scanner is pushed by hand. Push it until a frame stands in th
 - **Preview**: A quick look at the frame in the window, 600 dpi, some ten seconds; it finds the exposure the film of this frame takes. Then the infrared pass for the dust, about as long again (Settings, Infrared capture): the scan uses it if the holder has not been moved. Stop during it keeps the preview.
 - **Scan frame**: Scan the frame in the window and add it to the scan of this film (New strip starts another).
 
-### Scans
-
-- The scans in the folder, newest first.
-- **Open**: Open the chosen scan.
-- **Folder…**: Open a folder with a pass.raw from anywhere.
-- Where the scans are kept.
-- The room left on the disk the scans are kept on.
-- **Earlier copies…**: Every scan of frames is a folder with the whole strip in it. Lists the folders whose frames all lie in a newer scan of the same film too, for you to remove.
-
 ### Calibration
 
 - The last calibration and what it found.
@@ -160,17 +176,14 @@ The holder of this scanner is pushed by hand. Push it until a frame stands in th
 
 The whole pass as a positive: set where the frames are cut and which way up they are.
 
-The list of earlier scans is the same as in the Scan window: see Scan › Scans.
+A scan made before is opened with Open a scan… at the top, in every window: see The windows › Open a scan.
 
 ### Cut
 
-#### Frames
-
-Where each frame is cut out of the pass: a box over the pass for each one.
-
-- **Auto crop**: Auto crop: find the windows of the holder again and bring each in to its picture. The sliver of clear film that shows when the film lies a little off, and the shadow of the holder's edge, are left out.
-- **Find again**: Forget the boxes you set and let the program find the frames again.
-- **Trim the edges**: Trim: how much more Auto crop takes off every side of a frame, in per cent of its length and height, for a clean edge whatever the film did.
+- **Crop**: What the two buttons below are for: every frame of the scan, or the chosen one alone.
+- **Without crop**: Without crop: every frame whole, as it lies in the holder. A new scan begins like this. Boxes set by hand are forgotten.
+- **Auto crop**: Auto crop: bring each frame in to its picture. The sliver of clear film that shows when the film lies a little off, and the shadow of the holder's edge, are left out.
+- **Auto crop trims**: Trim: how much more Auto crop takes off every side of a frame, in per cent of its length and height, for a clean edge whatever the film did.
 
 #### Chosen frame
 
@@ -203,33 +216,33 @@ What the mouse does on the pass in the middle.
 
 Colour, tone and detail of the frames.
 
-The list of earlier scans is the same as in the Scan window: see Scan › Scans.
+A scan made before is opened with Open a scan… at the top, in every window: see The windows › Open a scan.
 
 ### Frame
 
-- **Film**: What the film of the open scan is, for all its frames; kept with the scan. Another film for the scans to come is chosen in the Scan window.
-- **Colour**: Colour film.
-- **B&W**: Black and white film: no colour in the pictures; the colour corrections are put away and come back with Colour.
-- **Positive**: Positive film (a slide, E6). The scan is opened anew.
+- **Reset frame**: Every correction of this frame off. Which way up it lies stays.
 - **Preview only: not scanned at full size yet**: The open scan is the quick, small pass that finds the frames. The colours, tones and turns you set here go over to the scan of each frame when it is made; a frame that was scanned before keeps what was set in its scan.
 - **Corrections**: Small corrections on top of Auto, learned from the frames you exported. Nothing is applied before you press Learned. Settings › General switches this off.
 - **Auto**: The frame as Auto develops it, without any correction. Reset takes the step back.
 - **Learned**: Apply what was learned from your exports to this frame, in place of its corrections. Reset takes the step back.
 - What Learned sets, as the sliders show it, and from how many of your exports. The more like frames you export, the nearer it comes to what you do with them.
-- Red, green and blue of the picture as it is shown, after every correction: shadows on the left, highlights on the right. In a zoomed view: of the part shown.
-- How much of each colour stands at the black or the white end of the scale. A black border round the whole picture counts too.
+- **Histogram**: Red, green and blue of the picture as it is shown, after every correction: shadows on the left, highlights on the right. In a zoomed view: of the part shown.
 - **Brightness**: Brightness of the whole frame. Double click: back to the default.
+- **Reset brightness**: Brightness of this frame back to 0, with Highlights and Shadows, in the whole picture and in the shadows, mids and highs. Everything else stays.
+- **Highlights**: The light places alone: to the left they get darker and what the scan has in them comes back (a sky, a white wall). The rest of the frame stays. Double click: back to the default.
+- **Shadows**: The dark places alone: to the right they get lighter. The rest of the frame stays. Double click: back to the default.
 - **Contrast**: Contrast of the positive. Double click: back to the default.
+- **Reset contrast**: Contrast of this frame back to where it began. Everything else stays.
 - **Saturation**: Saturation of the colours; 0 is black and white. Double click: back to the default.
-- The colour correction of the frame: cyan, magenta, yellow.
-- **Reset colour**: Cyan, magenta and yellow of this frame back to 0, in the whole picture and in the shadows, mids and highs. Everything else stays.
-- **Rotate left**: Rotate left.
-- **Rotate right**: Rotate right.
-- **Reset frame**: Reset every correction of this frame.
-- **Copy to all frames**: Copy the corrections of this frame to all frames.
-- Less cyan, magenta or yellow, by the step.
-- Cyan, magenta or yellow of the frame.
-- More cyan, magenta or yellow, by the step.
+- **Reset saturation**: Saturation of this frame back to 1. Everything else stays.
+- **Reset colour**: Red, green and blue of this frame back to 0, in the whole picture and in the shadows, mids and highs. Everything else stays.
+- The colour correction of the frame: how much redder, greener and bluer it is made.
+- **Turn left**: Turn the frame a quarter to the left.
+- **Turn right**: Turn the frame a quarter to the right.
+- **Copy to all frames**: Give every frame the corrections of this one.
+- Less red, green or blue, by the step.
+- How much redder, greener or bluer the frame is made. All three together would be no colour: the least of them is always 0.
+- More red, green or blue, by the step.
 
 ### Detail
 
@@ -248,13 +261,23 @@ The list of earlier scans is the same as in the Scan window: see Scan › Scans.
 - **Reset curve**: Make this curve straight again.
 - Click: add a point. Drag: move it. Double or right click on a point: remove it.
 
+### Film
+
+- **Kind**: What the film of the open scan is, for all its frames; kept with the scan. Another film for the scans to come is chosen in the Scan window.
+- **Colour**: Colour film.
+- **B&W**: Black and white film: no colour in the pictures; the colour corrections are put away and come back with Colour.
+- **Positive**: Positive film (a slide, E6). The scan is opened anew.
+- **Name**: The name of the film, kept with every scan made of it and written into the exported files as their description. Empty: nothing is written.
+- The scan these frames are from.
+- **Other scans…**: Open a scan made before.
+
 ### The picture
 
-- The tools of the cells: what they change, how far each is from the picture in the middle, and in which tones.
+- What the pictures round the middle change, how far each is from it, and in which tones.
 - What the cells change.
-- **Colour**: The cells differ in colour.
-- **Tone**: The cells differ in brightness and contrast.
-- **Step**: How far each cell is from the picture in the middle.
+- **Colour**: The pictures round the middle differ in colour.
+- **Tone**: The pictures round the middle are darker and lighter, with less and with more contrast.
+- **Step**: How far each picture is from the one in the middle: begin with 20, end with 2.5.
 - **Tones**: The part of the tones the steps change.
 - **All**: Steps change the whole picture.
 - **Shadows**: Steps change the shadows only.
@@ -268,6 +291,7 @@ The list of earlier scans is the same as in the Scan window: see Scan › Scans.
 - **sRGB**: sRGB proof: show the picture as the sRGB file will look, colours outside sRGB brought in. Off: the colours as this screen can show them.
 - **Fit**: The whole frame (or a double click).
 - The scale of the picture now.
+- **More tools**: More tools: steps in the shadows, mids or highs only, the three layouts, the pictures round the middle off, the sRGB proof.
 - Click or drag: the place the zoom shows.
 
 ### Note on the film base
@@ -283,7 +307,7 @@ Mark dust and scratches on the frames of the open scan, repair them and check th
 - **Whole**: The whole frame as it is developed now, to move about freely (Esc).
 - **Mark**: The frame as it is developed now, a piece at a time: mark the dust in the piece, then go to the next (T).
 - **Check**: The same pieces after Repair, to judge the result (R).
-- The pieces of the frame, left to right and top to bottom.
+- The pieces of the frame, left to right and top to bottom. ✓: looked through.
 - **The piece before**: The piece before (Left arrow, Backspace).
 - **The next piece**: The next piece; while marking, the piece left behind counts as checked (Right arrow, Enter).
 - **Good**: The repair of this piece is good; go to the next repaired piece (G).
@@ -294,11 +318,12 @@ Mark dust and scratches on the frames of the open scan, repair them and check th
 
 - **Dust**: Mark dust: click on a speck or drag over it (D).
 - **Scratch**: Mark scratches and hairs (S).
-- **Area**: Draw a box around a part where everything is marked: what is left unmarked inside is not dust (C).
-- **Erase**: Rub marks out, or a checked area by its edge (E, or hold Alt).
+- **Erase mark**: Rub out marks that were made by hand or put in from the infrared picture. The picture itself is not touched (E, or hold Alt).
+- **Remove object**: Take a large thing out of the picture, or a large fault that nothing has marked: the place is filled from what lies round it (O).
 - Half the width of the brush, in pixels of the frame (+ and −).
 - **Undo**: Take the last change back (Z; Shift+Z brings it again).
-- **Marks**: Hold down to hide the marks; in Check, to show the repaired ones (H).
+- **Remove**: Fill what is painted from what lies round it (Enter). The dust marked in this frame is repaired with it. Undo brings the thing back.
+- **Hide marks**: Hold down to hide the marks; after a repair, to show the repaired ones (H).
 
 ### Infrared
 
@@ -315,6 +340,8 @@ Mark dust and scratches on the frames of the open scan, repair them and check th
 
 Which frames go out, in which formats and into which folders.
 
+A DNG holds what is chosen under its format. **As scanned**: the negative as the scanner read it, with the editor's settings as notes inside. **Finished**: the picture with its colour, tone, detail and dust repair, which Lightroom shows as it is; tried on frames of another scanner only, not yet on one of an OpticFilm.
+
 ### Export
 
 #### 1 · Frames
@@ -326,15 +353,17 @@ Which frames are written: the box of each frame in the strip, or all or none her
 
 #### 2 · Formats
 
-What is written for every ticked frame: each ticked format into its own folder, one after another.
+What is written for every ticked frame: a file of each ticked format.
 
-- **+ Format**: One more format, with a folder and options of its own.
+- **+ Format**: One more format, with options of its own.
 
 #### 3 · Export
 
 Writes the ticked frames in every ticked format.
 
 - **Preview only: not scanned at full size yet. The files will be small**: The open scan is the quick, small pass that finds the frames. Scan them in the Scan window for files at full size.
+- **Choose…**: Choose the folder for the files of this film.
+- **Show**: Show the exported files in their folder.
 - **Export**: Export the ticked frames in every ticked format.
 - **Stop**: Stop the export: the files already written stay, the one in work is left out.
 - **Delete project…**: Put the folder of the open scan (the raw pass and the files beside it) into the Trash. Exported files are never touched. Asks first.
@@ -352,14 +381,13 @@ Writes the ticked frames in every ticked format.
 - Remove this format.
 - **OptiSave: only as large as the detail**: OptiSave: each frame is written no larger than its own detail needs. The sharpness of the frame says up to how many dpi the scanner gave detail; the TIFF is made that fine with a margin of 15 %, never below a quarter of the size, and stays at full size when that would save under 10 %. A soft frame or an Ultra scan becomes a much smaller file with the same detail.
 - What OptiSave does with the frame shown.
-- **The frame as scanned (a negative), the editor's settings inside**: A DNG holds the frame as the scanner read it: linear 16 bit, still a negative, nothing developed, no dust repair. The editor's settings of the frame and the numbers of the film are kept inside the file (XMP and DNGPrivateData), and a small positive as its preview. Other programs show the negative.
+- What the DNG holds.
+- **The finished picture, with the raw scan and the settings inside. OptiScan opens it again**: Any program shows the finished picture (16 bit, sRGB, dust repaired). Inside the same file lie the scanner's data of the whole shot, untouched, its infrared picture where the scanner has one, the places the dust repair painted and every setting of the frame. Open a scan… › TIFF Pack… opens the file again, and colour, crop and dust can be redone. A frame of 135 film at 3600 dpi or more takes 100 to 250 MB.
 - What is done with a frame that is not 4:5.
 - Border: a margin round the picture on all four sides, in per cent of its shorter side (0 to 20).
 - **5**: A border of 5 %.
 - **10**: A border of 10 %.
 - The colour of the border and of the padding.
-- **Default**: Back to the folder next to the scan.
-- **Show**: Show this folder in the Finder.
 - Export frame N.
 
 ## Settings
@@ -384,7 +412,8 @@ Writes the ticked frames in every ticked format.
 
 ### General
 
-- **Start step**: The correction step the program starts with.
+- **Start step**: The step of the corrections a frame begins with.
+- **Smaller steps when you go back**: Every frame begins with the start step, and with it again after a reset. When a correction brings the frame back to where it has been, the step becomes the next smaller one: 20, 10, 5, 2.5. Off: one step for all frames, until you choose another.
 - **Look**: How the program looks: as a Mac program, or black with yellow and strong contrast.
 - **Turn frames upright**: Frames nobody has turned yet are put upright when a scan is opened or new frames come in. A frame you turned yourself is never turned again; a frame the program is not sure about stays as it lies.
 - **Infrared capture**: An infrared picture is taken with every scan of colour film, and the Dust window marks what it shows as dust when a frame is first opened there. None is taken with Film set to B&W: silver is as dark in infrared as dust. Off: no infrared picture is taken, and none is used for marks.
@@ -441,6 +470,13 @@ The version of the program, newer versions and where to say that something went 
 
 ## Questions the program asks
 
+### Where should the files go?
+
+- The whole path of a folder that is there.
+- The folder chosen last, for another film.
+- **Choose a folder…**: Choose or make a folder. The name of the scan stands first in every file name.
+- **Cancel**: Write nothing.
+
 ### Delete project?
 
 - **Move to Trash**: Put the scan folder where deleted files go; it can be put back from there.
@@ -455,7 +491,6 @@ The version of the program, newer versions and where to say that something went 
 
 - **Put in the journal of my actions**: The journal switched on in Settings, General: the controls pressed, the choices, the keys. Not ticked: it stays out of the zip.
 - **Make the report**: Write the zip, show it, and open the page where a problem is reported.
-- **Cancel**: Write nothing.
 
 ### Close OptiScan?
 
@@ -478,15 +513,25 @@ the program asks for it.
 
 **The frames of a new strip went into the strip before.** After an Eject the program goes on adding to the same
 strip until **New strip** is pressed. Nothing is lost: every scan is a folder of its own, and the earlier strip is
-whole under Scan › Scans, by its date and time.
+whole in the list of **Open a scan…**, by its date and time.
 
 **A frame is cut in the wrong place, or two frames are one.** In Cut move the edges of the box, or use **Split**,
-**Merge with next** and **Find again**.
+**Merge with next**. **Without crop** brings the frames back as they were found or scanned; with **This frame** chosen, that
+one alone.
+
+**Auto crop trims does nothing.** It trims only frames that **Auto crop** has cropped, and is remembered for the next time:
+press **Auto crop**.
+
+**Cut and Edit say "No scan is open".** Press **Scan a film**, or **Open a scan…** and choose one from the list.
+
+**The dust marks of a scan are gone in an older OptiScan.** Up to version 0.3.6 the program does not find them once a newer
+one has opened the scan: they now lie in the folder "OptiScan data" of the scan. Nothing is lost; open the scan in the newer
+version.
 
 **Dust is left after the repair.** Mark what was missed with the brush in Dust and press **Repair** again; **Check**
 shows the repaired pieces, and **Bad** sends a piece back to be marked.
 
-**The disk is filling up.** Scan › Scans, **Earlier copies…** lists the scans that are only earlier copies of a strip
+**The disk is filling up.** **Open a scan…** › **Earlier copies…** lists the scans that are only earlier copies of a strip
 and can go.
 
 **Anything else.** Help › **Report a Problem…** writes a zip with the program's log, its version and the scanner's

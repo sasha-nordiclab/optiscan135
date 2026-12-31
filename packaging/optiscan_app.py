@@ -359,6 +359,12 @@ def choose_in(window, prompt: str) -> str | None:
     return str(picked[0]) if picked else None
 
 
+def choose_tiff_in(window, prompt: str) -> str | None:
+    """The same dialog for a TIFF."""
+    picked = window.create_file_dialog(webview.OPEN_DIALOG, file_types=("TIFF (*.tif;*.tiff)",))
+    return str(picked[0]) if picked else None
+
+
 def smoke(url: str) -> int:
     """OPTISCAN_SMOKE: the page and the list of scans asked of the server, without a window."""
     import urllib.request
@@ -404,6 +410,7 @@ def main() -> int:
     window.events.closing += on_closing
     window.events.loaded += no_toolbar_items  # the window's own menu bar is set once it is shown: tidied after that
     desktop.CHOOSER = lambda prompt: choose_in(window, prompt)
+    desktop.FILE_CHOOSER = lambda prompt: choose_tiff_in(window, prompt)
     asleep = desktop.on_sleep(server.Handler.station.falls_asleep)  # noqa: F841  (kept until the program ends)
     storage = desktop.web_storage_dir()
     storage.mkdir(parents=True, exist_ok=True)
@@ -415,7 +422,7 @@ def main() -> int:
         except Exception:
             if not desktop.WINDOWS or window.events.shown.is_set():
                 raise
-            desktop.CHOOSER = None  # there is no window to show its dialog
+            desktop.CHOOSER = desktop.FILE_CHOOSER = None  # there is no window to show its dialogs
             desktop.in_browser(url, lambda: server.Handler.station.snapshot()["busy"] is not None, server.exports.exporting)
     try:
         server.Handler.station.release()  # a job stopped, the holder home, then out all the way (Station.release)

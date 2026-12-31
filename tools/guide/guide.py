@@ -24,22 +24,24 @@ WINDOWS = {"Scan": "scan", "Cut": "cut", "Edit": "edit", "Dust": "dust", "Export
 # nearest container above it, itself included.
 PARTS = (
     ("The windows", "index.html", "tabs", "Top bar"),
+    ("The windows", "index.html", "open-ask", None),
+    ("The windows", "index.html", "no-scan", "With no scan open"),
     ("The windows", "index.html", "saved", "Under the panels"),
     ("Scan", "index.html", "side-tabs", "Left column"),
     ("Scan", "index.html", "scanner", None),
     ("Scan", "index.html", "quality", None),
     ("Scan", "index.html", "sc-frames", "Frames"),
     ("Scan", "index.html", "sc-hand", "Frame"),
-    ("Scan", "index.html", "scans", None),
     ("Scan", "index.html", "calibration", None),
     ("Scan", "index.html", "strip", "Film strip"),
     ("Scan", "index.html", "scan-view", "The pass, large"),
     ("Scan", "index.html", "sc-slot", "Status"),
     ("Cut", "index.html", "frames-cut", None),
     ("Cut", "index.html", "cut-view", "The large view"),
-    ("Edit", "index.html", "frame-section", None),
+    ("Edit", "index.html", "frame-section", "Frame"),
     ("Edit", "index.html", "detail-section", None),
     ("Edit", "index.html", "steps-section", "Curves"),
+    ("Edit", "index.html", "film-section", None),
     ("Edit", "index.html", "editor", "The picture"),
     ("Edit", "index.html", "base-note", "Note on the film base"),
     ("Dust", "dust.html", "app", None),
@@ -49,6 +51,7 @@ PARTS = (
     ("Settings", "index.html", "set-keys", "Keys"),
     ("Settings", "index.html", "set-panels", "Panels"),
     ("Settings", "index.html", "set-general", "General"),
+    ("Questions the program asks", "index.html", "ex-ask", None),
     ("Questions the program asks", "index.html", "project-ask", None),
     ("Questions the program asks", "index.html", "room-ask", None),
     ("Questions the program asks", "index.html", "report-ask", None),
@@ -56,10 +59,14 @@ PARTS = (
 )
 # Elements with a tooltip that are no controls: id -> why.
 SKIPPED = {"dust-tab": "the frame that holds the Dust window"}
-# Sections shown in several windows are written once; the other chapters point there.
+# What stands under the first line of a chapter: where a thing shown in several windows is written, and what no tooltip taken here says.
 POINTERS = {
-    "Cut": "The list of earlier scans is the same as in the Scan window: see Scan › Scans.",
-    "Edit": "The list of earlier scans is the same as in the Scan window: see Scan › Scans.",
+    "Scan": "A scan made before is opened with Open a scan… at the top, in every window: see The windows › Open a scan.",
+    "Cut": "A scan made before is opened with Open a scan… at the top, in every window: see The windows › Open a scan.",
+    "Edit": "A scan made before is opened with Open a scan… at the top, in every window: see The windows › Open a scan.",
+    "Export": "A DNG holds what is chosen under its format. **As scanned**: the negative as the scanner read it, with the editor's settings "
+              "as notes inside. **Finished**: the picture with its colour, tone, detail and dust repair, which Lightroom shows as it is; "
+              "tried on frames of another scanner only, not yet on one of an OpticFilm.",
 }
 # The tooltips the scripts build: (script, chapter, section, {placeholder as written: the word the guide puts there}).
 # A tooltip that still has a placeholder after this is left out and counted.
@@ -73,7 +80,7 @@ SCRIPTS = (
     ("shared/viewbar.js", "Cut", "The large view", {
         "${what}": "frame", '${keys ? " (0 or F)" : ""}': "", "${unit}": "one pixel of the scan to one of the screen"}),
     ("edit/main.js", "Edit", "Frame", {
-        "${name}": "cyan, magenta or yellow", "${name[0].toUpperCase() + name.slice(1)}": "Cyan, magenta or yellow"}),
+        "${name}er": "redder, greener or bluer", "${name}": "red, green or blue"}),  # the longer one first
     ("export/export.js", "Export", "The row of a format and of a frame", {"${name}": "N"}),
     ("shared/settings.js", "Settings", "Keys", {}),
 )

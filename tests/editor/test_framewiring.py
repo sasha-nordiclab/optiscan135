@@ -225,7 +225,7 @@ class Server(unittest.TestCase):
             self.assertTrue(scan._found_before(opened))
             self.assertFalse(scan._found_before({**opened, "finder": framefind.FINDER}))
             self.assertFalse(scan._found_before(strip))
-            scan.cache.mkdir()
+            scan.cache.mkdir(parents=True)
             for name, meta in (("meta-m", opened), ("meta-p", strip), ("meta-m-w01234567", opened)):
                 (scan.cache / f"{name}.json").write_text(json.dumps(meta))
             scan.reset_cut()

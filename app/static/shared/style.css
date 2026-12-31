@@ -15,6 +15,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 #gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 #status, #state { position: absolute; left: 10px; right: 10px; bottom: 8px; width: fit-content; max-width: calc(100% - 20px); margin: 0 auto; padding: 4px 12px; border-radius: 4px;
   background: rgba(24, 24, 24, .78); color: var(--text-hi); font-size: 12px; white-space: normal; text-align: center; overflow: hidden; font-variant-numeric: tabular-nums; pointer-events: none; }
+#editor #status { top: 50px; bottom: auto; padding: 0; background: none; font-size: 13px; white-space: nowrap; text-overflow: ellipsis; }  /* what a click does, above the picture */
 #navigator { position: absolute; top: 10px; right: 10px; width: 180px; box-sizing: content-box; border: 1px solid var(--line); background: var(--well); overflow: hidden; cursor: crosshair; }
 #navigator { transition: opacity .15s; }
 #navigator.away { opacity: 0; pointer-events: none; }  /* the whole frame is on the screen: there is nowhere to go */
@@ -52,15 +53,18 @@ button:disabled, select:disabled { color: var(--dim); background: var(--ctl-off)
 .seg button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
 .seg button:only-child { border-radius: var(--radius); }
 .seg button.on { background: var(--panel2); color: #fff; box-shadow: inset 0 -2px 0 var(--accent); }
-.slider { display: grid; grid-template-columns: 92px minmax(0, 1fr) 34px; align-items: center; gap: 6px; margin: 6px 0; user-select: none; -webkit-user-select: none; }
-.slider input { min-width: 0; width: 100%; }
-.slider output { text-align: right; font-variant-numeric: tabular-nums; color: #fff; }
+/* a correction: its name, its number and its Reset on one line, the slider under them as wide as the panel */
+.slider { display: grid; grid-template: "name value back" 30px "range range range" 18px / auto minmax(0, 1fr) auto; align-items: center; column-gap: 8px; margin: 4px 0 6px; user-select: none; -webkit-user-select: none; }
+.slider > span { grid-area: name; }
+.slider input { grid-area: range; min-width: 0; width: 100%; }
+.slider output { grid-area: value; font-variant-numeric: tabular-nums; color: #fff; }
+.slider button { grid-area: back; }
 input[type=range] { -webkit-appearance: none; appearance: none; height: 16px; background: transparent; margin: 0; }
 input[type=range]::-webkit-slider-runnable-track { height: 3px; background: var(--track); border-radius: 2px; }
 input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4.5px; border-radius: 50%; background: var(--text); border: 1px solid var(--line); }
 .pack { display: grid; grid-template-columns: 1fr; gap: 4px; margin: 8px 0 4px; font-variant-numeric: tabular-nums; }
 .pack .f { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.pack b { flex: 1; min-width: 0; font-weight: 600; color: #fff; text-align: center; white-space: nowrap; }
+.pack b { flex: 1; min-width: 0; font-weight: 400; color: #fff; text-align: center; white-space: nowrap; }
 .pack button { padding: 0 6px; line-height: 18px; min-width: 28px; flex: none; }
 #base-note { font-size: 11px; }
 #base-note[hidden] { display: none; }
@@ -71,7 +75,6 @@ footer { display: flex; justify-content: space-between; align-items: center; pad
 .text .err { color: #e8a0a0; margin-top: 4px; }
 #sc-progress:empty { display: none; }
 #live { display: block; width: 120px; height: 100%; background: var(--line); }
-#scan-list { flex: 1; min-width: 0; }
 .row button:first-child:last-child { flex: none; }
 .q-bar { position: relative; flex: 1; height: 10px; background: var(--line); border: 1px solid var(--line); }
 .q-fill { position: absolute; top: 0; bottom: 0; opacity: .85; }
@@ -85,7 +88,6 @@ footer { display: flex; justify-content: space-between; align-items: center; pad
 #learned .note { margin: 0 0 4px; }
 #set-learn-now { margin: 0; }
 #set-learn-row-now[hidden] { display: none; }
-#histogram-note { height: 2.7em; overflow: hidden; margin: 0 0 4px; }  /* two lines, there or not: the sliders under it do not move while one of them is dragged */
 #curves-box { margin: 6px 0; }
 #curves-box canvas { display: block; margin: 6px auto; }
 #curves-box summary { list-style: none; cursor: pointer; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--dim); }
@@ -115,7 +117,7 @@ h3 { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: u
 .ex-target .about[hidden] { display: none; }
 #ex-frames { flex: none; width: 168px; display: flex; flex-direction: column; gap: 8px; overflow-x: hidden; overflow-y: auto; padding-right: 2px; }  /* the strip: one frame under another */
 #ex-frames:empty, #ex-empty:empty { display: none; }
-.ex-card { position: relative; flex: none; height: clamp(84px, calc((100vh - 94px) / 6), 110px); border: 2px solid var(--line-soft); border-radius: 3px; background: var(--well); cursor: pointer; }
+.ex-card { position: relative; flex: none; height: clamp(84px, calc((100vh - 64px - var(--top)) / 6), 110px); border: 2px solid var(--line-soft); border-radius: 3px; background: var(--well); cursor: pointer; }
 .ex-card img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .ex-card span { position: absolute; left: 6px; bottom: 4px; font-size: 12px; text-shadow: 0 0 3px #000; }
 .ex-card label { position: absolute; right: 0; top: 0; padding: 6px; cursor: pointer; }  /* the box and a margin round it: easy to hit */
@@ -127,15 +129,21 @@ h3 { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: u
 .ex-target .row { margin: 4px 0; align-items: center; }
 .ex-target .row[hidden], .ex-target button[hidden] { display: none; }
 .ex-target .row select { flex: 1; min-width: 0; padding: 3px 2px; }
-.ex-target .folder { flex: 1 1 auto; text-align: left; }
-.ex-target .row button:not(.folder) { flex: none; }
-.ex-target .where { font-size: 11px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0 0 4px; }
+.ex-target .row button { flex: none; }
+#ex-where[hidden], #ex-where button[hidden], #ex-ask .row[hidden] { display: none; }
+#ex-where-text { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ex-ask-path { flex: 1; min-width: 0; }
+#ex-ask :is(#ex-ask-last, #ex-ask-choose, #ex-ask-beside) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#ex-ask button { height: 32px; }
+#ex-ask #ex-ask-choose { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+#ex-ask #ex-ask-choose:disabled { opacity: .5; }
+#ex-ask #ex-ask-cancel { flex: none; padding: 0 16px; }
 .row select { flex: 1; min-width: 0; }
 #cut-layer { position: absolute; inset: 0; touch-action: none; cursor: crosshair; }
 .cutting .win { display: none; }
 .cut-box span { position: absolute; left: 5px; top: 2px; font-size: 14px; color: var(--text-hi); text-shadow: 0 0 2px #000; pointer-events: none; max-width: calc(100% - 28px); overflow: hidden; }
 .cut-x { position: absolute; right: 4px; top: 4px; width: 16px; height: 16px; padding: 0; line-height: 14px; font-size: 13px; }
-#viewbar { position: absolute; left: 10px; top: 50px; display: flex; align-items: center; gap: 10px; }
+#viewbar { position: absolute; left: 10px; bottom: 7px; display: flex; align-items: center; gap: 10px; }
 #zoom-now { color: var(--dim); font-size: 12px; font-variant-numeric: tabular-nums; }
 /* the state of the scanner beside the heading of step 1: a dot each, green yes, red no, grey not known */
 .yn { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--dim); }
@@ -170,9 +178,24 @@ button.small { padding: 3px 6px; margin-left: 3px; }
 button[data-icon] { padding: 4px 8px; }
 .seg button[data-icon] { padding: 3px 8px; }
 .seg button, .seg button[data-icon], .row button, .field button, .row select, .field select { height: 26px; padding-top: 0; padding-bottom: 0; }
-.pack button, #colour-row button { height: 22px; }
-#colour-row { margin-top: 0; }
-#colour-row button { flex: 1; }  /* the only one of its row, as wide as the steps above it */
+.pack button { height: 26px; min-width: 44px; }
+/* What puts something back: large, in words, lit, and there only while there is something to put back. Its place stays:
+   nothing moves under the hand when it comes or goes. */
+#frame-section :is(.resets, .slider) button { flex: none; height: 30px; padding: 0 10px; font-weight: 600; white-space: nowrap; color: var(--accent-text); background: var(--accent-wash); border-color: var(--accent-line); }
+#frame-section :is(.resets, .slider) button:hover { background: var(--accent-wash2); }
+#frame-section :is(.resets, .slider) button:disabled { visibility: hidden; }
+#colour-row { margin: 4px 0 2px; }
+#frame-section .row button { flex: 1; }
+#frame-turns { margin-top: 10px; }
+#frame-head { margin: 0 0 4px; }
+#frame-head h3 { font-size: 15px; letter-spacing: 0; text-transform: none; color: var(--text-hi); }
+/* what is folded under the corrections: names one can read, and what each holds */
+#app.tab-edit #controls > section:not(#frame-section) { border-bottom: 0; padding-bottom: 0; }
+#app.tab-edit #controls > section > h2, #curves-box summary { margin: 0; padding: 6px 0; font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.now { font-weight: 400; margin-left: 6px; color: var(--dim2); }
+#film-scan { flex: 1; min-width: 0; margin: 0 8px 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* without More: what the pictures change, the step and the zoom; the rest while it is not as usual (.own, main.js) */
+#editor:not(.more) :is(#tones, #layout, #cells, #preview):not(.own) { display: none !important; }
 .row.tools button { flex: none; }
 .field > .seg + button { margin-left: 4px; }
 :disabled { pointer-events: none; }
@@ -187,24 +210,31 @@ button[data-icon] { padding: 4px 8px; }
 #app.bw #pack, #app.bw #colour-row, #app.bw .slider:has(#saturation), #app.bw .tool:has(#mode), #app.bw #curve-which { display: none; }
 
 /* the windows of the editor: Scan and Dust (tabs.js) */
-/* The bar on top: the name of the program over the panel, then the windows in the order of the work */
-#tabs { height: 30px; display: flex; align-items: stretch; gap: 0; padding: 0 12px 0 0; background: linear-gradient(var(--bg), var(--well)); border-bottom: 1px solid var(--line); }
-#logo { flex: none; width: 280px; box-sizing: border-box; padding: 0 12px; display: flex; align-items: center; gap: 5px; border-right: 1px solid var(--line);
+/* The bar on top: the name of the program over the panel, then the windows in the order of the work, numbered, as the tabs of folders:
+   the open one is yellow and stands on the yellow edge that runs across the window */
+:root { --top: 50px; }
+#tabs { height: var(--top); display: flex; align-items: flex-end; gap: 4px; padding: 0 12px 0 0; background: var(--well); border-bottom: 3px solid var(--accent); counter-reset: window; }
+#logo { flex: none; width: 272px; height: 100%; box-sizing: border-box; padding: 0 12px; display: flex; align-items: center; gap: 5px;
   font-family: Impact, Haettenschweiler, "Arial Narrow Bold", sans-serif; line-height: 1; white-space: nowrap; user-select: none; cursor: default; }
-#logo .lab { font-size: 13px; letter-spacing: .06em; color: var(--dim); margin-right: 2px; }
-#logo b { font-weight: normal; font-size: 19px; letter-spacing: .02em; color: var(--text-hi); }
-#logo i { font-style: normal; font-size: 19px; color: var(--accent); }
-#tabs button { position: relative; border: 0; border-radius: 0; background: none; padding: 0 18px; color: var(--dim2); font-size: 13px; font-weight: 500; }
-#tabs button + button::before { content: "\203A"; position: absolute; left: -3px; top: 50%; transform: translateY(-52%); color: var(--track); font-size: 14px; pointer-events: none; }
-#tabs button:hover:not(.on) { color: var(--text-hi); background: rgba(255, 255, 255, .04); }
-#update-note, #cloud-note, #scanned-note, #room-note { margin-left: auto; align-self: center; padding: 2px 9px; border: 1px solid var(--dim); border-radius: 10px; color: var(--text-hi); font-size: 12px; text-decoration: none; white-space: nowrap; cursor: pointer; }
+#logo .lab { font-size: 14px; letter-spacing: .06em; color: var(--dim); margin-right: 2px; }
+#logo b { font-weight: normal; font-size: 23px; letter-spacing: .02em; color: var(--text-hi); }
+#logo i { font-style: normal; font-size: 23px; color: var(--accent); }
+#tabs button { flex: 0 1 128px; min-width: 0; height: calc(100% - 9px); display: flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 9px 9px 0 0; padding: 0 10px; color: var(--text-hi); background: var(--ctl); box-shadow: none; font-size: 16px; font-weight: 600; }
+#tabs button::before { counter-increment: window; content: counter(window); flex: none; width: 20px; border-radius: 10px; background: rgba(0, 0, 0, .28); color: inherit; font-size: 12px; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+#tabs button:hover:not(.on) { background: var(--ctl-hover); }
+#update-note, #cloud-note, #scanned-note, #room-note { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-left: auto; align-self: center; padding: 2px 9px; border: 1px solid var(--dim); border-radius: 10px; color: var(--text-hi); font-size: 12px; text-decoration: none; white-space: nowrap; cursor: pointer; }
 #update-note[hidden], #cloud-note[hidden], #scanned-note[hidden], #room-note[hidden] { display: none; }
 #tabs > a:not([hidden]) ~ a { margin-left: 8px; }
 #scanned-note { border-color: var(--text-hi); }
 #settings .note a { color: var(--text); }
-#tabs button.on { color: #fff; box-shadow: inset 0 -2px 0 var(--accent); background: var(--ctl-off); }
-body:has(#tabs) #app { height: calc(100vh - 30px); }
-#dust-tab { color-scheme: light; display: block; width: 100%; height: calc(100vh - 30px); border: 0; }
+#tabs #open-scan { flex: none; align-self: center; height: 30px; margin-left: auto; padding: 0 14px; border: 1px solid var(--line); border-radius: 6px; font-size: 14px; }
+#tabs #open-scan::before { content: none; counter-increment: none; }
+#tabs > a:not([hidden]) ~ #open-scan { margin-left: 8px; }
+#tabs button.on { height: calc(100% - 5px); color: var(--on-accent); background: var(--accent); }
+@media (max-height: 840px) { :root { --top: 44px; } }
+@media (max-width: 1000px) { #logo { width: auto; } #logo .lab { display: none; } #tabs button { font-size: 15px; gap: 6px; padding: 0 6px; } }
+body:has(#tabs) #app { height: calc(100vh - var(--top)); }
+#dust-tab { color-scheme: light; display: block; width: 100%; height: calc(100vh - var(--top)); border: 0; }
 #dust-tab[hidden] { display: none; }
 body:has(#app.bare) #tabs { display: none; }
 body:has(#tabs) #app.bare { height: 100vh; }
@@ -220,7 +250,7 @@ body:has(#tabs) #app.bare { height: 100vh; }
 #app.tab-cut .win span { font-size: 14px; left: 5px; top: 2px; }
 #app.tab-cut #filmstrip { grid-column: 2; display: flex !important; }
 #app.tab-scan .win, #app.tab-scan #filmstrip { display: none !important; }
-#app:is(.tab-scan, .tab-cut) :is(#editor, #frame-section, #detail-section, #steps-section) { display: none !important; }
+#app:is(.tab-scan, .tab-cut) :is(#editor, #frame-section, #detail-section, #steps-section, #film-section) { display: none !important; }
 #app.tab-scan #frames-cut, #app.tab-cut :is(#scanner, #quality, #sc-frames, #sc-hand, #calibration) { display: none !important; }
 #app.tab-edit :is(#scanner, #quality, #sc-frames, #sc-hand, #calibration, #frames-cut) { display: none !important; }
 /* The frames of a preview as a table: tick, number, exposure, OptiScan, time, and a button that scans the frame alone */
@@ -241,6 +271,10 @@ body:has(#tabs) #app.bare { height: 100vh; }
 .frame-row .os input { margin: 0; }
 .frame-row .time { text-align: center; color: var(--dim); font-size: 11px; }
 .frame-row .one { padding: 0; height: 20px; font-size: 9px; line-height: 1; min-width: 0; }
+
+/* Without crop and Auto crop: the one in force is lit */
+#cut-ways button { height: 34px; font-weight: 600; }
+#cut-ways button.on { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
 
 /* The cut table in halves: the pass on the left, the chosen frame as it is cut on the right (cutview.js) */
 #cut-view { display: none; }
@@ -277,8 +311,9 @@ body:has(#tabs) #app.bare { height: 100vh; }
 @keyframes cut-late { from { opacity: 0; } }
 /* The boxes of the cut table (cut.js): the chosen one has grips on its edges and corners */
 .cut-box { position: absolute; box-sizing: border-box; border: 1px solid var(--text); background: transparent; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55); }
-.cut-box.on { border: 2px solid var(--accent); background: rgba(var(--accent-rgb), 0.08); }
-.cut-box.bad { border-color: #e05050; background: rgba(224, 80, 80, 0.3); }
+/* never a colour over the picture itself: the frames are judged by their colours here too (2026-12-30) */
+.cut-box.on { border: 2px solid var(--accent); }
+.cut-box.bad { border: 3px dashed #e05050; }
 .cut-grip { position: absolute; width: 9px; height: 9px; margin: -5px 0 0 -5px; background: var(--accent); border: 1px solid var(--line); box-sizing: border-box; pointer-events: none; }
 .cut-grip.tl, .cut-grip.t, .cut-grip.tr { top: 0; } .cut-grip.bl, .cut-grip.b, .cut-grip.br { top: 100%; } .cut-grip.l, .cut-grip.r { top: 50%; }
 .cut-grip.tl, .cut-grip.l, .cut-grip.bl { left: 0; } .cut-grip.tr, .cut-grip.r, .cut-grip.br { left: 100%; } .cut-grip.t, .cut-grip.b { left: 50%; }
@@ -296,27 +331,41 @@ body:has(#tabs) #app.bare { height: 100vh; }
 #q-sets > .note { margin-bottom: 2px; }
 #q-sets.waiting .q-set { opacity: .35; pointer-events: none; }
 .field select { min-width: 96px; }
+#film-name { box-sizing: border-box; flex: 1; min-width: 0; margin-left: 12px; height: 26px; padding: 0 6px; background: var(--line-soft); color: var(--text-hi); border: 1px solid var(--line); border-radius: 4px; font: inherit; }
 #set-passorder { min-width: 134px; }
 .memory { display: flex; align-items: center; gap: 8px; }
 .memory input { width: 180px; }
 .memory output { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
 /* the server is opening another scan: the frames still on the screen are of the one before, and take no corrections */
-#app.switching :is(#turn-left, #turn-right) { pointer-events: none; opacity: 0.55; }  /* the Cut tab: main.js takes no turn now */
-#app.switching.tab-edit :is(#controls, #editor, #filmstrip) { pointer-events: none; opacity: 0.55; transition: opacity 0.2s 0.15s; }
+#app:is(.switching, .empty) :is(#turn-left, #turn-right) { pointer-events: none; opacity: 0.55; }  /* the Cut tab: main.js takes no turn now */
+#app:is(.switching, .empty).tab-edit :is(#controls, #editor, #filmstrip) { pointer-events: none; opacity: 0.55; transition: opacity 0.2s 0.15s; }
+/* a scan being opened (opening.js): over everything, at once when the person asked for it. The Scan window has its own work to show */
+#opening { position: fixed; z-index: 40; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 380px; max-width: calc(100vw - 40px); padding: 22px 26px 20px; display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); box-shadow: 0 12px 40px rgba(0, 0, 0, .55); }
+#opening[hidden], #opening:not(.asked):has(~ #app.tab-scan), #opening span:empty { display: none; }
+#opening:not(.asked) { animation: cut-late .15s .3s backwards; }
+#opening b { font-size: 20px; color: var(--text-hi); }
+#opening progress { width: 100%; height: 10px; margin: 4px 0; accent-color: var(--accent); }
+/* no scan is open: Cut and Edit have nothing to work on, and say where to begin instead of showing tools that do nothing */
+#app.no-scan.tab-cut :is(#frames-cut, #strip, #cut-view), #app.no-scan.tab-edit :is(#controls > section, #viewbar, #tools, #navigator, #saved) { visibility: hidden; }
+#no-scan { display: none; }
+#app.no-scan:is(.tab-cut, .tab-edit) #no-scan { position: fixed; z-index: 3; top: 50%; left: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--text); }
+#no-scan b { font-size: 20px; color: var(--text-hi); }
+#no-scan > div { display: flex; gap: 8px; margin-top: 6px; }
+#no-scan button { height: 34px; padding: 0 16px; font-size: 14px; font-weight: 600; }
 #set-look { min-width: 122px; }  /* room for High Contrast */
 .row button { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* The Scan tab's panel, by its side tabs: the scanner step by step with the quality of the scan (the sensor's fill per
-   frame), the scans made before, or the calibration */
+   frame), or the calibration */
 #side-tabs { display: none; margin: 0; }
 #app.tab-scan #side-tabs { display: flex; }
 #side-tabs button { flex: 1; }
-#app.tab-scan:not(.side-calibration) #calibration, #app.tab-scan:not(.side-scans) #scans { display: none !important; }
-#app.tab-scan:is(.side-scans, .side-calibration) :is(#scanner, #quality, #sc-frames, #sc-hand) { display: none !important; }
+#app.tab-scan:not(.side-calibration) #calibration { display: none !important; }
+#app.tab-scan.side-calibration :is(#scanner, #quality, #sc-frames, #sc-hand) { display: none !important; }
 /* a heading that only repeats the side tab or the tab above says nothing, and folding the one panel shown leaves it empty */
 #app.tab-scan :is(#sc-frames, #sc-hand) { border-bottom: 0; }  /* the last section of the column: no line under it */
-#app.tab-scan :is(#scanner, #scans, #calibration) > h2, #app.tab-export #export-section > h2 { display: none; }
-#app.tab-scan #scans, #app.tab-scan #calibration { border-bottom: 0; padding-top: 8px; }
+#app.tab-scan :is(#scanner, #calibration) > h2, #app.tab-export #export-section > h2 { display: none; }
+#app.tab-scan #calibration { border-bottom: 0; padding-top: 8px; }
 /* Connect once the scanner is ready with a holder in: it says so, quietly; a press reads the scanner again */
 #sc-connect.ready { font-weight: 500; color: #9ad09a; }
 #scanner h3.step, #sc-frames h3.step, #sc-hand h3.step { margin-top: 9px; color: var(--text); }
@@ -385,13 +434,14 @@ button.primary:hover:not(:disabled), #ex-go:hover:not(:disabled) { background: v
 #sc-holder { height: 20px; padding: 0 4px; font-size: 11px; margin-right: auto; min-width: 62px; }  /* the holder beside Frames: as small as the buttons */
 /* a MacBook's window with the Dock: the panel of the Scan tab tighter, so that it is whole without scrolling */
 @media (max-height: 840px) {
-  #scanner h3.step, #sc-frames h3.step, .step-head { margin-top: 6px; }
+  #scanner h3.step, #sc-frames h3.step, .step-head { margin-top: 4px; }
   #controls .row button.big { height: 30px; }
   #sc-options { gap: 4px; }
   .frame-row { height: 21px; }
-  #controls > section { padding-bottom: 5px; }
+  #controls > section { padding-bottom: 3px; }
   section > h2 { margin: 6px 0 5px; }
-  .row, .field, .slider { margin: 4px 0; }
+  .row, .field { margin: 4px 0; }
+  .slider { margin: 2px 0 4px; }
   .pack { margin: 5px 0 3px; gap: 3px; }
   footer { padding-top: 4px; }
   #q-sets { margin: 2px 0; }
@@ -402,8 +452,6 @@ button.primary:hover:not(:disabled), #ex-go:hover:not(:disabled) { background: v
 @media (max-height: 759px) {  /* a small window: the table goes under the button of the step, which stays in sight */
   #sc-frames > .row { position: sticky; bottom: -10px; z-index: 2; margin: 4px -12px -5px; padding: 4px 12px 10px; background: var(--panel); }
 }
-/* where the scans live is said in the Scan tab's list of scans; in the other tabs the list only picks the scan */
-#app:is(.tab-cut, .tab-edit) #scan-folder { display: none; }
 
 /* the line of the pass in the Scan view's bar gives way, after the size of the pass, when the window is narrow (scanview.css sets it
    to flex: none; the whole text is its title) */
@@ -416,14 +464,16 @@ button.primary:hover:not(:disabled), #ex-go:hover:not(:disabled) { background: v
 #tools .tool { display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; }
 #tools .tool-name { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); padding: 0 2px; }
 #tools .tool:has(.tabs) { padding: 0; border: 0; background: none; }
+#tools .tabs button.on { color: var(--accent-text); box-shadow: inset 0 -3px 0 var(--accent); }
 #tools .tabs button { height: 38px; min-width: 104px; justify-content: center; font-size: 14px; font-weight: 600; }
 @media (max-width: 1340px) {  /* the two bars and the navigator do not fit side by side */
   #tools { gap: 6px; }
   #tools .tabs button { min-width: 76px; }
   #navigator { top: 86px; }
-  #editor #compass { width: 104px; height: 104px; }
 }
-#tools .tabs button.on { background: var(--accent); color: #1a1a1a; border-color: var(--accent); box-shadow: none; }
+#step.lower button.on { animation: step-lower .9s ease-out; }
+@keyframes step-lower { from, 40% { background: var(--accent); color: var(--on-accent); } }
+#reset-ranges[hidden] { display: none; }
 /* Export: the Instagram options, the preview and the progress bar */
 .ex-target .ig[hidden] { display: none; }
 .ex-target .ig .row { gap: 6px; }
@@ -451,23 +501,35 @@ button.primary:hover:not(:disabled), #ex-go:hover:not(:disabled) { background: v
 #sc-frames-note:has(+ #sc-replace:not([hidden])) { display: none; }  /* the warning takes its place: Scan under it does not move */
 #sc-replace[hidden] { display: none; }
 .frame-row.scanned .pick::after { content: "\2022"; color: #e0b070; margin-left: 1px; }
-#project-ask, #closing-ask, #report-ask, #room-ask { width: 420px; max-width: calc(100vw - 40px); box-sizing: border-box; padding: 14px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
-#project-ask::backdrop, #closing-ask::backdrop, #report-ask::backdrop, #room-ask::backdrop { background: rgba(0, 0, 0, .45); }
-#project-ask h3, #closing-ask h3, #report-ask h3, #room-ask h3 { margin: 0 0 6px; }
-#project-ask .note, #closing-ask .note, #report-ask .note, #room-ask .note { color: var(--text); font-size: 13px; }
+#ex-ask, #project-ask, #closing-ask, #report-ask, #room-ask, #open-ask { width: 420px; max-width: calc(100vw - 40px); box-sizing: border-box; padding: 14px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 12px 40px rgba(0, 0, 0, .5); }
+#ex-ask::backdrop, #project-ask::backdrop, #closing-ask::backdrop, #report-ask::backdrop, #room-ask::backdrop, #open-ask::backdrop { background: rgba(0, 0, 0, .45); }
+#ex-ask h3, #project-ask h3, #closing-ask h3, #report-ask h3, #room-ask h3, #open-ask h3 { margin: 0 0 6px; }
+#ex-ask .note, #project-ask .note, #closing-ask .note, #report-ask .note, #room-ask .note, #open-ask .note { color: var(--text); font-size: 13px; }
 #report-ask-text { margin: 8px 0; padding: 8px 8px 8px 24px; max-height: 40vh; overflow-y: auto; font-size: 12px; overflow-wrap: anywhere; background: var(--panel2); border: 1px solid var(--line); border-radius: 5px; user-select: text; -webkit-user-select: text; }
 #report-ask-text li + li { margin-top: 4px; }
 #room-ask-list { max-height: 40vh; overflow-y: auto; margin: 8px 0; }
 #room-ask-list label { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; font-size: 13px; }
 #room-ask-list label span { flex: 1; }
-#project-ask .err, #room-ask .err { color: #e8a0a0; }
+#ex-ask .err, #project-ask .err, #room-ask .err, #open-ask .err { color: #e8a0a0; }
 #project-ask #project-delete, #room-ask #room-remove, #closing-ask :is(#closing-go, #closing-now) { flex: none; }
 #project-ask #project-keep, #room-ask #room-keep, #closing-ask #closing-keep { flex: 1; }
 #closing-ask .row[hidden] { display: none; }
 #ex-delete[hidden] { display: none; }
 
+/* The window "Open a scan" (scanner.js): a line for every scan, the newest first */
+#open-ask { width: 460px; }
+#open-ask #scan-list { max-height: 50vh; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; margin: 8px 0; color: var(--text); font-size: 13px; }
+#open-ask #scan-list button { flex: none; width: 100%; height: 32px; display: flex; align-items: center; gap: 12px; padding: 0 10px; text-align: left; background: none; border: 1px solid transparent; box-shadow: none; }
+#open-ask #scan-list button:hover { background: var(--ctl); }
+#open-ask #scan-list b { flex: none; min-width: 124px; color: var(--text-hi); font-weight: 600; }
+#open-ask #scan-list span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#open-ask #scan-list i { flex: none; font-style: normal; color: var(--accent); }
+#open-ask #scan-list .slight :is(b, span) { color: var(--dim); font-weight: 400; }
+#open-ask #scan-list .on { border-color: var(--accent); }
+#open-ask .row button { flex: 1; height: 32px; }
+
 /* The page is at work (main.js busy()): a small line over the top bar, from the first paint until the scan is in the page. */
-body > #busy { position: fixed; z-index: 50; top: 6px; left: 50%; transform: translateX(-50%); padding: 3px 12px; border-radius: 10px; background: rgba(20, 20, 20, .9); color: var(--text-hi); font-size: 12px; pointer-events: none; }
+body > #busy { position: fixed; z-index: 50; top: calc((var(--top) - 28px) / 2); right: 150px; padding: 3px 12px; border-radius: 10px; background: rgba(20, 20, 20, .9); color: var(--text-hi); font-size: 12px; pointer-events: none; }
 body > #busy[hidden] { display: none; }
 body > #busy::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; border: 2px solid var(--dim); border-top-color: var(--text-hi); vertical-align: -1px; animation: busy-turn .8s linear infinite; }
 @keyframes busy-turn { to { transform: rotate(360deg); } }
@@ -481,12 +543,17 @@ body > #busy::before { content: ""; display: inline-block; width: 8px; height: 8
 #frames-cut .row button { white-space: nowrap; }
 /* parts being tried, off in the settings (settings.js applyTrials) */
 .no-grain .slider:has(#grain) { display: none; }
-/* a dot of its correction's colour in the corner of every cell, and the wheel of the colours in the corner: which way each colour lies */
-#cell-tags i { position: absolute; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid rgba(0, 0, 0, .7); box-shadow: 0 0 0 1px rgba(255, 255, 255, .55); pointer-events: none; }
-#compass { position: absolute; right: 10px; bottom: 10px; width: 132px; height: 132px; pointer-events: none; }
-#compass path { stroke: var(--bg); stroke-width: 1.5; opacity: .8; }
+/* the name of its correction in the corner of every cell, and the wheel of the colours in the corner of the window: a click on a colour is one on its cell */
+#cell-tags span { position: absolute; display: flex; align-items: center; gap: 5px; padding: 2px 8px 2px 6px; border-radius: 10px; background: rgba(20, 20, 20, .72); color: #fff; font-size: 12px; font-weight: 600; line-height: 16px; white-space: nowrap; pointer-events: none; }
+#cell-tags.ring span { transform: translate(-50%, -50%); }
+#cell-tags i { width: 10px; height: 10px; border-radius: 50%; }
+#compass { position: absolute; right: 10px; bottom: 6px; width: 140px; height: 140px; pointer-events: none; }
+#compass [data-k] { pointer-events: auto; cursor: pointer; }
+#compass .back { fill: rgba(20, 20, 20, .55); pointer-events: auto; }  /* a click between the colours is nobody's: not of the picture under the wheel either */
+#compass path { stroke: var(--bg); stroke-width: 1.5; opacity: .85; transition: opacity .12s; }
+#compass path:active { opacity: .6; transition: none; }
 #compass path.on { opacity: 1; stroke: #fff; }
-#compass text { fill: var(--text-hi); font-size: 11px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
+#compass text { fill: var(--text-hi); font-size: 12px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
 #compass .mid { fill: var(--panel2); stroke: var(--line); }
 #compass .at { fill: #fff; stroke: #000; stroke-width: 1.5; }
 #cell-tags { transition: opacity .12s; }

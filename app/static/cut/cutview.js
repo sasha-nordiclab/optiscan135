@@ -347,14 +347,19 @@ function paintLoupe() {
   const x0 = fx - span / 2, y0 = fy - span / 2;
   glassCtx.fillStyle = "#222"; glassCtx.fillRect(0, 0, d, d);
   glassCtx.imageSmoothingEnabled = m < 1;
-  const b = sharpBox;
-  const covers = (b) => b && b.frame === frame && b.stamp === stamp && x0 >= b.x0 && y0 >= b.y0 && x0 + span <= b.x0 + b.w && y0 + span <= b.y0 + b.h;
+  // the part of the frame the glass shows: at its edges less than the glass, and the rest of it stays grey
+  const left = Math.max(0, x0), top = Math.max(0, y0), right = Math.min(W, x0 + span), end = Math.min(H, y0 + span);
+  const covers = (b) => b && b.frame === frame && b.stamp === stamp && left >= b.x0 && top >= b.y0 && right <= b.x0 + b.w && end <= b.y0 + b.h;
+  const pour = (img, b) => {  // from the picture `img` of the part `b` of the frame, in its own proportions each way
+    const kx = img.naturalWidth / b.w, ky = img.naturalHeight / b.h, g = d / span;
+    if (right > left && end > top) glassCtx.drawImage(img, (left - b.x0) * kx, (top - b.y0) * ky, (right - left) * kx, (end - top) * ky, (left - x0) * g, (top - y0) * g, (right - left) * g, (end - top) * g);
+  };
   const hard = covers(sharpBox) && !sharp.hidden && sharp.complete;
   const near = !hard && covers(lbox) && lglass.complete;
-  if (hard) { const k = sharp.naturalWidth / sharpBox.w; glassCtx.drawImage(sharp, (x0 - sharpBox.x0) * k, (y0 - sharpBox.y0) * k, span * k, span * k, 0, 0, d, d); }
-  else if (near) { const k = lglass.naturalWidth / lbox.w; glassCtx.drawImage(lglass, (x0 - lbox.x0) * k, (y0 - lbox.y0) * k, span * k, span * k, 0, 0, d, d); }
+  if (hard) pour(sharp, sharpBox);
+  else if (near) pour(lglass, lbox);
   else {
-    if (soft.naturalWidth) { const k = soft.naturalWidth / W; glassCtx.imageSmoothingEnabled = true; glassCtx.drawImage(soft, x0 * k, y0 * k, span * k, span * k, 0, 0, d, d); }
+    if (soft.naturalWidth) { glassCtx.imageSmoothingEnabled = true; pour(soft, { x0: 0, y0: 0, w: W, h: H }); }
     askLoupe(fx, fy, span);
   }
   loupe.lastChild.textContent = `${m * 100} %${hard || near ? "" : lwait ? " · loading…" : " · soft"}`;

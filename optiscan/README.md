@@ -57,11 +57,12 @@ flowchart TD
 |---|---|
 | `atomic.py` | Writes a file whole or not at all, through a temporary file and a rename. Used by the editor, the drivers and the picture files. |
 | `behind.py` | A thread that writes and logs the lines of a pass while the next ones are read, so a slow disk does not stall the USB. Used by `plustek/driver.py`. |
-| `dng.py` | Writes a frame as a DNG, with the settings as notes inside. Used by the editor's export. |
+| `dng.py` | Writes a frame as a DNG, the scan as it is or the finished picture with a profile that Lightroom shows it by, with the settings as notes inside. Used by the editor's export. |
 | `libusb.py` | Finds libusb 1.0 wherever the computer keeps it and gives pyusb its backend. |
 | `runlog.py` | Logs the USB transfers of a step in the format of the [usbtrace recordings](../tools/usbtrace/README.md). Used for the 135i, 8200i and 8300i, not for the 135. |
 | `stored.py` | Reads the raw files of a scan so that a file taken away by the system (iCloud) is an error, not a crash. |
 | `tiff.py` | Writes uncompressed 16-bit RGB TIFF row by row. Used by frame cutting, export and tools. |
+| `tiffpack.py` | Writes and reads a TIFF Pack: one TIFF with the finished picture first and other images and notes inside, deflated. Used by `app/scans/pack.py`. |
 
 ### `film/`
 
@@ -85,6 +86,7 @@ flowchart TD
 | `fill.py` | How much of the converter's range a pass used and whether it clipped. Shown in the editor as Scan quality; also used by `editor8200i.py`. |
 | `honeycomb.py` | The picture of a Frontier SP-500 from the shots of its sensor, and the light for a scan from the preview. Used by `sp500/`. |
 | `infrared.py` | Holds the `infrared.raw` format and turns an infrared pass into a mask of dust and scratches. |
+| `lights.py` | Highlights and Shadows: how light it is round every place of a frame, for printing the light or the dark places for themselves. Used by the editor. |
 | `merge.py` | Joins several passes of the same film, at different exposures, into one. Used by the editor; also runs on its own. |
 | `negative.py` | Colour negative to positive: film base, density, balance. Used by the editor and `tools/passes/positive.py`. |
 | `noise.py` | Signal to noise of a frame, from the samples of its pass. Used by the editor. |

@@ -8,8 +8,8 @@ import os
 import re
 from pathlib import Path
 
-from app.scanning import scanner
-from app.system import desktop, jsonfile
+from app.scanning import ahead, scanner
+from app.system import desktop, jsonfile, scanfolder
 from optiscan.film import frames
 from optiscan.picture import defects
 from optiscan.plustek.chip import session
@@ -18,10 +18,10 @@ MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", 
 STAMP = re.compile(r"^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(?:-(.+))?$")
 
 
-def scan_label(name: str, lines: int, width: int) -> str:
+def scan_label(name: str, lines: int, width: int, dpi: int | None = None) -> str:
     """What the list shows for a scan folder: the date and time of YYYYMMDD-HHMMSS[-suffix], the resolution along the holder
-    (from the line count), a wide pass and the suffix; a name that does not parse is shown as it is."""
-    dpi = next((d for d in session.PASS_DPIS if session.pass_lines(d) == lines), None)
+    (`dpi`, else from the line count), a wide pass and the suffix; a name that does not parse is shown as it is."""
+    dpi = dpi if isinstance(dpi, int) else next((d for d in session.PASS_DPIS if session.pass_lines(d) == lines), None)
     what = ["preview" if dpi == 300 else f"{dpi} dpi" if dpi else f"{lines} lines"]  # short: the list is as wide as the panel
     if width > defects.WIDTH and dpi != 7200:  # a scan at 7200 is always that wide
         what.append("10368 px")
@@ -34,8 +34,8 @@ def scan_label(name: str, lines: int, width: int) -> str:
 
 def link_inside(folder: Path) -> str | None:
     """The first link found in `folder`, as its path from there; None when it holds none. A scan folder may come from
-    someone else, and the editor reads and writes in it by fixed names (scan.json, edit.json, app-cache, dust-marks,
-    export): through a link under such a name it would hand out or overwrite a file that lies somewhere else. The
+    someone else, and the editor reads and writes in it by fixed names (scan.json, edit.json, OptiScan data,
+    Export): through a link under such a name it would hand out or overwrite a file that lies somewhere else. The
     editor and the scanner make no links themselves, so a scan of one's own never has one."""
     for at, folders, files in os.walk(folder):
         for name in sorted(folders + files):
@@ -62,16 +62,32 @@ def folder_bytes(folder: Path) -> int:
     return total
 
 
+PICTURES = (".tif", ".tiff", ".dng", ".jpg", ".jpeg")
+OWN_PICTURES = ("strip.tif",)  # what the command line writes beside a pass (optiscan/film/frames.py)
+
+
 def exports_inside(folder: Path, scans: Path) -> bool:
-    """Whether exported files lie in the scan's folder: the export/ folder beside the pass holds files, or a folder
-    the person chose for an export (the targets kept in the scans folder's editor.json) is inside it."""
+    """Whether exported files lie in the scan's folder: a folder in it that is not one of the working copies holds files (Export
+    beside the pass, export up to 0.3.6, or one the person made and chose for an export: the choice may be forgotten since), a picture
+    lies beside the pass, or a folder kept for exports in the scans folder's editor.json is inside it."""
     folder = folder.resolve()
-    for root, _, names in os.walk(folder / "export"):
-        if names:
-            return True
+    ours = (scanfolder.DATA, scanfolder.CACHE, scanfolder.DUST, ahead.FOLDER)
     try:
-        targets = jsonfile.read(scans / scanner.PREFS_FILE).get("export", {}).get("targets", [])
-        chosen = [t["folder"] for t in targets if isinstance(t, dict) and t.get("folder")]
+        within = [d for d in folder.iterdir() if not d.name.startswith(".")]
+    except OSError:
+        within = []
+    for d in within:
+        if d.is_file():
+            if d.suffix.lower() in PICTURES and d.name not in OWN_PICTURES:
+                return True
+        elif d.name not in ours:
+            for _, _, names in os.walk(d):
+                if any(not n.startswith(".") for n in names):  # the Finder leaves its .DS_Store in every folder it showed
+                    return True
+    try:
+        prefs = jsonfile.read(scans / scanner.PREFS_FILE)
+        told = [*prefs.get("export", {}).get("targets", []), *prefs.get("export_to", {}).get("films", {}).values()]
+        chosen = [t["folder"] for t in told if isinstance(t, dict) and t.get("folder")]
     except (OSError, ValueError, AttributeError, TypeError):
         chosen = []
     for text in chosen:
@@ -170,5 +186,9 @@ def scan_list(scans: Path) -> tuple:
         width = frames.pass_width(raw)
         lines = raw.stat().st_size // (width * 6)
         about = jsonfile.read(d / "scan.json")
-        out.append({"name": d.name, "lines": lines, "label": scan_label(d.name, lines, width), "mirror": bool(about.get("mirror")) if about else None})
+        came = about.get("pack") if isinstance(about.get("pack"), dict) else None  # one frame, opened from a TIFF Pack: the lines are no whole pass
+        label = scan_label(d.name, lines, width, jsonfile.read(d / "pass.json").get("dpi") if came else None)
+        if came:
+            label += " · TIFF Pack"
+        out.append({"name": d.name, "lines": lines, "label": label, "mirror": bool(about.get("mirror")) if about else None})
     return out, problem

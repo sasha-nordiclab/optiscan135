@@ -181,7 +181,7 @@ class TopBarTests(unittest.TestCase):
     def test_tabs_follow_the_work(self):
         """Scan, Cut table, Edit, Export: the order a film goes through; Dust before Export, a window of its own, always there (2026-12-13)."""
         nav = need(self, "tabs")
-        buttons = under(nav, "button")
+        buttons = [b for b in under(nav, "button") if "data-tab" in b.attrs]  # beside them stands Open a scan…, no window
         self.assertEqual([b.attrs.get("data-tab") for b in buttons], ["scan", "cut", "edit", "dust", "export"])
         self.assertEqual([b.text for b in buttons], ["Scan", "Cut", "Edit", "Dust", "Export"])
 
@@ -192,11 +192,11 @@ class ScannerPanelTests(unittest.TestCase):
         self.scanner = need(self, "scanner")
 
     def test_panel_is_an_aside_with_side_tabs(self):
-        """Scanner, Scans and Calibration are the side tabs of the left panel, in this order (Scans is back since 2026-12-24)."""
+        """Scanner and Calibration are the side tabs of the left panel (the scans made before have a window of their own since 2026-12-31)."""
         self.assertEqual(self.panel.tag, "aside")
         tabs = under(need(self, "side-tabs"), "button")
-        self.assertEqual([b.attrs.get("data-v") for b in tabs], ["scanner", "scans", "calibration"])
-        self.assertEqual([b.text for b in tabs], ["Scanner", "Scans", "Calibration"])
+        self.assertEqual([b.attrs.get("data-v") for b in tabs], ["scanner", "calibration"])
+        self.assertEqual([b.text for b in tabs], ["Scanner", "Calibration"])
         self.assertTrue(need(self, "side-tabs").inside(self.panel))
 
     def test_step_headings_in_order(self):
@@ -246,12 +246,45 @@ class ScannerPanelTests(unittest.TestCase):
 
     def test_the_film_of_the_open_scan_and_of_the_next_are_two_choices(self):
         edit = need(self, "scan-film")
-        self.assertTrue(edit.inside(need(self, "frame-section")))  # shown in the Edit window only
+        self.assertTrue(edit.inside(need(self, "film-section")))  # shown in the Edit window only
         self.assertEqual([b.attrs.get("data-v") for b in under(edit, "button")], ["colour", "bw", "positive"])
         main = SCRIPTS["main.js"]
         self.assertIn('"#film button").forEach((b) => (b.onclick = () => setFilm(b.dataset.v, true)))', main)
         self.assertIn('"#scan-film button").forEach((b) => (b.onclick = () => setFilm(b.dataset.v)))', main)
         self.assertIn('b.dataset.v === nextFilm)', main)
+
+    def test_the_film_can_be_named_beside_its_kind(self):
+        field, main = need(self, "film-name"), SCRIPTS["main.js"]
+        self.assertTrue(field.inside(need(self, "film-section")))
+        self.assertEqual((field.attrs.get("type"), field.attrs.get("maxlength")), ("text", "80"))  # filmname.MOST
+        self.assertIn('$("film-name").onchange = nameFilm;', main)
+        self.assertIn('fetch("/api/film-name"', main)
+
+    def test_what_is_folded_away_says_what_it_holds(self):
+        """Edit begins with the corrections alone; Detail, Curves and Film are folded, their headings say what is set in them."""
+        for i in ("detail-section", "film-section"):
+            self.assertIn("data-shut", need(self, i).attrs)
+        for i, section in (("detail-now", "detail-section"), ("curves-now", "steps-section"), ("film-now", "film-section")):
+            self.assertTrue(need(self, i).inside(need(self, section)))
+        js = SCRIPTS["main.js"]
+        self.assertIn("filmNow();", js.split("function showBw() {")[1].split("if (!bw) return;")[0])  # a change of the kind comes this way (filmTaken)
+
+    def test_another_scan_asked_for_in_edit_opens_in_edit(self):
+        """It opens in the window one is in; only a TIFF Pack asked for in Scan opens in Edit: there is nothing to scan of it."""
+        self.assertIn('$("film-scans").onclick = () => $("open-scan").click();', SCRIPTS["main.js"])
+        js = SCRIPTS["scanner.js"]
+        chosen, on = js[js.index("async function openChosen("):js.index('window.addEventListener("optiscan:scans"')].split("function goOn(")
+        self.assertNotIn("optiscan-tab", chosen)
+        self.assertIn("goOn();", chosen)
+        self.assertIn('if (tabNow() === "dust" || (pack && tabNow() === "scan")) sessionStorage.setItem("optiscan-tab", "edit");\n  location.reload();', on)
+        self.assertIn('["open-pack", "/api/open-pack", () => goOn(true)]', js)
+
+    def test_a_scan_can_be_opened_from_every_window(self):
+        """The list was a side tab of Scan, gone from sight once a scan was open (the author, 2026-12-31): now a button of the top bar, and no window hides it."""
+        self.assertTrue(need(self, "open-scan").inside(need(self, "tabs")))
+        self.assertNotIn("data-tab", need(self, "open-scan").attrs)
+        self.assertNotIn('querySelectorAll("button")', SCRIPTS["tabs.js"])  # it is no window: a press of it does not switch to one
+        self.assertNotRegex(read("style.css"), r"#open-scan[^{]*\{[^}]*display: none")
 
     def test_the_graphics_card_can_be_switched_off(self):
         """General: read by app/scans/dust.py as "graphics", on unless switched off, shown only where there is something to switch."""
@@ -356,20 +389,22 @@ class ScannerPanelTests(unittest.TestCase):
 
 class WordsTests(unittest.TestCase):
     def test_scan_tab_buttons_are_words(self):
-        """The buttons of the Scan tab's panels (scanner, scans, calibration) are words, not icons: the author could not
+        """The buttons of the Scan tab's panels (scanner, calibration) and of the window that opens scans are words, not icons: the author could not
         tell what the old icons did."""
-        for panel in ("scanner", "scans", "calibration"):
+        for panel in ("scanner", "open-ask", "calibration"):
             for n in under(need(self, panel), "button"):
                 self.assertNotIn("data-icon", n.attrs, f"#{panel}: {n.attrs.get('id') or n.text}")
                 self.assertTrue(n.text, f"#{panel}: a button without words: {n.attrs.get('id')}")
 
     def test_scans_made_before_can_be_opened(self):
-        """The Scans side tab has the list of scans; the corrections of the scan on screen are kept before another is opened."""
-        self.assertNotIn("hidden", need(self, "scans").attrs)
+        """The window "Open a scan" has the list of scans; the corrections of the scan on screen are kept before another is opened."""
+        self.assertEqual(need(self, "open-ask").tag, "dialog")
+        self.assertEqual(need(self, "scan-list").attrs.get("data-journal"), "no")  # the name of a scan is nobody's business but its owner's
         js = (STATIC / "scan/scanner.js").read_text(encoding="utf-8")
-        self.assertIn("openOnServer({ name: v })", js)
-        for i in ("scan-list", "open-scan", "open-folder"):
-            self.assertTrue(need(self, i).inside(need(self, "scans")))
+        self.assertIn("await openOnServer(s.path ? { path: s.path } : { name: s.name })", js)
+        self.assertIn('["open-pack", "/api/open-pack"', js)
+        for i in ("scan-list", "open-folder", "open-pack", "open-close", "open-error"):
+            self.assertTrue(need(self, i).inside(need(self, "open-ask")))
 
     def test_settings_window_has_a_fixed_size(self):
         """The Settings window keeps its size whichever page is shown, so that its header does not move, and never outgrows the
@@ -538,16 +573,41 @@ class EditAndExportControlsTests(unittest.TestCase):
             self.assertIn(f".no-{name} ", css)
         self.assertIn(".no-grain .slider:has(#grain)", css)
 
-    def test_the_colour_has_a_reset_of_its_own_under_its_steps(self):
-        """Reset frame takes every correction. This one stands in words under cyan, magenta and yellow, and goes with them for a black and white film."""
+    def test_the_colour_has_a_reset_of_its_own_above_its_steps(self):
+        """Reset frame takes every correction. This one stands in words above red, green and blue, and goes with them for a black and white film."""
         order = [n.attrs.get("id") for n in need(self, "frame-section").children if n.attrs.get("id")]
-        self.assertEqual(order[order.index("pack") + 1], "colour-row")
+        self.assertEqual(order[order.index("pack") - 1], "colour-row")
+        self.assertIn('const PULLS = ["Red", "Green", "Blue"];', SCRIPTS["main.js"])  # the names of the pictures round the middle, not of darkroom filters
         button = need(self, "reset-colour")
         self.assertTrue(button.inside(need(self, "colour-row")))
         self.assertNotIn("data-icon", button.attrs)
         self.assertIn(">Reset colour</button>", read("index.html"))
         self.assertIn("#app.bw #colour-row", read("style.css"))
         self.assertIn('action("reset-colour", "Reset colour"', SCRIPTS["main.js"])
+
+    def test_brightness_contrast_and_saturation_have_resets_of_their_own_beside_their_numbers(self):
+        """There only while there is something to put back; the place stays, so that nothing moves, and no hint shows over an empty one."""
+        self.assertIn("#frame-section :is(.resets, .slider) button:disabled { visibility: hidden; }", read("style.css"))
+        for script in ("tips.js", "actions.js"):
+            self.assertIn('getComputedStyle(el).visibility !== "hidden"', SCRIPTS[script])
+        for kind in ("brightness", "contrast", "saturation"):
+            row = next(n for n in need(self, "frame-section").children if need(self, kind).inside(n))
+            self.assertTrue(need(self, f"reset-{kind}").inside(row))
+            self.assertIn(f">Reset {kind}</button>", read("index.html"))
+            self.assertIn(f'action("reset-{kind}"', SCRIPTS["main.js"])
+
+    def test_the_steps_stand_in_one_order(self):
+        """20 first, to see where to go; the settings, the page and the server's list alike."""
+        from optiscan.picture import chain
+
+        js = SCRIPTS["main.js"]
+        steps = json.loads(re.search(r"const STEPS = (\[.*?\]);", js).group(1))
+        self.assertEqual(steps, list(chain.STEPS))
+        found = re.search(r'id="set-step">(.*?)</select>', read("index.html")).group(1)
+        self.assertEqual([float(v) for v in re.findall(r"<option>([\d.]+)</option>", found)], steps)
+        self.assertIn('pref("step", 20)', SCRIPTS["settings.js"])
+        self.assertIn('pref("narrow", true) !== false', js)
+        self.assertIn('pref("narrow", true) !== false', SCRIPTS["settings.js"])
 
     def test_a_double_click_puts_a_slider_back_to_its_default(self):
         """Every slider of Edit, on its whole row; the hint says so. The default is the one Reset frame uses (clean of ring.js)."""
@@ -564,6 +624,10 @@ class EditAndExportControlsTests(unittest.TestCase):
         self.assertNotIn("no-dust", js + css)
         for word in ('id="repair"', 'data-kind="dust"', 'data-kind="scratch"', 'id="erase"', 'id="undo"', "marks/"):
             self.assertIn(word, page)
+        self.assertIn(">Erase mark</button>", page)  # "Erase" alone reads as "erase from the picture"
+        for word in ('id="object"', 'id="remove"', 'id="tool"', "#remove-row[hidden] { display: none; }"):  # Remove object; without the rule .row shows the hidden row
+            self.assertIn(word, page)
+        self.assertNotIn('data-kind="area"', page)  # it marked a part as looked through, for the samples of the finder: nothing read it any more
         for word in ("Find dust", "Take all", "found/", "find/", "samples", "Sensitivity", "Rings", "finder"):
             self.assertNotIn(word, page)
 
@@ -654,7 +718,7 @@ class EditAndExportControlsTests(unittest.TestCase):
         self.assertIn("kept.infrared_bw", page)
 
     def test_the_cut_panel_says_what_is_there_and_what_the_mouse_does(self):
-        """Frames (how many, Auto crop, Find again, Trim), the chosen frame (its size, the turns, Remove) and a list
+        """Frames (how many, Without crop, Auto crop, Trim), the chosen frame (its size, the turns, Remove) and a list
         of what the mouse does on the pass."""
         for i in ("cut-count", "cut-auto", "cut-reset", "cut-trim", "cut-note", "cut-chosen", "turn-left", "turn-right", "cut-remove", "cut-help"):
             need(self, i)
@@ -688,6 +752,20 @@ class EditAndExportControlsTests(unittest.TestCase):
         self.assertIn("plan.holder", js)
         self.assertEqual(need(self, "sc-frames-note").attrs.get("data-fit"), "elide")
 
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_what_a_click_does_is_said_also_at_the_end_of_the_scale(self):
+        """In the shadows, mids and highs a colour ends at 60: the line above the pictures then does not promise a step."""
+        code = """import { clean, geometry, stepText, wheelSide } from %s;
+const red = { name: "redder", cmy: [1, 0, 0], brightness: 0, contrast: 0 }, s = clean({}); s.ranges.shadows.cmy = [60, 0, 0];
+const side = (W, H, dw, dh) => { const g = geometry(W, H, dw, dh, true, 6, [0.5, 0.5, 1], "whole", "large"), w = wheelSide(g); return [w, W - 10 - w >= g.sc[0] + g.hw || H - 6 - w >= g.sc[1] + g.hh]; };
+console.log(JSON.stringify([stepText(s, red, 20, "all"), stepText(s, red, 20, "shadows"), stepText(clean({}), red, 20, "shadows"), side(1160, 740, 2, 3), side(1160, 740, 3, 2), side(580, 480, 3, 2)]));"""
+        out = subprocess.run(["node", "--input-type=module", "-e", code % json.dumps((STATIC / "edit" / "ring.js").as_uri())], capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        *said, tall, wide, small = json.loads(out.stdout)
+        self.assertEqual(said, ["Redder by 20", "Redder in the shadows: as far as it goes", "Redder by 20 in the shadows"])
+        self.assertEqual(tall, [140, True])  # beside a tall frame, and under a wide one no larger than the room there
+        self.assertTrue(96 <= wide[0] <= 140 and 96 <= small[0] <= 140, (wide, small))
+
     def test_the_tiles_are_drawn_with_the_settings_a_click_gives(self):
         """A tile is drawn as look(sectorSettings(cur(), ...)), the settings a click on it gives (main.js `pick`), not
         from settings that went through look() already: on a slide look() divides the contrast, and twice made the
@@ -715,9 +793,82 @@ class EditAndExportControlsTests(unittest.TestCase):
         def table(name):
             return dict((k or q, v) for q, k, v in re.findall(r'(?:"([\w-]+)"|(\w+)): "([^"]*)"', re.search(rf"const {name} = \{{(.*?)\}}", js, re.S)[1]))
 
-        self.assertEqual(table("SUB"), exports.EXPORT_FOLDERS)
         self.assertEqual(table("EXT"), {k: exports.EXPORT_EXT.get(k, "jpg") for k in exports.EXPORT_FOLDERS})
         self.assertEqual((set(table("FORMATS")), set(table("SHORT"))), (set(exports.EXPORT_FOLDERS),) * 2)
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_a_dng_holds_the_scan_until_the_finished_picture_is_chosen(self):
+        js = SCRIPTS["export.js"]
+        code = "let scan = null;\n" + js[js.index("const FORMATS = "):js.index("let scan = null;")] + js[js.index("const isTiff = "):js.index("const keep = ")] + """
+const out = [];
+for (const held of [undefined, "scan", "developed", "other"]) out.push(options({ format: "dng", holds: held }).holds);
+out.push(options({ format: "jpeg" }).holds ?? null);
+console.log(JSON.stringify(out));
+"""
+        done = subprocess.run(["node", "--input-type=module", "-"], input=code, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual((done.stderr, json.loads(done.stdout or "[]")), ("", ["scan", "scan", "developed", "scan", None]))
+
+    @unittest.skipUnless(shutil.which("node"), "node is not installed")
+    def test_the_export_asks_for_the_folder_once_for_a_film(self):
+        """Nothing is written before the person said where to; a folder of another film, or one kept by 0.3.6, is never used by itself."""
+        js = SCRIPTS["export.js"]
+        body = js[js.index("const $ = "):js.index("function drawTargets()")] + js[js.index("const plural = "):js.index("window.optiscanExport = ")]
+        code = """
+const nodes = {}, sent = []; let picks = [], gone = [], kept = { export: { targets: [{ on: true, format: "jpeg", folder: "/old", folderText: "~/old" }, { on: true, format: "dng" }] } };
+const node = () => ({ open: false, heard: [], textContent: "", addEventListener(k, f) { this.heard.push(f); }, showModal() { this.open = true; act.shift()?.(); },
+  close() { this.open = false; for (const f of this.heard.splice(0)) f(); }, focus() {}, querySelector: () => ({}) });
+globalThis.document = { getElementById: (id) => nodes[id] ??= node() };
+globalThis.window = {};
+const pref = (k, other) => kept[k] ?? other, setPref = (k, v) => { kept[k] = v; }, count = () => drawWhere(), note = () => {}, lastPart = (path) => path.split("/").pop();
+let now = { ready: true, name: "b", path: "/scans/b", film_of: "a", frames: [1, 2] }, act = [];
+globalThis.fetch = async (url, o) => {
+  const body = o?.body && JSON.parse(o.body);
+  if (url === "/api/scan") return { ok: true, json: async () => now };
+  if (url === "/api/export-folder") return { ok: true, status: 200, json: async () => picks.shift() };
+  if (o?.method === "POST") {
+    sent.push([url, body.targets.map((t) => t.folder ?? null)]);
+    const lost = gone.shift();
+    return { ok: !lost, status: lost ? 400 : 200, json: async () => (lost ? { error: "not there", gone: true } : { seconds: 1, results: body.targets.map(() => ({ files: ["f"] })) }) };
+  }
+  return { ok: true, json: async () => ({ running: false }) };
+};
+""" + body + """
+const out = {}, press = (id) => () => $(id).onclick();
+act = [press("ex-ask-cancel")]; await run([1]); out.cancelled = [sent.length, $("saved").textContent];
+picks = [{ cancelled: true }, { path: "/pics", text: "~/pics" }];
+act = [async () => { await $("ex-ask-choose").onclick(); await new Promise((r) => setTimeout(r, 5)); out.open = whereAsk.open; $("ex-ask-choose").onclick(); }];
+await run([1]); out.chosen = sent.splice(0);
+now = { ...now, name: "c", path: "/scans/c" }; await run([1]); out.same = sent.splice(0);  // another scan of the film: not asked
+now = { ...now, name: "d", path: "/scans/d", film_of: "d" }; act = [press("ex-ask-beside")]; await run([1]); out.other = sent.splice(0);
+now = { ...now, name: "c", path: "/scans/c", film_of: "a" }; gone = [true]; act = [() => { out.why = $("ex-ask-error").textContent; out.again = $("ex-ask-last-row").hidden; $("ex-ask-beside").onclick(); }];
+await run([1]); out.gone = sent.splice(0);
+kept.export_to.films["/scans/z"] = { folder: "/pics/two", text: "~/pics/two" }; now = { ...now, name: "e", path: "/scans/e", film_of: "e" };
+act = [() => { out.last = [$("ex-ask-last-row").hidden, $("ex-ask-last").textContent]; $("ex-ask-last").onclick(); }]; await run([1]); out.last.push(sent.splice(0), $("saved").textContent);
+delete kept.export_to.films["/scans/z"]; delete kept.export_to.films["/scans/e"];
+out.kept = kept.export_to.films;
+console.log(JSON.stringify(out));
+"""
+        done = subprocess.run(["node", "--input-type=module", "-"], input=code, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(done.stderr, "")
+        got = json.loads(done.stdout)
+        self.assertEqual(got["cancelled"], [0, "Not exported: no folder was chosen."])
+        self.assertTrue(got["open"])  # the dialog of the system closed without a folder: the question stands
+        self.assertEqual(got["chosen"], [["/api/export?scan=b", ["/pics", "/pics"]]])
+        self.assertEqual(got["same"], [["/api/export?scan=c", ["/pics", "/pics"]]])
+        self.assertEqual(got["other"], [["/api/export?scan=d", [None, None]]])
+        self.assertEqual((got["why"], got["gone"]), ("not there", [["/api/export?scan=c", ["/pics", "/pics"]], ["/api/export?scan=c", [None, None]]]))
+        self.assertTrue(got["again"])  # the folder that is gone is not offered
+        self.assertEqual(got["last"], [False, "Into two again", [["/api/export?scan=e", ["/pics/two", "/pics/two"]]], "Exported: 2 files into two"])  # by one press, never by itself
+        self.assertEqual(got["kept"], {"/scans/d": {"beside": True}, "/scans/a": {"beside": True}})
+
+    def test_the_question_of_the_folder_lies_over_every_window(self):
+        """Edit's "Export this frame" asks it too: it is a dialog of the page, not a part of the Export window."""
+        ask = need(self, "ex-ask")
+        self.assertEqual(ask.tag, "dialog")
+        self.assertFalse(ask.inside(need(self, "app")))
+        for i in ("ex-ask-choose", "ex-ask-beside", "ex-ask-cancel"):
+            self.assertTrue(need(self, i).inside(ask), i)
+        in_order(self, [need(self, "ex-where"), need(self, "ex-go")], "the folder, Export")
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_closing_waits_for_an_export(self):
@@ -799,13 +950,13 @@ console.log(JSON.stringify([true, false].map((by_hand) => ["scan", "prepare", "f
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_no_cell_lies_over_another_or_outside(self):
-        """ring.js geometry(), the two layouts of tiles: wide, tall, square and long frames, six and eight sectors, a small
+        """ring.js geometry(), the two layouts of tiles: wide, tall, square and long frames, six and four sectors, a small
         and a large window. The cells do not overlap, stay in the free area, a point in the middle of each is found in it,
         and in "large" the middle one is the largest."""
         code = SCRIPTS["ring.js"] + """
 const out = [];
 for (const [W, H] of [[680, 520], [1040, 790], [1900, 1300]]) for (const [dw, dh] of [[3, 2], [2, 3], [1, 1], [3, 1], [1, 3]])
-  for (const n of [6, 8]) for (const layout of ["large", "tiles"]) for (const view of ["whole", "zoom"]) {
+  for (const n of [6, 4]) for (const layout of ["large", "tiles"]) for (const view of ["whole", "zoom"]) {
     const g = geometry(W, H, dw * 900, dh * 900, true, n, [0.5, 0.5, 0.4], view, layout), name = [W, H, dw, dh, n, layout, view].join(" ");
     const box = [[0, 0, g.tw, g.th], ...g.off.map((o) => [o[0], o[1], g.sw, g.sh])];
     box.forEach((a, i) => {
@@ -842,7 +993,7 @@ console.log(JSON.stringify(out));
         js = SCRIPTS["main.js"]
         keys = js[js.index("function buildKeys()"):]
         keys = keys[:keys.index("\n}\n")]
-        self.assertIn("const here = (f) => () => { if (!hidden()) f(); };", keys)
+        self.assertIn("const here = (f) => () => { if (!hidden() && cur()) f(); };", keys)
         for name in ("plain", "before", "fit", "cells", "layout", "mode"):
             line = next(v for v in keys.splitlines() if f'action("{name}"' in v)
             self.assertIn("here(", line, name)
@@ -872,8 +1023,8 @@ console.log(JSON.stringify(out));
         """The page shows the old frames until the new scan's first are here: a correction made then was written to the
         new scan's frame of the same number (2026-12-22)."""
         js, scan = SCRIPTS["main.js"], SCRIPTS["scanner.js"]
-        self.assertIn("function changed(flush = false) {\n  if (between) return;", js)
-        self.assertIn("if (state.scan) apart(true);", js)
+        self.assertIn("function changed(flush = false) {\n  if (between || !cur()) return;", js)
+        self.assertIn("if (again) apart(true);", js)
         self.assertIn('addEventListener("optiscan:opening"', js)
         self.assertIn("settings?scan=${encodeURIComponent(open.name)}", js)  # and the server refuses it (test_cut.py)
         body = scan[scan.index("async function openOnServer("):]
@@ -891,7 +1042,7 @@ const $ = (id) => (notes[id] ??= { textContent: "" });
 let ready = true, page = 6, server = 6, selected = -1, cut = {}, layer = {};
 let boxes = Array.from({ length: 6 }, (_, i) => ({ x0: i * 100, x1: i * 100 + 90, y0: 0, y1: 9, from: i + 1 }));
 const problems = () => new Set(boxes.some((b) => b.bad) ? [0] : []);
-const numbers = () => boxes.map((b, i) => i + 1), draw = () => {}, setPref = () => {}, setBoxes = () => {};
+const numbers = () => boxes.map((b, i) => i + 1), draw = () => {}, setPref = () => {}, setBoxes = () => {}, remind = () => {};
 class CustomEvent { constructor(type, o) { this.type = type; this.detail = o?.detail; } }
 globalThis.Event = class { constructor(type) { this.type = type; } };
 globalThis.document = { querySelectorAll: () => ({ length: page }), querySelector: () => null };
@@ -1291,6 +1442,12 @@ class OtherModelsTests(unittest.TestCase):
         out = subprocess.run(["node", "-e", run, asked], capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertEqual(json.loads(out.stdout), [f"Sharpness: {said}" for _, _, said in lines])
+
+    def test_a_moved_detail_slider_shows_its_work_at_once(self):
+        """The canvas shows no detail work: a slider moved with nothing to be seen looked broken (2026-12-30)."""
+        js = SCRIPTS["main.js"]
+        self.assertIn('if (DETAIL.includes(k) && state.dprev === "off" && !state.scan?.preview) state.dprev = "100";', js)
+        self.assertIn("  state.view = v;\n  offDetail();\n", js)  # the button of the whole frame goes back from there
 
     def test_the_note_of_the_films_base_is_quiet_and_in_edit_only(self):
         note, js = need(self, "base-note"), SCRIPTS["main.js"]

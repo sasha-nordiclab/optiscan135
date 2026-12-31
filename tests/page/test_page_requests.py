@@ -129,7 +129,7 @@ console.log(JSON.stringify([asked.length, [1, 2, 3].map((n) => state.settings[n]
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
 class TheColourAlone(unittest.TestCase):
     def pressed(self, code):
-        return run(self, "import { clean, hasColour, withoutColour, RANGES } from " + json.dumps((STATIC / "edit/ring.js").as_uri()) + ";", CLOCK, """
+        return run(self, "import { clean, hasBrightness, hasColour, hasContrast, hasSaturation, placeOf, RANGES, withoutBrightness, withoutColour, withoutContrast, withoutSaturation } from " + json.dumps((STATIC / "edit/ring.js").as_uri()) + ";", CLOCK, """
 const bw = false, state = { frame: 1, scan: { name: "a", frames: [{ number: 1 }, { number: 2 }] }, settings: {} };
 const CURVE = [[0, 0], [0.5, 0.6], [1, 1]], RANGE = (cmy, brightness) => ({ cmy, brightness });
 state.settings[1] = clean({ cmy: [0, 10, 4], brightness: 7, contrast: 2.1, saturation: 1.2, sharpen: 30, grain: -5, microcontrast: 12, rotation: 90, patch: [0.4, 0.6, 0.5],
@@ -138,10 +138,10 @@ state.settings[2] = clean({ cmy: [5, 0, 0] });
 const cur = () => state.settings[state.frame], dirty = new Set(), onlyPlace = new Set(), detailView = { request() {} };
 let undo = null, between = false, saveTimer = 0, copiedLast = "";
 const updateUi = () => {}, requestRedraw = updateUi, save = updateUi, same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const press = () => $("reset-colour").onclick(), before = structuredClone(state.settings);
+const press = (kind = "colour") => $(`reset-${kind}`).onclick(), before = structuredClone(state.settings);
 """, part("main.js", "function undoLast(", "// Moving and zooming"), part("main.js", "function changed(", "// `dirty` is emptied"),
-                   part("main.js", "const inPlace =", "function learnedText("), part("main.js", "function resetTo(", "let away = false"),
-                   part("main.js", '$("reset-colour").onclick', 'document.querySelectorAll("#learned-seg'), code)
+                   part("main.js", "const inPlace =", "function learnedText("), part("main.js", "const ways =", "function setStep("), part("main.js", "function resetTo(", "let away = false"),
+                   part("main.js", "const RESETS =", "function updateUi("), part("main.js", "for (const [kind, [has, without]]", 'document.querySelectorAll("#learned-seg'), code)
 
     def test_only_the_colour_goes_and_a_second_click_brings_it_back(self):
         got = self.pressed("""
@@ -160,6 +160,157 @@ said.push(undo, [...dirty], cur().brightness, hasColour(cur()));
 cur().ranges.mids.cmy = [0, 2, 0]; changed(); press(); said.push(cur().ranges.mids.cmy);  // colour in the mids alone, 0 at the three steps
 console.log(JSON.stringify(said));""")
         self.assertEqual(got, [None, None, [], 9, False, [0, 0, 0]])
+
+    def test_brightness_and_contrast_alone(self):
+        """The brightness of the three ranges goes with it; what the other reset is of stays, and a second click takes each back."""
+        got = self.pressed("""
+press("brightness"); let s = cur(); const said = [[s.brightness, RANGES.map((r) => s.ranges[r].brightness), s.contrast, s.cmy, s.ranges.highs.cmy]];
+press("brightness"); said.push(same(state.settings, before));
+press("contrast"); s = cur(); said.push([s.contrast, s.brightness, s.ranges.highs.brightness], hasContrast(s));
+press("contrast"); said.push(same(state.settings, before));
+press("saturation"); s = cur(); said.push([s.saturation, s.contrast]); press("saturation"); said.push(same(state.settings, before));
+console.log(JSON.stringify(said));""")
+        self.assertEqual(got, [[0, [0, 0, 0], 2.1, [0, 10, 4], [0, -4, 1]], True, [1.8, 7, -6], False, True, [1, 2.1], True])
+
+    def test_the_step_goes_back_with_the_reset(self):
+        """A reset begins the step anew; Undo reset brings back the one the frame had come down to."""
+        got = self.pressed("""
+ways["1 colour"] = { step: 5, been: new Set() }; ways["1 tone"] = { step: 10, been: new Set() }; const said = [];
+press(); said.push(ways["1 colour"] === undefined, ways["1 tone"].step); press(); said.push(ways["1 colour"].step);
+press("brightness"); said.push(ways["1 colour"].step, ways["1 tone"] === undefined); press("brightness"); said.push(ways["1 tone"].step);
+console.log(JSON.stringify(said));""")
+        self.assertEqual(got, [True, 10, 5, 5, True, 10])
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class TheStep(unittest.TestCase):
+    """The step of the corrections (main.js): 20 at first in every frame, the next smaller one when a frame comes back to where it has been."""
+
+    def went(self, code, prefs="{}"):
+        return run(self, "import { clean, placeOf, sectorSettings } from " + json.dumps((STATIC / "edit/ring.js").as_uri()) + ";", CLOCK, f"""
+const STEPS = [20, 10, 5, 2.5], prefs = {prefs}, pref = (k, other) => (k in prefs ? prefs[k] : other);
+const state = {{ frame: 1, mode: "tone", step: 20, range: "all", scan: {{ ready: true }}, settings: {{ 1: clean({{}}), 2: clean({{}}) }} }};
+const cur = () => state.settings[state.frame], between = false, requestRedraw = () => {{}};
+const updateUi = () => {{ if (narrows()) state.step = way().step; }}, changed = () => {{ state.settings[state.frame] = clean(cur()); updateUi(); }};
+$("step").classList.remove = () => {{}};
+const LIGHTER = {{ cmy: [0, 0, 0], brightness: 1, contrast: 0 }}, DARKER = {{ cmy: [0, 0, 0], brightness: -1, contrast: 0 }}, MORE = {{ cmy: [0, 0, 0], brightness: 0, contrast: 1 }};
+const go = (...ways) => ways.map((sector) => {{ correct(sectorSettings(cur(), sector, state.step)); return [state.step, cur().brightness]; }});
+""", part("main.js", "const startStep =", 'window.addEventListener("optiscan:steps"'), code)
+
+    def test_there_and_back_halves_it_down_to_the_smallest(self):
+        got = self.went("""
+const said = [go(LIGHTER, DARKER, LIGHTER, DARKER, LIGHTER, DARKER, LIGHTER, DARKER)];
+console.log(JSON.stringify(said));""")
+        self.assertEqual(got, [[[20, 20], [10, 0], [10, 10], [5, 0], [5, 5], [2.5, 0], [2.5, 2.5], [2.5, 0]]])
+
+    def test_on_and_on_one_way_keeps_it(self):
+        got = self.went("console.log(JSON.stringify([go(LIGHTER, LIGHTER, MORE, LIGHTER, LIGHTER), cur().contrast]));")
+        self.assertEqual(got, [[[20, 20], [20, 40], [20, 40], [20, 60], [20, 60]], 2.2])  # the last one at the end of the scale: nothing done
+
+    def test_each_frame_and_each_kind_has_its_own(self):
+        got = self.went("""
+go(LIGHTER, DARKER); const said = [state.step];
+state.mode = "colour"; updateUi(); said.push(state.step);
+state.frame = 2; state.mode = "tone"; updateUi(); said.push(state.step);
+state.frame = 1; updateUi(); said.push(state.step);
+setStep(5); go(LIGHTER); said.push(state.step); go(DARKER); said.push(state.step);  // one chosen by hand begins from there
+beginAnew("1 tone"); updateUi(); said.push(state.step);
+console.log(JSON.stringify(said));""")
+        self.assertEqual(got, [10, 20, 20, 10, 5, 2.5, 20])
+
+    def test_switched_off_it_is_one_step_for_all(self):
+        got = self.went("""
+go(LIGHTER, DARKER, LIGHTER, DARKER); const said = [state.step];
+setStep(5); state.frame = 2; updateUi(); said.push(state.step);
+console.log(JSON.stringify(said));""", '{ "narrow": false }')
+        self.assertEqual(got, [20, 5])
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class NoScan(unittest.TestCase):
+    """Edit with no scan open (2026-12-30: a press of Step ended in a page error in the author's window)."""
+
+    def test_the_controls_do_nothing_and_do_not_fail(self):
+        got = run(self, "import { clean } from " + json.dumps((STATIC / "edit/ring.js").as_uri()) + ";", CLOCK, """
+const STEPS = [20, 10, 5, 2.5], pref = (k, other) => other;
+const state = { frame: 1, mode: "colour", step: 20, scan: null, settings: {} }, cur = () => state.settings[state.frame];
+let undo = null, saveTimer = 0;
+const dirty = new Set(), save = () => {}, requestRedraw = save, drawLearned = save;
+""", part("main.js", "const startStep =", "// The frame with a correction by the step"), part("main.js", "const onlyPlace =", "let saving ="),
+                  part("main.js", "function resetTo(", "let away ="), part("main.js", "const inPlace =", "function learnedText("), part("main.js", "function updateUi(", "$(\"frame-title\")") + "}",
+                  part("main.js", "for (const [id, by] of [[\"rot-left\"", "// The second click"), """
+setStep(5); changed(); moved(); resetTo({}); $("rot-left").onclick(); $("rot-right").onclick(); updateUi();
+console.log(JSON.stringify([state.step, state.settings, dirty.size, timers.length]));""")
+        self.assertEqual(got, [5, {}, 0, 0])
+
+    def test_the_windows_say_where_to_begin(self):
+        html, css = (STATIC / "index.html").read_text(encoding="utf-8"), (STATIC / "shared/style.css").read_text(encoding="utf-8")
+        self.assertIn('<div id="app" class="tab-scan empty">', html)  # until the first frame is there (openScan)
+        self.assertIn('id="no-scan-open"', html)
+        self.assertIn("#app.no-scan:is(.tab-cut, .tab-edit) #no-scan {", css)
+        self.assertIn('$("app").classList.remove("empty")', part("main.js", "async function openScan(", "let opening ="))
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class Opening(unittest.TestCase):
+    """The card "Opening the scan" (opening.js): from the press of Open, over the loading of the page anew, to the first frame."""
+
+    def test_it_stands_until_the_first_frame_and_says_how_far_it_is(self):
+        code = part("opening.js", "const KEY", "if (sessionStorage.getItem(KEY)").replace("export ", "")
+        last = part("opening.js", "if (sessionStorage.getItem(KEY)", "  // the page loads for it")
+        got = run(self, """
+const kept = {}, sessionStorage = { getItem: (k) => kept[k] ?? null, setItem: (k, v) => { kept[k] = v; }, removeItem: (k) => { delete kept[k]; } };
+const parts = {}, page = () => ({ hidden: true, has: new Set(), classList: { add(c) { node.has.add(c); }, remove(c) { node.has.delete(c); } }, querySelector: (k) => (parts[k] ??= { textContent: "", removeAttribute(a) { delete this[a]; } }) });
+let node = page(); const document = { getElementById: () => node };""", code, """
+const seen = [], see = () => seen.push([card.hidden, card.has.has("asked"), parts[".which"]?.textContent ?? "", parts.progress?.value ?? null, parts[".what"]?.textContent ?? ""]);
+openingAsked("30 Dec"); see();
+card.hidden = true; card.has.clear();  // the page is loaded anew
+""", last, """
+see(); openingAt({ stage: "preview of frame 13", done: 12, total: 26 }); see(); openingAt({ stage: "statistics", done: 25, total: 26 }); see(); openingOver(); see();
+console.log(JSON.stringify([seen, kept]));""")
+        self.assertEqual(got, [[[False, True, "30 Dec", None, "Reading the scan"], [False, True, "30 Dec", None, "Reading the scan"], [False, True, "30 Dec", 12, "Developing frame 13 of 25"],
+                                [False, True, "30 Dec", 25, "Measuring the colours of the film"], [True, False, "30 Dec", 25, "Measuring the colours of the film"]], {}])
+
+    def test_every_way_out_of_the_opening_takes_it_away(self):
+        page = part("main.js", "async function openScan(", "let opening =")
+        for line in ('if (none) { openingOver();', 'busy(""); openingOver();', "first.then(openingOver, openingOver)", "if (!first) { openingOver();"):
+            self.assertIn(line, page)
+        press = part("scanner.js", "async function openChosen(", "function goOn(")
+        self.assertLess(press.index("openingAsked("), press.index("await openOnServer("))  # at the press, before the server has answered
+        self.assertIn("openingOver();", press[press.index("status >= 400"):])
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class CutLoupe(unittest.TestCase):
+    """The loupe of the Cut table over the edge of a frame (2026-12-30: it fell back to the blurred picture there)."""
+
+    def glass(self, x: float, y: float, sharp: bool = True):
+        return run(self, f"const pointer = {{ x: {x}, y: {y} }}, sharp = {{ hidden: {str(not sharp).lower()}, complete: true, naturalWidth: 1000, naturalHeight: 700 }};", """
+const drawn = [], asked = [], LOUPE = 300, stage = { getBoundingClientRect: () => ({ left: 0, top: 0, right: 1000, bottom: 700, width: 1000, height: 700 }) }, view = stage;
+const glassCtx = { fillRect() {}, drawImage: (img, ...at) => drawn.push([img === sharp ? "sharp" : "soft", ...at.map((v) => Math.round(v * 100) / 100)]) };
+const full = [5000, 3500], frame = 1, stamp = 1, drag = null, loupeSw = { on: true }, loupe = { lastChild: {}, style: {} }, glass = {}, soft = { naturalWidth: 1000, naturalHeight: 350 };
+const sharpBox = { frame: 1, stamp: 1, x0: 0, y0: 0, w: 5000, h: 3500 }, lbox = null, lglass = {}, lwait = false;
+const shown = () => true, dpr = () => 1, loupeMag = () => 1, askLoupe = (...a) => asked.push(a), loupeSpot = () => [0, 0];
+""", part("cutview.js", "function paintLoupe()", 'view.addEventListener("pointermove"'), "paintLoupe(); console.log(JSON.stringify([drawn, asked.length, loupe.lastChild.textContent]));")
+
+    def test_the_edge_is_as_sharp_as_the_middle(self):
+        # a corner of the frame under the pointer: a quarter of the glass shows it, at the scale of the middle (a pixel of the frame a pixel of the glass)
+        self.assertEqual(self.glass(0, 0), [[["sharp", 0, 0, 30, 30, 150, 150, 150, 150]], 0, "100 %"])
+        self.assertEqual(self.glass(500, 350), [[["sharp", 470, 320, 60, 60, 0, 0, 300, 300]], 0, "100 %"])
+
+    def test_the_blurred_picture_keeps_the_proportions_of_the_frame(self):
+        drawn, asked, _ = self.glass(500, 350, sharp=False)
+        self.assertEqual((drawn, asked), ([["soft", 470, 160, 60, 30, 0, 0, 300, 300]], 1))
+
+
+class CutTable(unittest.TestCase):
+    def test_nothing_is_laid_over_the_picture_of_a_frame(self):
+        css = (STATIC / "shared/style.css").read_text(encoding="utf-8")
+        for box in (".cut-box.on {", ".cut-box.bad {"):
+            self.assertNotIn("background", css[css.index(box):css.index("}", css.index(box))])
+
+    def test_it_opens_on_the_chosen_frame(self):
+        self.assertIn('(layer?.querySelector(".cut-box.on") ?? layer?.querySelector(".cut-box"))?.scrollIntoView(', (STATIC / "cut/cut.js").read_text(encoding="utf-8"))  # one selector for both gave the first box
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
@@ -251,12 +402,12 @@ console.log(JSON.stringify([locked, showed, note]));""")
         """Whole and Mark show the repaired frame where they stand, its marks out of the way; a view that is chosen is as ever."""
         got = run(self, CLOCK, """
 const API = "/api/dust/", app = {}, old = {}, late = {}, picture = "developed", moves = [];
-let opening = 1, sending = null, frame = 1, note = "", marks = [old], mended = [1], mendedMarks = new Set([old]), review = [], repaired = null, repairedInfo = null, repairedOf = null, mode = "", fresh = false, ti = 2, aDown = false, hDown = false;
+let opening = 1, sending = null, frame = 1, note = "", marks = [old], mended = [1], mendedMarks = new Set([old]), review = [], repaired = null, repairedInfo = null, repairedOf = null, removed = new Set(), mode = "", fresh = false, ti = 2, aDown = false, hDown = false;
 const get = async () => ({ review: [], repaired: { current: true } }), load = async () => "repaired", draw = () => {}, show = draw, fit = () => moves.push("fit"), showPiece = () => moves.push("piece");
 const pieces = () => [], marked = () => false, verdict = marked, checked = [];
 const seen = () => { const stroke = null, shown = picture, pieced = [], done = marked; """ + "\n".join([part("dust.html", "  const after = ", ", pieced = "), ";", part("dust.html", "  const seen = marks", "\n  if (seen.length)")]) + """
   return [after ? "repaired" : shown, seen.length]; };
-""", part("dust.html", "function setMode(m)", "\nfunction go(d)"), part("dust.html", "async function shown(n)", "\n// What became"), """
+""", part("dust.html", "function setMode(m)", "\nfunction go(d)"), part("dust.html", "const takenOut =", "\n// What became"), part("dust.html", "const inRepair =", "\n"), """
 const out = {};
 for (const m of ["whole", "mark", "check"]) {
   mode = m; fresh = false; repaired = null; marks = [old]; moves.length = 0;
@@ -267,6 +418,31 @@ mode = "whole"; await shown(1); setMode("whole"); out.chosen = [mode, ...seen()]
 console.log(JSON.stringify(out));""")
         self.assertEqual(got, {"whole": ["whole", 2, 0, "repaired", 1], "mark": ["mark", 2, 0, "repaired", 1], "check": ["check", 2, 0, "repaired", 1],
                                "chosen": ["whole", "developed", 2]})
+
+    def test_a_large_thing_is_drawn_round_and_taken_out_in_one_step(self):
+        """A line that comes back to its start goes round a thing. However many strokes a thing took, Undo brings it back at once, and the dust marked between them stays."""
+        got = run(self, """
+const devicePixelRatio = 1, zoom = 0.2, draw = () => {}, save = draw;
+let marks = [], checked = [], review = [], repairedOf = null, removed = new Set(), note = "said", history = [], undone = [];
+const line = (r, ...points) => ({ kind: "object", r, points });
+""", part("dust.html", "function closed(m)", "\nfunction rub(p)"), part("dust.html", "function inside(p, x, y)", "\nfunction near("),
+                  part("dust.html", "function undo()", "\nfunction redo()"), part("dust.html", "const inRepair =", "\nlet said"), part("dust.html", "function asOne()", "\nfunction remove()"), """
+const round = Array.from({ length: 41 }, (_, i) => [1000 + 400 * Math.cos(i / 20 * Math.PI), 1000 + 400 * Math.sin(i / 20 * Math.PI)]);
+const said = [closed(line(20, ...round)), closed(line(20, ...round.slice(0, 30))), closed(line(20, [5, 5])), closed(line(20, [0, 0], [30, 0], [0, 0])), inside(round, 1000, 1000), inside(round, 1500, 1000)];
+const add = (m) => { history.push([marks, checked, review]); marks = marks.concat([m]); };
+const speck = { kind: "dust", r: 6, points: [[1, 1]] }, before = { kind: "dust", r: 6, points: [[2, 2]] };
+add(before); add(line(20, [10, 10], [90, 10])); add(speck); add(line(20, [10, 40], [90, 40]));
+asOne(); undo(); said.push(marks.map((m) => m.kind), marks[1] === speck);
+undo(); undo(); said.push(marks.length, note);
+// one speck rubbed out and another made between two strokes: as many marks as before, and not the same
+history = []; marks = []; add(before); add(line(20, [10, 10], [90, 10]));
+history.push([marks, checked, review]); marks = [marks[1], speck]; add(line(20, [10, 40], [90, 40]));
+asOne(); undo(); said.push(marks.length == 1 && marks[0] === speck); undo(); said.push(marks.length == 1 && marks[0] === before);
+// a thing taken out stays out when a speck is marked after it and the repair is not of the marks of now any more
+const thing = line(20, [1, 1]), other = line(20, [5, 5]); removed = new Set([thing]);
+said.push([thing, other, speck].map(isRemoved), [thing, other, speck].map(toRemove));
+console.log(JSON.stringify(said));""")
+        self.assertEqual(got, [True, False, False, False, True, False, ["dust", "dust"], True, 0, "", True, True, [True, False, False], [False, True, False]])
 
     def test_redo_from_infrared_does_too(self):
         text = (STATIC / "dust.html").read_text(encoding="utf-8")

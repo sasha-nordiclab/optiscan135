@@ -350,6 +350,7 @@ async function resize([w, h]) {
 }
 const tab = async (t) => { await click(`#tabs button[data-tab=${t}]`); await sleep(500); };
 const side = async (v) => { await click(`#side-tabs button[data-v=${v}]`); await sleep(250); };
+const opened = async (T) => { await click("#open-scan"); await sleep(600); await check(`${T} open a scan`); await ev(`document.getElementById("open-ask").close()`); };
 const settingsOpen = async (page) => { await wait(`typeof window.optiscanMenu === "function"`, 40000, "settings.js"); return ev(`window.optiscanMenu(${JSON.stringify(page)}); document.getElementById("settings").open`); };
 
 // every section folded, measured, and unfolded again
@@ -444,8 +445,7 @@ async function walk(phase) {
       await tab("scan");
       await check(`${T} scan`);
       await folded(`${T} scan`);
-      await side("scans");
-      await check(`${T} scan / scans`);
+      await opened(T);
       await side("calibration");
       await check(`${T} scan / calibration`);
       await side("scanner");
@@ -458,13 +458,16 @@ async function walk(phase) {
       await ev(`document.getElementById("ex-add").click()`);
       await check(`${T} export / format added`);
       await ev(`document.querySelector("#ex-targets .ex-target:last-child .ex-x, #ex-targets .ex-target:last-child button[title*=emove]")?.click()`);
+      await ev(`(() => { const d = document.getElementById("ex-ask"); document.getElementById("ex-ask-text").textContent = "36 frames of 20261212-120000 as TIFF ProPhoto, Instagram, DNG. The answer is kept for this film."; document.getElementById("ex-ask-path-row").hidden = false; const e = document.getElementById("ex-ask-error"); e.hidden = false; e.textContent = "The export folder is not there: /Users/someone/Pictures/a-very-long-folder-name-that-has-no-break. Choose another."; d.showModal(); })()`);
+      await check(`${T} export / where to`);
+      await ev(`document.getElementById("ex-ask").close()`);
       await longTexts(T);
     } else {  // connected: the preview's frames are in the table, a scan is open
       await tab("scan");
       await check(`${T} scan`);
       await folded(`${T} scan`);
       await loupe(`${T} scan view`, "#scan-view", "#sv-bar", null);
-      await side("scans"); await check(`${T} scan / scans`); await side("calibration"); await check(`${T} scan / calibration`); await side("scanner");
+      await opened(T); await side("calibration"); await check(`${T} scan / calibration`); await side("scanner");
       await tab("cut");
       await check(`${T} cut table`);
       await folded(`${T} cut table`);

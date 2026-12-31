@@ -16,13 +16,22 @@ film into the holder.
 4. **Scan.** Tick the frames you want, change an exposure or tick **OptiScan** for more passes of a dense frame, and
    press **Scan**. A single frame can be scanned again later; it takes the place of the earlier one.
 5. **Cut.** Look at the boxes over the pass: move an edge where a frame is cut wrong, turn a frame that lies on its
-   side.
-6. **Edit.** Every frame starts as **Auto** develops it. Correct the colour, the tone and the detail where you want to.
+   side. A new scan begins with **Without crop**, every frame whole; **Auto crop** brings the frames in to their pictures.
+   Both are for all frames, or for the chosen one with **This frame**.
+6. **Edit.** Every frame starts as **Auto** develops it. Correct the colour, the tone and the detail where you want to:
+   click the small picture that looks better than the one in the middle, or a colour of the wheel in the corner. The step
+   begins large and gets smaller by itself when you go back. The word **Reset** beside a number puts it back. **Detail**,
+   **Curves** and **Film** open with a click on their headings; the rest is under **More tools**.
 7. **Dust.** Mark dust and scratches, or let the infrared picture mark them where the scanner has one, press
-   **Repair** and judge the result in **Check**.
-8. **Export.** Tick the frames and the formats and press **Export**.
+   **Repair** and judge the result in **Check**. **Remove object** takes out a large thing: paint over it and press
+   **Remove**.
+8. **Export.** Tick the frames and the formats and press **Export**. The first time for a film it asks where the files
+   go, and keeps the answer for that film.
 9. **Eject.** Back in the Scan window, **Eject** brings the holder out. For another strip of film press **New strip**
    before its Preview: without it the next frames are added to the strip before.
 
-Nothing has to be saved: corrections are kept as you make them, and every scan is a folder under Scan › Scans that can
-be opened again.
+Nothing has to be saved: corrections are kept as you make them, and every scan is a folder of its own. **Open a scan…**, at
+the top of every window, lists them and opens one again.
+
+**New, and not yet tried on frames of an OpticFilm**: the sliders Highlights and Shadows in Edit, Remove object in Dust and the
+Finished DNG in Export. They were tried on frames of another scanner, a Fujifilm Frontier SP-500. Look at what they make.

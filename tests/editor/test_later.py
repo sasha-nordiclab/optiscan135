@@ -77,16 +77,17 @@ class Late(Film):
     def test_marks_removed_meanwhile_do_not_stay(self):
         first = self.scan(3, 0, 0)
         window = json.loads((first / "cut.json").read_text())["windows"][0]
-        put(first, "dust-marks/marks.json", {"frames": {"1": {"window": window, "marks": ["a", "b"]}}})
+        (first / "OptiScan data" / "dust-marks").mkdir(parents=True)
+        put(first, "OptiScan data/dust-marks/marks.json", {"frames": {"1": {"window": window, "marks": ["a", "b"]}}})
         second = self.scan(0, 2, 0)
-        kept = lambda: json.loads((second / "dust-marks" / "marks.json").read_text())["frames"]  # noqa: E731
+        kept = lambda: json.loads((second / "OptiScan data" / "dust-marks" / "marks.json").read_text())["frames"]  # noqa: E731
         self.assertEqual(kept()["1"]["marks"], ["a", "b"])
-        put(first, "dust-marks/marks.json", {"frames": {"1": {"window": window, "marks": ["b"]}}})
+        put(first, "OptiScan data/dust-marks/marks.json", {"frames": {"1": {"window": window, "marks": ["b"]}}})
         self.station.bring_late(first)
         self.assertEqual(kept()["1"]["marks"], ["b"])
-        put(first, "dust-marks/marks.json", {"frames": {}})
+        put(first, "OptiScan data/dust-marks/marks.json", {"frames": {}})
         self.station.bring_late(first)
-        self.assertFalse((second / "dust-marks" / "marks.json").exists())
+        self.assertFalse((second / "OptiScan data" / "dust-marks" / "marks.json").exists())
 
     def test_a_cut_changed_meanwhile(self):
         first = self.scan(3, 2, 0)

@@ -33,13 +33,13 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from app.scanning import scanner, simulated  # noqa: E402
-from app.scans import dust, exports, handover, learn, openscan, orient, room  # noqa: E402
+from app.scans import dust, exports, handover, learn, openscan, orient, pack, room  # noqa: E402
 from app.scans.exports import PREVIEW, export_options  # noqa: E402
 from app.scans.openscan import FILMS, Scan, Superseded, colours_aligned, crop_window, jpeg  # noqa: E402
 from app.scans.projects import delete_project, link_inside, linked, project_info, scan_list  # noqa: E402
-from app.system import actions, desktop, jsonfile, memory, support  # noqa: E402
+from app.system import actions, desktop, jsonfile, memory, scanfolder, support  # noqa: E402
 from app.system.desktop import folder_text  # noqa: E402
-from optiscan.core import atomic  # noqa: E402
+from optiscan.core import atomic, tiffpack  # noqa: E402
 from optiscan.film import frames  # noqa: E402
 from optiscan.picture import chain, defects, infrared, threads  # noqa: E402
 from optiscan.plustek import models  # noqa: E402
@@ -85,7 +85,7 @@ def qfloat(query: dict, key: str, default: float | None) -> float:
 
 SETTINGS_FILE: Path | None = None  # where the scans folder the person chose is kept (the Mac app sets it); None: not kept
 DEFAULT_SCANS: Path | None = None  # the scans folder when none was chosen (the Mac app's), for "Default"
-PREFS_LIMIT = 65536
+PREFS_LIMIT = 1 << 18
 
 
 def carry_choices(old: Path, new: Path, late=()) -> list:
@@ -346,6 +346,16 @@ class Handler(BaseHTTPRequestHandler):
             Handler.again(scan)
         return self.json({"film": film, "scan": takes, "same": same, "anew": anew})
 
+    def film_name(self, body: dict):
+        """The name of the open scan's film, {"name"}; an empty one takes it out."""
+        name, scan = body.get("name"), Handler.scan
+        if not isinstance(name, str):
+            return self.json({"error": "name: a text"}, 400)
+        if scan is None:
+            return self.json({"error": "no scan is open"}, 409)
+        named = scan.name_film(name)
+        return self.json({"film_name": named.get("film_name", "")})
+
     @staticmethod
     def again(scan: "Scan", prior=False, first=()) -> bool:
         """The open scan opened anew, after a change of what it is made with; False when another was opened (or it was put
@@ -412,6 +422,9 @@ class Handler(BaseHTTPRequestHandler):
             d = scan.level(n, qint(query, "level", 0, 0, 3))
             body = np.round(d * 65535).astype("<u2").tobytes()
             return self.send(body, "application/octet-stream", headers={"X-Width": d.shape[1], "X-Height": d.shape[0]})
+        if what == "lights":  # the light map of the frame, for Highlights and Shadows (Scan.light_map): two numbers a pixel
+            m = scan.light_map(n).map
+            return self.send(np.round(np.clip(m, 0, 1) * 65535).astype("<u2").tobytes(), "application/octet-stream", headers={"X-Width": m.shape[1], "X-Height": m.shape[0]})
         if what == "sharpness":
             return self.json(scan.sharpness(n))
         if what == "optisave":  # how large OptiSave would write the frame
@@ -460,7 +473,8 @@ class Handler(BaseHTTPRequestHandler):
             space = query.get("space", "srgb")
             if space not in ("srgb", "p3", "p3proof"):
                 return self.json({"error": "space: srgb, p3 or p3proof"}, 400)
-            rgb = chain.to_bytes(scan.render(n, top * (1 - fy) + bottom * fy, settings, space)).tolist()
+            u, v = (x + 0.5) / d.shape[1], (y + 0.5) / d.shape[0]
+            rgb = chain.to_bytes(scan.render(n, (top * (1 - fy) + bottom * fy)[None, None], settings, space, (u, v, u, v)))[0, 0].tolist()
             return self.json({"x": x + 0.5, "y": y + 0.5, "rgb": rgb})
         return self.json({"error": "not found"}, 404)
 
@@ -506,7 +520,7 @@ class Handler(BaseHTTPRequestHandler):
                 if t.get("folder"):
                     m["into"] = Path(str(t["folder"])).expanduser()
                     if not m["into"].is_absolute() or not m["into"].is_dir():
-                        return self.json({"error": f"The export folder is not there: {t['folder']}. Choose another."}, 400)
+                        return self.json({"error": f"The export folder is not there: {t['folder']}. Choose another.", "gone": True}, 400)
             results = scan.export_many(wanted, many)
             if results is None:
                 return self.json({"error": "an export is running"}, 409)
@@ -518,7 +532,7 @@ class Handler(BaseHTTPRequestHandler):
             exports.keep_answer(options.get("id"), out)
             return self.json(out)
         scan.export_note = ""
-        files = scan.export(wanted, fmt, opts["border"], into, opts["fit"], opts["margin"], opts["margin_colour"], opts["optisave"])
+        files = scan.export(wanted, fmt, opts["border"], into, opts["fit"], opts["margin"], opts["margin_colour"], opts["optisave"], opts["holds"])
         if files is None:
             return self.json({"error": "an export is running"}, 409)
         out = {"files": files, "seconds": round(time.time() - started, 1)}
@@ -732,8 +746,8 @@ class Handler(BaseHTTPRequestHandler):
         folder, because the page's own storage does not outlive the address the application serves it from."""
         path = scanner.SCANS / scanner.PREFS_FILE
         if method == "PUT":
-            text = json.dumps(self.body(), indent=1)
-            if len(text) > PREFS_LIMIT:
+            text = json.dumps(self.body(), indent=1, ensure_ascii=False).encode("utf-8", "replace").decode()  # half a character, cut by the page, would not be written
+            if len(text.encode()) > PREFS_LIMIT:
                 return self.json({"error": "too large"}, 400)
             path.parent.mkdir(parents=True, exist_ok=True)
             atomic.write(path, text)
@@ -806,7 +820,11 @@ class Handler(BaseHTTPRequestHandler):
             d = scanner.SCANS
             if not d.is_dir():
                 return self.json({"error": "the scans folder does not exist yet"}, 404)
-        desktop.show_folder(d)
+        inside = [e for e in d.iterdir() if not e.name.startswith(".")] if (body or {}).get("inside") else []
+        if inside:  # its newest file or folder, selected in it: the window that opens shows what is in the folder
+            desktop.show_file(max(inside, key=lambda e: e.lstat().st_mtime))
+        else:
+            desktop.show_folder(d)
         return self.json({"path": folder_text(d)})
 
     def calibration(self) -> dict:
@@ -835,12 +853,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def cut_route(self, method: str, parts: list):
         """GET /api/cut: the windows in force; POST /api/cut {"windows", "origin"?}: the person's windows; DELETE /api/cut or
-        POST /api/cut/reset: the found ones. A change opens the scan again, which makes the pictures of the new windows."""
+        POST /api/cut/reset {"frame"?}: the whole frames, as found; POST /api/cut/auto {"trim"?, "frame"?}: Auto crop. "frame": of this
+        one alone. A change opens the scan again, which makes the pictures of the new windows."""
         scan = self.scan
         if method == "GET" and not parts:
             return self.json(scan.cut_info())
-        moved = None
-        body = self.body() if method == "POST" and (not parts or parts == ["auto"]) else None
+        moved, said = None, {}
+        body = self.body() if method == "POST" and (not parts or parts in (["auto"], ["reset"])) else {}
+        one = body.get("frame")
         # One change at a time, from the scan in force when its turn comes: two that crossed would each open a scan of
         # their own, and the one left behind (not dropped) would go on, write its cache and take the other's away.
         with Handler.cut_lock:
@@ -863,19 +883,25 @@ class Handler(BaseHTTPRequestHandler):
                 if not scan.ready:
                     return self.json({"error": "not ready"}, 503)
                 try:
-                    said = scan.auto_cut(body.get("trim", 0))
+                    said = scan.auto_cut(body.get("trim", 0), one)
                 except ValueError as e:
                     return self.json({"error": str(e)}, 400)
-                self.recut(scan)
-                return self.json({"ok": True, **said})
+                self.recut(scan, one and [one])
+                return self.json({"ok": True, "custom": scan.cut_by_hand(), **said})
             elif (method == "DELETE" and not parts) or (method == "POST" and parts == ["reset"]):
                 if not scan.ready:
                     return self.json({"error": "not ready"}, 503)
-                scan.reset_cut()
+                try:
+                    scan.reset_cut(one)
+                except ValueError as e:
+                    return self.json({"error": str(e)}, 400)
+                if one:
+                    moved, said = [one], {"windows": Scan.cut_of(scan.dir) or [list(w) for w in scan.windows]}
             else:
                 return self.json({"error": "not found"}, 404)
+            said["custom"] = scan.cut_by_hand()
             self.recut(scan, moved)
-        return self.json({"ok": True})
+        return self.json({"ok": True, **said})
 
     @staticmethod
     def recut(scan: "Scan", moved: list | None = None) -> None:
@@ -931,15 +957,45 @@ class Handler(BaseHTTPRequestHandler):
             body = {**body, "path": str(picked)}
         return self.open(body)
 
+    def open_pack(self, body: dict):
+        """Opens a TIFF Pack: a new scan of its one frame is made in the scans folder (app/scans/pack.py) and opened. The file is the one at
+        body["path"], or, without it, the one the person picks in a dialog."""
+        if body.get("path"):
+            path = Path(str(body["path"])).expanduser()
+            if not path.is_absolute() or not path.is_file():
+                return self.json({"error": f"not a file: {body['path']}"}, 400)
+        else:
+            try:
+                path = desktop.choose_tiff("TIFF Pack to open")
+            except desktop.NoDialog as e:
+                return self.json({"error": str(e)}, 501)
+            if path is None:
+                return self.json({"cancelled": True})
+        try:
+            folder = pack.unpack(path, scanner.SCANS)
+        except tiffpack.Refused as e:
+            return self.json({"error": f"{path.name}: {e}"}, 400)
+        support.note(f"opened: a TIFF Pack as the scan {folder.name}")
+        return self.open({"name": folder.name})
+
     def export_folder(self, body: dict):
         """A dialog for choosing a folder for the exports: {"path", "text"} of the folder picked,
         {"cancelled": true} when the dialog was closed."""
-        try:
-            d = desktop.choose_folder("Folder for the exported frames")
-        except desktop.NoDialog as e:
-            return self.json({"error": str(e)}, 501)
+        if body.get("path"):  # typed into the page, where the system has no dialog
+            d = Path(str(body["path"])).expanduser()
+            if not d.is_absolute() or not d.is_dir():
+                return self.json({"error": f"Not a folder: {body['path']}"}, 400)
+        else:
+            try:
+                d = desktop.choose_folder("Folder for the exported frames")
+            except desktop.NoDialog as e:
+                return self.json({"error": str(e)}, 501)
         if d is None:
             return self.json({"cancelled": True})
+        if self.scan is not None:  # the folder of the scan itself, or its working copies: into Export in it
+            at, own = d.resolve(), self.scan.dir
+            if at in (own, scanfolder.export(own)) or any(at.is_relative_to(p) for p in (own / scanfolder.DATA, self.scan.cache, scanfolder.dust(own))):
+                return self.json({"beside": True})
         return self.json({"path": str(d), "text": folder_text(d)})
 
     def open(self, body: dict):
@@ -959,12 +1015,13 @@ class Handler(BaseHTTPRequestHandler):
         mirror = body.get("mirror")
         if mirror is None:
             about = jsonfile.read(d / "scan.json")
-            mirror = bool(about.get("mirror")) if about else Handler.mirror
+            mirror = bool(about["mirror"]) if "mirror" in about else Handler.mirror  # a name or a kind of film alone says nothing of the side
         else:  # the person turned the film over in the page: the scan keeps it
             if jsonfile.read(d / "scan.json").get("mirror") != bool(mirror):
                 jsonfile.change(d / "scan.json", mirror=bool(mirror))
         early, Handler.early = Handler.early, None
         station = getattr(Handler, "station", None)
+        self.tidied(d.resolve())
         if station is not None:
             if d.name in self.bring_late() and early is not None:  # read before the changes came: read again
                 early.dropped, early = True, None
@@ -979,6 +1036,15 @@ class Handler(BaseHTTPRequestHandler):
                 Handler.scan = scan
             threading.Thread(target=scan.load, daemon=True).start()
         return self.json({"name": d.name, "path": str(d.resolve()), "mirror": bool(mirror)})
+
+    @staticmethod
+    def tidied(d: Path) -> None:
+        """The working copies of a scan of an earlier version put away (scanfolder.tidy), while nothing works in its folder."""
+        shown, station = Handler.scan, getattr(Handler, "station", None)
+        if (shown is not None and shown.dir == d) or (station is not None and station.snapshot()["busy"]) or exports.exporting(d) or dust.repairing(d):
+            return  # it is used where it lies, and put away the next time it is opened
+        for line in scanfolder.tidy(d):
+            support.note(f"{d.name}: {line}")
 
     def do_GET(self):
         self.guarded("GET")
@@ -1053,8 +1119,10 @@ PROGRAM = {
     ("GET", "calibration"): lambda h, query: h.json(h.calibration()),
     ("POST", "calibration", "from-scan"): lambda h, query: h.calibrate_from(h.body()),
     ("POST", "film"): Handler.film,
+    ("POST", "film-name"): lambda h, query: h.film_name(h.body()),
     ("POST", "open"): lambda h, query: h.open(h.body()),
     ("POST", "open-folder"): lambda h, query: h.open_folder(h.body()),
+    ("POST", "open-pack"): lambda h, query: h.open_pack(h.body()),
     ("POST", "export-folder"): lambda h, query: h.export_folder(h.body()),
     ("POST", "cut", "holder"): lambda h, query: h.holder_changed(),
 }
@@ -1143,6 +1211,8 @@ def main(argv=None) -> int:
         station = scanner.Station(scans=scanner.SCANS)
     server = editor(station, args.port)
     if args.scan:
+        if args.scan.is_dir() and link_inside(args.scan.resolve()) is None:  # nothing is moved through a link
+            Handler.tidied(args.scan.resolve())
         scan = Scan(args.scan.resolve(), args.mirror)
         scan.keep_film()
         if not (scan.dir / "pass.raw").exists() and not (scan.cache / f"meta-{scan.ktag()}.json").exists():

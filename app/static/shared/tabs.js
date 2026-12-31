@@ -28,7 +28,7 @@ function show(tab) {
     window.dispatchEvent(new CustomEvent("optiscan:opened", { detail: { frame: on ? +on.dataset.n || 1 : 1 } }));  // on the frame chosen there
   }
   now = tab;
-  for (const b of tabs.querySelectorAll("button")) b.classList.toggle("on", b.dataset.tab === tab);
+  for (const b of tabs.querySelectorAll("[data-tab]")) { b.classList.toggle("on", b.dataset.tab === tab); b.setAttribute("aria-current", b.dataset.tab === tab ? "page" : "false"); }
   app.style.display = tab === "dust" ? "none" : "";
   for (const t of ["scan", "cut", "edit", "export"]) app.classList.toggle(`tab-${t}`, tab === t);
   dust.hidden = tab !== "dust";
@@ -51,7 +51,7 @@ function show(tab) {
   }
 }
 
-for (const b of tabs.querySelectorAll("button")) b.onclick = () => show(b.dataset.tab);
+for (const b of tabs.querySelectorAll("[data-tab]")) b.onclick = () => show(b.dataset.tab);
 // A double click on a frame of the cut table opens it in the Edit window.
 $("strip-box").addEventListener("dblclick", (e) => { if (now === "cut" && e.target.closest(".win")) show("edit"); });
 

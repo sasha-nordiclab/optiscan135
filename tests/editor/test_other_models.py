@@ -347,8 +347,8 @@ class FrameByFrame(Folder):
     def test_no_streak_is_taken_out_of_a_turned_frame(self):
         for seed in range(2):
             self.add(negative_frame(1))  # the same shapes in both: what the streaks of a 135 are told by
-        cache = self.film / "app-cache"
-        cache.mkdir()
+        cache = self.film / "OptiScan data" / "app-cache"
+        cache.mkdir(parents=True)
         for name in ("gains.npy", "preview-1-p.npy", "meta-p.json", "strip-p.jpg", "sharpness-1.json", "auto-crop.json"):
             (cache / name).write_bytes(b"of the 135's numbers")
         with mock.patch.object(openscan.stripes, "gains", side_effect=AssertionError("asked for")):
@@ -423,6 +423,9 @@ class FrameByFrame(Folder):
         self.assertEqual([list(w) for w in self.open().windows], windows)
         (self.film / "scan.json").write_text(json.dumps({"dpi": 600, "model": "8200i", "exposure": 1}))  # a preview: one frame, none listed
         self.assertEqual(len(self.open().windows), 1)
+        (self.film / "cut.json").write_text(json.dumps({"windows": windows[:1]}))  # which it wrote itself: nobody set that by hand
+        s = self.open()
+        self.assertEqual((s.cut_info()["how"], s.cut_info()["custom"]), (["whole"], False))
 
     def test_an_8300i_is_opened_the_same_way(self):
         self.add(negative_frame(1), model="8300i")
@@ -454,7 +457,7 @@ class A135i(Folder):
         self.assertEqual((s.fill["exposure"], s.fill["not_measured"]), (1.5, ["open light", "well"]))  # no preview shorter than 1.5
         self.assertAlmostEqual(s.fill["channels"][0]["peak"], 30000 / 81920 * 1.5 / 2, places=3)
         self.assertAlmostEqual(s.info()["frames"][0]["fill"]["channels"][0]["peak"], 30000 / 81920 * 1.5 / 2, places=3)
-        self.assertTrue(all("-135iv1" in p.name for p in (self.dir / "app-cache").iterdir()))
+        self.assertTrue(all("-135iv1" in p.name for p in (self.dir / "OptiScan data" / "app-cache").iterdir()))
         self.assertNotIn("base", s.info())
 
     def test_a_fill_kept_from_the_135s_numbers_is_measured_again(self):

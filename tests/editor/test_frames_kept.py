@@ -376,10 +376,10 @@ class Chain(Base):
         mine, third = [112, 138, 950, 4300], [308, 332, 900, 4400]  # set by hand in the Cut tab
         (first / "cut.json").write_text(json.dumps({"windows": [mine, third]}))
         (first / "edit.json").write_text(json.dumps({"frames": {"1": {"exposure": 0.5}, "2": {"exposure": -0.5}}}))
-        (first / "dust-marks").mkdir()
+        (first / "OptiScan data" / "dust-marks").mkdir(parents=True)
         record = lambda window, r: {"size": [10, 10], "mirror": False, "rotation": 0, "window": window, "marks": [{"kind": "dust", "r": r, "points": [[1, 2]]}]}  # noqa: E731
-        (first / "dust-marks" / "marks.json").write_text(json.dumps({"frames": {"1": record(mine, 6), "2": record(third, 7)}}))
-        np.save(first / "dust-marks" / "frame-1.npy", np.zeros((2, 2, 3), "<u2"))
+        (first / "OptiScan data" / "dust-marks" / "marks.json").write_text(json.dumps({"frames": {"1": record(mine, 6), "2": record(third, 7)}}))
+        np.save(first / "OptiScan data" / "dust-marks" / "frame-1.npy", np.zeros((2, 2, 3), "<u2"))
         # frame 2 is added, frame 3 scanned again
         station.scan_frames({"name": "preview", "exposures": [0, 2, 2], "mirror": False})
         s = wait(station)
@@ -392,38 +392,38 @@ class Chain(Base):
         self.assertEqual(windows, [mine, self.FRAMES[1]["window"], self.FRAMES[2]["window"]])  # the frame that stays as it was cut
         self.assertEqual(about["frames"][0]["window"], mine)
         self.assertEqual(json.loads((out / "edit.json").read_text())["frames"], {"1": {"exposure": 0.5}, "3": {"exposure": -0.5}})
-        marks = json.loads((out / "dust-marks" / "marks.json").read_text())["frames"]
+        marks = json.loads((out / "OptiScan data" / "dust-marks" / "marks.json").read_text())["frames"]
         self.assertEqual(list(marks), ["1"])  # of the frame that stays; frame 3 has other pixels now
         self.assertEqual((marks["1"]["window"], marks["1"]["marks"][0]["r"]), (mine, 6))
-        self.assertEqual([f.name for f in (out / "dust-marks").iterdir()], ["marks.json"])  # developed frames are made anew
-        self.assertTrue((first / "dust-marks" / "marks.json").exists())  # nothing is taken from the earlier scan
+        self.assertEqual([f.name for f in (out / "OptiScan data" / "dust-marks").iterdir()], ["marks.json"])  # developed frames are made anew
+        self.assertTrue((first / "OptiScan data" / "dust-marks" / "marks.json").exists())  # nothing is taken from the earlier scan
 
 
 class Carried(unittest.TestCase):
     def test_marks_follow_the_film_number(self):
         with tempfile.TemporaryDirectory() as directory:
             base, out = Path(directory) / "a", Path(directory) / "b"
-            (base / "dust-marks").mkdir(parents=True)
+            (base / "OptiScan data" / "dust-marks").mkdir(parents=True)
             out.mkdir()
-            (base / "dust-marks" / "marks.json").write_text(json.dumps(
+            (base / "OptiScan data" / "dust-marks" / "marks.json").write_text(json.dumps(
                 {"frames": {"1": {"marks": ["two"]}, "2": {"marks": ["four"]}, "3": {"marks": ["five"]}, "9": {"marks": ["none"]}},
                  "aside": [{"frame": 1, "marks": ["old"]}]}))
             joins.carry_settings(base, out, [2, 4, 5], [1, 2, 3, 4, 5], {4})
-            self.assertEqual(json.loads((out / "dust-marks" / "marks.json").read_text()),
+            self.assertEqual(json.loads((out / "OptiScan data" / "dust-marks" / "marks.json").read_text()),
                              {"frames": {"2": {"marks": ["two"]}, "5": {"marks": ["five"]}}})
 
     def test_marks_of_the_window_of_a_frame_scanned_again_stay_behind(self):
         # a frame was taken out on the Cut table: the numbers of marks.json are not the scan's, the window tells
         with tempfile.TemporaryDirectory() as directory:
             base, out = Path(directory) / "a", Path(directory) / "b"
-            (base / "dust-marks").mkdir(parents=True)
+            (base / "OptiScan data" / "dust-marks").mkdir(parents=True)
             out.mkdir()
             w1, w2, w3 = [1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]
-            (base / "dust-marks" / "marks.json").write_text(json.dumps(
+            (base / "OptiScan data" / "dust-marks" / "marks.json").write_text(json.dumps(
                 {"frames": {"1": {"window": w1, "marks": ["one"]}, "2": {"window": w3, "marks": ["three"]}}}))
             (out / "cut.json").write_text(json.dumps({"windows": [w1, w2, w3]}))
             joins.carry_settings(base, out, [1, 2, 3], [1, 2, 3], {3})  # frame 3 scanned again
-            self.assertEqual(json.loads((out / "dust-marks" / "marks.json").read_text()),
+            self.assertEqual(json.loads((out / "OptiScan data" / "dust-marks" / "marks.json").read_text()),
                              {"frames": {"1": {"window": w1, "marks": ["one"]}}})
 
     def test_no_marks_no_folder(self):
@@ -433,11 +433,11 @@ class Carried(unittest.TestCase):
             (base / "edit.json").write_text(json.dumps({"frames": {"1": {"exposure": 1}}}))
             joins.carry_settings(base, out, [2], [1, 2])
             self.assertEqual(json.loads((out / "edit.json").read_text()), {"frames": {"2": {"exposure": 1}}})
-            self.assertFalse((out / "dust-marks").exists())
-            (base / "dust-marks").mkdir()
-            (base / "dust-marks" / "marks.json").write_text("not json")
+            self.assertFalse((out / "OptiScan data" / "dust-marks").exists())
+            (base / "OptiScan data" / "dust-marks").mkdir(parents=True)
+            (base / "OptiScan data" / "dust-marks" / "marks.json").write_text("not json")
             joins.carry_settings(base, out, [2], [1, 2])
-            self.assertFalse((out / "dust-marks").exists())
+            self.assertFalse((out / "OptiScan data" / "dust-marks").exists())
 
     def test_cut_windows_only_when_they_are_the_scan_s_frames(self):
         with tempfile.TemporaryDirectory() as directory:

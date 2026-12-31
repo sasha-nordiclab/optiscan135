@@ -53,6 +53,7 @@ A layer imports from itself and from the layers to its right, not from the left.
 | `framesjob.py` | `FramesJob`: the frames and passes of a scan of frames, what the page sees while it runs, and `put_together` into one `pass.raw`. Used by `scanner.py`. |
 | `joins.py` | Works on the files after the passes: joins a frame's passes, places frames on the strip, carries cut, settings and dust marks from the scan before. Used here and by `scans/`. |
 | `livepicture.py` | `LivePicture`, the part of `Station` that turns the data of a running pass into the rows and crops the page draws. |
+| `filmname.py` | The name of a scan's film, written in Edit; kept in `scan.json` for every scan of the film. Used by `scans/`. |
 | `later.py` | Brings changes made on the scan on screen into the next scan of the same film, made meanwhile. Used by `scanner.py` and `scans/room.py`. |
 | `ahead.py` | Joins the passes of a frame in a second process while the next frame is read. Off unless switched on in Settings. Used by `scanner.py`. |
 | `simulated.py` | `SimulatedDriver` (a 135) and a class for each other model: the drivers' calls, played from a stored pass. For `--simulate`, `tools/practice/` and the tests. |
@@ -63,6 +64,7 @@ A layer imports from itself and from the layers to its right, not from the left.
 |---|---|
 | `openscan.py` | `Scan`: the open scan. Reads `pass.raw`, finds and develops the frames, keeps their settings, turns and cut, and caches the pictures. |
 | `exports.py` | `Exports`, the part of `Scan` that writes the frames at full size in each format, one export at a time, with progress and a preview. |
+| `pack.py` | A frame as a TIFF Pack: the finished picture with the scanner's data, the dust layer and the settings inside; and a scan of that one frame made of such a file. Used by `exports.py`, `openscan.py` and `server.py`. |
 | `dust.py` | Dust and scratches: the marks (by hand or from infrared), their repair (by LaMa, a neural network, where the film is not even), the `/api/dust/` requests. Exports get the same repair. |
 | `projects.py` | The list of scans and their names and sizes, deleting one, and the check for links in a folder. Used by `server.py`, `openscan.py` and `room.py`. |
 | `room.py` | Free room on the disk, and finding and removing scans whose frames all lie in a newer scan. Used by `server.py`. |
@@ -74,9 +76,10 @@ A layer imports from itself and from the layers to its right, not from the left.
 
 | File | What it does |
 |---|---|
-| `desktop.py` | Asks the operating system: folder dialog, file manager, the Trash, notifications, staying awake, cloud folders, where logs and settings live. |
+| `desktop.py` | Asks the operating system: folder and file dialog, file manager, the Trash, notifications, staying awake, cloud folders, where logs and settings live. |
 | `memory.py` | Measures the memory the program takes and lets go what nobody has asked for in a while, and more when it is over the limit set in Settings. |
 | `jsonfile.py` | Reads and changes the small JSON files (`scan.json`, `cut.json`, `editor.json` and others). |
+| `scanfolder.py` | Where the cache, the dust marks and the exported files lie in the folder of a scan; puts the folders of earlier versions away. |
 | `support.py` | The log file, the zip of a problem report, the look for a newer release on GitHub, the project's links. |
 | `actions.py` | The journal of what was pressed in the page: a local file, off until switched on in Settings. |
 
@@ -127,7 +130,7 @@ server and read by `shared/prefs.js`.
 
 | File | What it does |
 |---|---|
-| `export.js` | Which frames go out, the formats and their folders, the preview, progress and Stop, deleting the scan's folder, the question when the application closes. |
+| `export.js` | Which frames go out, the formats, the folder asked for once for a film, the preview, progress and Stop, deleting the scan's folder, the question when the application closes. |
 
 ### shared/
 
@@ -138,6 +141,7 @@ server and read by `shared/prefs.js`.
 | `prefs.js` | The person's choices: read from the page, saved with `PUT /api/prefs` (`editor.json`). |
 | `keys.js` | The keys that work in every window (see [docs/keypad.md](../docs/keypad.md)). |
 | `fold.js` | Folding the sections of the left column. |
+| `opening.js` | The card "Opening the scan", from the press of Open until the first frame is there. |
 | `tips.js` | The hint boxes of the controls. |
 | `icons.js` | The drawings of the icon buttons. |
 | `viewbar.js` | The zoom buttons and loupe shared by `scanview.js` and `cutview.js`. |
@@ -179,14 +183,16 @@ All under `/api/`. Any other path is a file of `static/` (`Handler.page`). The m
 | `raw/crop.jpg` | A part of the raw pass at full resolution, of the open scan or of the running pass | `raw_crop` |
 | `dust/...` | Marks, frames, repair and infrared of the Dust window | `route` in `scans/dust.py` |
 | `scan` | What the open scan is and holds | `scan_route` |
-| `frame/N/...` | Densities, thumbnail, settings, detail render, pixel, sharpness, noise, OptiSave, learned start of frame N | `frame_route` |
+| `frame/N/...` | Densities, thumbnail, settings, detail render, pixel, sharpness, noise, OptiSave, learned start of frame N, the light map of Highlights and Shadows | `frame_route` |
 | `strip.jpg`, `upright` | The picture of the whole pass; turning frames upright | `scan_route` |
-| `cut`, `cut/auto`, `cut/reset` | The windows of the frames | `cut_route` |
+| `cut`, `cut/auto`, `cut/reset` | The windows of the frames; Auto crop and Without crop, of all frames or of one (`frame`) | `cut_route` |
 | `cut/holder` | Another holder was chosen in the Scan window: find the frames again, unless they were cut by hand | `holder_changed` |
 | `export` | Start an export (POST), ask how far it is (GET) | `export`; progress: `scan_route` |
 | `export/preview`, `export/stop` | What an export would write; end the running one | `export_preview`; stop: `scan_route` |
 | `open`, `open-folder` | Make a scan the open one, by name, path or dialog | `open`, `open_folder` |
+| `open-pack` | Makes a scan of a TIFF Pack, by path or dialog, and opens it | `open_pack` |
 | `film` | Colour, black and white or positive film | `film` |
+| `film-name` | The name of the film, for every scan of it | `film_name` |
 | `export-folder`, `reveal` | A folder dialog for exports; show a folder in the file manager | `export_folder`, `reveal` |
 | `scans`, `scans/folder` | The list of scans; where they are kept | `scan_list` in `scans/projects.py`; `where_scans`, `scans_folder` |
 | `project`, `project/delete` | About the open scan's folder; delete it | `project`, `project_deleted` |

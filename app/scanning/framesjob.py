@@ -17,6 +17,7 @@ import numpy as np
 from app.scanning.joins import (
     INFRARED_PART,
     across_window,
+    cut_ways,
     cut_windows,
     infrared_parts,
     infrared_place,
@@ -34,6 +35,7 @@ from app.scanning.joins import (
     station_model,
     staying,
     table_level,
+    with_cut,
 )
 from app.scanning.livepicture import (
     ALIGN_REACH,
@@ -444,15 +446,17 @@ def put_together(job: FramesJob, scans: Path) -> dict:
     before = jsonfile.read(job.base / "scan.json")
     was = {f.get("number"): f for f in before.get("frames", []) if isinstance(f, dict)}
     if not job.preview:  # a frame that stays lies where the person cut it in the Cut tab, not where the plan had it
-        cut = cut_windows(job.base, before)
-        was = {n: {**f, **({"window": cut[n]} if n in cut else {})} for n, f in was.items()}
+        cut, ways = cut_windows(job.base, before), cut_ways(job.base, before)
+        was = {n: with_cut(f, cut[n], ways.get(n)) if n in cut else f for n, f in was.items()}
     # a preview has every frame of the holder; a scan the frames scanned now or before
     there = job.every if job.preview else [f for f in job.every if f["number"] in numbers or f["number"] in was]
     windows = ([[f["window"][0] // PLAN_SCALE, -(-f["window"][1] // PLAN_SCALE), *f["window"][2:]] for f in there] if job.preview
                else [list(was[f["number"]]["window"]) if f["number"] not in numbers and was.get(f["number"], {}).get("window")  # where the pass before laid it
                      else job.laid_window(f) for f in there])
     # a frame that stays, stays to its edge
-    stay = [] if job.preview else staying(*([w for f, w in zip(there, windows) if (f["number"] in numbers) == new] for new in (False, True)))
+    # and beyond it, to the edge of the window it was scanned with: "Without crop" goes back there (joins.with_cut)
+    stay = [] if job.preview else staying([was[f["number"]].get("whole") or w for f, w in zip(there, windows) if f["number"] not in numbers],
+                                          [w for f, w in zip(there, windows) if f["number"] in numbers])
     late = join_preview(out, chosen, job.base, windows, job.out_dpi, width, placed=placed, stay=stay)
     join_infrared(out, job.base, [f["first_line"] - s for f, s in zip(chosen, late)], infrared_late, job.out_dpi, width, lines, stay)
     new = {f["number"]: {**f, "late_lines": s} for f, s in zip(said, late)}

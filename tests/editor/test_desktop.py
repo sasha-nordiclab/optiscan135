@@ -49,6 +49,34 @@ class ChooseFolderTests(unittest.TestCase):
                 desktop.choose_folder("Pick")
 
 
+class ChooseTiffTests(unittest.TestCase):
+    """The dialog for a TIFF Pack to open."""
+
+    def tearDown(self):
+        desktop.FILE_CHOOSER = None
+
+    def test_the_window_dialog_comes_first(self):
+        with mock.patch.object(desktop.subprocess, "run") as run:
+            for picked, path in (("/some/a.tif", Path("/some/a.tif")), (None, None)):
+                desktop.FILE_CHOOSER = lambda prompt, picked=picked: picked
+                self.assertEqual(desktop.choose_tiff("Pick"), path)
+            run.assert_not_called()
+
+    def test_each_system_has_its_own(self):
+        for mac, windows, program in ((True, False, "osascript"), (False, True, "powershell"), (False, False, "zenity")):
+            with mock.patch.multiple(desktop, MAC=mac, WINDOWS=windows), mock.patch.object(desktop.subprocess, "run") as run, \
+                    mock.patch.object(desktop.shutil, "which", side_effect=lambda name: name if name == "zenity" else None):
+                run.return_value = mock.Mock(returncode=0, stdout="/x/a.tif\n")
+                self.assertEqual(desktop.choose_tiff("Pick"), Path("/x/a.tif"))
+                self.assertEqual(run.call_args[0][0][0], program)
+                self.assertRegex(run.call_args[0][0][-1], "tif")  # only such files are offered
+                run.return_value = mock.Mock(returncode=1, stdout="")
+                self.assertIsNone(desktop.choose_tiff("Pick"))
+        with mock.patch.multiple(desktop, MAC=False, WINDOWS=False), mock.patch.object(desktop.shutil, "which", return_value=None), \
+                self.assertRaises(desktop.NoDialog):
+            desktop.choose_tiff("Pick")
+
+
 class TrashTests(unittest.TestCase):
     """The means of each system asked as it wants to be; nothing is put into a real Trash."""
 

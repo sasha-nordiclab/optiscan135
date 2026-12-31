@@ -19,7 +19,12 @@ agreement at the scanner, as every scanner command does.
   included, opens with every sure frame upright and no frame turned wrongly; the threshold `orient.SURE` is set from
   what these frames give (the model's probability tops out near 0.925, the threshold is 0.90).
 - **Export**: the strip and the large picture, a frame at full size, OptiSave on a normal and on an Ultra scan (the
-  sizes it picks looked at by eye against the full-size TIFF), DNG opened in the raw converters the author uses.
+  sizes it picks looked at by eye against the full-size TIFF), DNG opened in the raw converters the author uses, as scanned and finished.
+- **What came over from the work on the SP-500** (2026-12-31; [editor.md](editor.md)): it has run with no scanner. On a strip of an OpticFilm:
+  a preview and a scan in the new page; a frame cut by hand and by Auto crop, taken along by the next scan, and Without crop back to
+  the window it was scanned with; the film's name in that next scan; an old scan put in order when it is opened, its dust marks still there.
+  By eye, on frames of an OpticFilm, for so far only frames of the SP-500 were looked at: Highlights and Shadows (a sky, a white wall, a slide), Remove
+  object, the Finished DNG in Lightroom. A TIFF Pack opened in the author's programs, saved there and opened here again.
 - **Frames found by the picture, per holder** (`optiscan/film/framefind.py`; the author's decisions of 2026-12-18: the
   holder is chosen beside Frames in the Scan panel, Auto by default; a change finds the preview's frames anew and cuts
   the open scan anew at once, unless its frames were set in Cut; dust marks go with the film (`dust.Marks.follow`), as on
@@ -249,12 +254,11 @@ Walked through by the author on a real strip, start to export; each point is "as
   scan it again; the first move announced as `On to the next frame`; sharpness shown for a 300 dpi preview; `Repair
   this frame` lit with nothing marked; the errors in the console at every start (503) and during a frame (404,
   addresses not found out yet). For each: fix, or leave with the reason.
-- **Cut**: changing Trim after frames were set by hand asks first and puts the choice back on No; after a plain Auto
-  crop it does not ask. `Find again` and `Auto crop` still replace hand-set frames without asking: decide whether
-  they should.
+- **Cut**: Auto crop trims cuts only what Auto crop has cropped, and is remembered for the rest; after a plain Auto
+  crop it does not ask. `Without crop` and `Auto crop` for all frames ask too; for one frame they do not.
 - **Edit**: `Reset frame`, `Reset colour` and `Copy to all frames` are taken back by a second click on the same button, until
-  anything else is changed or another frame is chosen. Is the lit edge under the icon enough to see that the next
-  click takes the step back? A double click must not look like "nothing happened".
+  anything else is changed or another frame is chosen. The button then says so in words ("Undo reset"), and the
+  second click of a double click is not taken (2026-12-30).
 - **Dust**: opens on the frame chosen in Edit, on a scan whose film numbers are not 1, 2, 3 (frames 2, 3 and 5
   scanned). The "NOT saved" message, with the server stopped for a moment: seen, and the marks sent with the next
   stroke; the marks are still lost if another frame is opened first (open: block the change, or send before it).

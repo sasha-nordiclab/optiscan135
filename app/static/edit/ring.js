@@ -3,15 +3,16 @@
 
 export const RANGES = ["shadows", "mids", "highs"];
 export const CURVES = ["master", "red", "green", "blue"];
+const hasStep = (a, b) => placeOf(a) !== placeOf(b);
 const RANGE_LIMIT = 60, RANGE_K = 0.005, CURVE_MAX = 12, CURVE_GAP = 0.01;
 const LUMA = [0.2126, 0.7152, 0.0722];
 const IDENTITY = () => [[0, 0], [1, 1]];
 export const DEFAULTS = {
-  cmy: [0, 0, 0], brightness: 0, contrast: 1.8, saturation: 1.0, rotation: 0, patch: [0.5, 0.5, 0.66], grain: 0, sharpen: 0, microcontrast: 0,
+  cmy: [0, 0, 0], brightness: 0, contrast: 1.8, saturation: 1.0, rotation: 0, patch: [0.5, 0.5, 0.66], grain: 0, sharpen: 0, microcontrast: 0, highlights: 0, shadows: 0,
   ranges: Object.fromEntries(RANGES.map((r) => [r, { cmy: [0, 0, 0], brightness: 0 }])),
   curves: Object.fromEntries(CURVES.map((c) => [c, IDENTITY()])),
 };
-export const LIMITS = { brightness: [-60, 60], contrast: [0.5, 3], saturation: [0, 2], grain: [-100, 100], sharpen: [0, 100], microcontrast: [0, 100] };
+export const LIMITS = { brightness: [-60, 60], contrast: [0.5, 3], saturation: [0, 2], grain: [-100, 100], sharpen: [0, 100], microcontrast: [0, 100], highlights: [-100, 100], shadows: [-100, 100] };
 export const PATCH_SIZE = [0.05, 1.5];  // 1.5: a 3:2 frame fits the square in both rotations
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const round4 = (v) => Math.round(v * 1e4) / 1e4;
@@ -25,6 +26,15 @@ export function normalizeCmy(cmy) {
 // The colour correction alone, of the whole frame and of the three ranges: whether there is any, and the settings without it.
 export const hasColour = (s) => s.cmy.some(Boolean) || RANGES.some((r) => s.ranges[r].cmy.some(Boolean));
 export const withoutColour = (s) => ({ ...s, cmy: [0, 0, 0], ranges: Object.fromEntries(RANGES.map((r) => [r, { ...s.ranges[r], cmy: [0, 0, 0] }])) });
+// The same of the brightness (Highlights and Shadows with it), and of the contrast, which the ranges have none of.
+export const hasBrightness = (s) => !!(s.brightness || s.highlights || s.shadows) || RANGES.some((r) => s.ranges[r].brightness);
+export const withoutBrightness = (s) => ({ ...s, brightness: 0, highlights: 0, shadows: 0, ranges: Object.fromEntries(RANGES.map((r) => [r, { ...s.ranges[r], brightness: 0 }])) });
+export const hasContrast = (s) => Math.abs(s.contrast - DEFAULTS.contrast) > 1e-6;
+export const withoutContrast = (s) => ({ ...s, contrast: DEFAULTS.contrast });
+export const hasSaturation = (s) => Math.abs(s.saturation - DEFAULTS.saturation) > 1e-6;
+export const withoutSaturation = (s) => ({ ...s, saturation: DEFAULTS.saturation });
+// Where the steps have brought a frame, as text: two alike are the same place (main.js halves the step when a frame comes back to one).
+export const placeOf = (s) => JSON.stringify([s.cmy.map(round4), round4(s.brightness), round4(s.contrast), RANGES.map((r) => [s.ranges[r].cmy.map(round4), round4(s.ranges[r].brightness)])]);
 
 export function cleanRanges(ranges) {
   const out = {};
@@ -143,27 +153,25 @@ export function sectorSettings(s, sector, step, range = "all") {
 
 export const GAP = 3;          // CSS pixels between the cells
 export const CENTRE = 0.24;    // radius of the centre circle, share of the shorter side of the working rectangle
-const STATUS = 34, MARGIN = 14, TOP = 74; // room kept for the status line, round the working rectangle, and for the two bars above it (the tools of the cells, the view buttons)
+const STATUS = 38, MARGIN = 14, TOP = 74; // room kept for the view buttons below, round the working rectangle, and above it for the tools of the cells and the line that says what a click does
 
 const f1 = (v) => +v.toFixed(2);
 const sgn = (v) => (v > 0 ? "+" : "") + f1(v);
-export const packText = (s) => s.cmy.map((v, i) => `${"CMY"[i]} ${f1(v)}`).join(" · ");
-// What a click on the sector changes: the pack in colour mode, brightness and contrast in tone mode.
-// The ranges that are not zero, compact: `shadows C+10 Y−5 br+5 · highs br−5` (br: brightness).
+// A range that is not zero, compact: `C+10 Y−5 br+5` (br: brightness).
 const signed = (v) => (v > 0 ? "+" : "−") + Math.abs(f1(v));
 export function rangeText(r) {
   const parts = r.cmy.map((v, i) => (f1(v) ? `${"CMY"[i]}${signed(v)}` : "")).filter(Boolean);
   if (f1(r.brightness)) parts.push(`br${signed(r.brightness)}`);
   return parts.join(" ") || "0";
 }
-export const rangesText = (s) => RANGES.filter((r) => rangeText(s.ranges[r]) !== "0").map((r) => `${r} ${rangeText(s.ranges[r])}`).join(" · ");
-export const detailText = (s) => [["sharpen", "sharpness"], ["grain", "grain"], ["microcontrast", "microcontrast"]].filter(([k]) => s[k]).map(([k, n]) => `${n} ${k === "grain" ? sgn(s[k]) : f1(s[k])}`).join(" · ");
-export const fullText = (s) => [`${packText(s)} · brightness ${sgn(s.brightness)} · contrast ×${s.contrast.toFixed(2)} · saturation ${s.saturation.toFixed(2)}`, rangesText(s), detailText(s)].filter(Boolean).join(" · ");
-// What a click on the sector changes: the pack in colour mode, brightness and contrast in tone mode;
-// with a range, that range (and the contrast in tone mode).
-export function modeText(s, mode, range = "all") {
-  if (range === "all") return mode === "colour" ? packText(s) : `brightness ${sgn(s.brightness)} · contrast ×${s.contrast.toFixed(2)}`;
-  return rangeText(s.ranges[range]) + (mode === "colour" ? "" : ` · contrast ×${s.contrast.toFixed(2)}`);
+// What a click on the sector does: "Redder by 20", "Lighter in the shadows: brightness 0 → +20", "More contrast: 1.80 → 2.20".
+export function stepText(s, sector, step, range = "all") {
+  const next = sectorSettings(s, sector, step, range), name = sector.name[0].toUpperCase() + sector.name.slice(1);
+  if (sector.contrast) return `${name}: ${s.contrast.toFixed(2)} ${hasStep(s, next) ? `→ ${next.contrast.toFixed(2)}` : "is as far as it goes"}`;
+  const where = range === "all" ? "" : ` in the ${range}`;
+  if (!sector.brightness) return hasStep(s, next) ? `${name} by ${step}${where}` : `${name}${where}: as far as it goes`;
+  const [a, b] = [s, next].map((v) => sgn((range === "all" ? v : v.ranges[range]).brightness).replace("-", "−"));
+  return `${name}${where}: brightness ${a} ${a === b ? "is as far as it goes" : `→ ${b}`}`;
 }
 
 // Displayed size of a frame after the rotation.
@@ -226,44 +234,46 @@ export function geometry(W, H, dw, dh, cells, n, patch, view, layout = "ring") {
   return g;
 }
 
+// The side of the colour wheel, CSS pixels: 140 where the corner beside or below the pictures has the room, less where it would
+// lie on them, and never too small to be clicked.
+export const wheelSide = (g) => Math.round(clamp(Math.max(g.H - g.sc[1] - g.hh, g.W - g.sc[0] - g.hw) - 14, 96, 140));
+
 // The tiles: rectangles of the frame's own shape (a wide frame gives wide cells, a tall one tall cells; at most TILE_LONG
 // times longer than wide), each the same place of the photo. The picture as it is now is always the middle of the board.
+// The four sectors of the tones stand in pairs in both layouts, what gives less on the left and what gives more on the
+// right: darker and lighter above, less and more contrast below (PAIRS). The six of the colours stand by their angle:
 // "tiles": all of one size, as large as the free area allows. Two boards, the one with the larger cells is taken:
-// three rows, tile k in the direction of sector k's angle (six sectors: two above, one each side, two below; eight:
-// a 3 x 3 board), which suits a wide frame;
+// three rows, tile k in the direction of sector k's angle (two above, one each side, two below), which suits a wide frame;
 // two rows in five columns, which suits a tall frame: the picture as it is now alone in the middle column, half a row
-// down from the upper tiles. Six sectors keep their directions (one tile at each end at the height of the middle,
-// two above and two below beside it); eight stand two by two on each side, in the order of the circle.
-// "large": the picture as it is now large, the sectors small in a column on each side of it, on the side of their angle
-// (eight: in the order of the circle), the columns as high as the picture.
+// down from the upper tiles, one tile at each end at the height of the middle, two above and two below beside it.
+// "large": the picture as it is now large, the sectors small in a column on each side of it, on the side of their angle,
+// three as high as the picture. The two of the tones are of the same size: going from Colour to Tone moves nothing but them.
 // `size` of the patch is the share of the frame width across the middle tile; view "whole": the whole frame in each cell
 // (g.patch is then not set: the stored patch is kept for the zoom). g.sc is the middle of the tile with the picture
 // as it is now, g.off[k] the middle of tile k against it, g.tw and g.th the sides of the middle tile, g.sw and g.sh those
 // of the others, g.k their scale against it.
 const TILE_LONG = 1.6, TILE_GAP = 6;
+const PAIRS = [[1, 0.5], [1, -0.5], [-1, 0.5], [-1, -0.5]];  // the side and the row (from the middle, down) of more contrast, lighter, less contrast, darker
 export const TILE_ROUND = 5;  // CSS pixels: the radius of a tile's corners
 function tiles(W, H, ahw, ahh, sc, aspect, n, patch, view, large) {
   const shape = clamp(aspect, 1 / TILE_LONG, TILE_LONG), G = TILE_GAP;  // height over width of a cell
   let tw, th, sw, sh, off;
   if (large) {
-    const m = n / 2, angles = Array.from({ length: n }, (_, k) => ((k - (n === 6 ? 0 : 0.5)) * 2 * Math.PI) / n);  // eight: half a step on, none stands straight above or below
+    const m = 3, angles = Array.from({ length: n }, (_, k) => (k * 2 * Math.PI) / n);
     sh = Math.max(12, Math.floor(Math.min((2 * ahh - (m - 1) * G) / m, (2 * ahw - 2 * G - ((m - 1) * G) / shape) * shape / (m + 2))));
     sw = Math.round(sh / shape); th = m * sh + (m - 1) * G; tw = Math.round(th / shape);
-    off = angles.map((a) => {
+    off = n === 4 ? PAIRS.map(([side, row]) => [side * ((tw + sw) / 2 + G), row * (sh + G)]) : angles.map((a) => {
       const side = Math.sign(Math.cos(a)), row = angles.filter((b) => Math.sign(Math.cos(b)) === side && Math.sin(b) > Math.sin(a) + 1e-6).length;
       return [side * ((tw + sw) / 2 + G), (row - (m - 1) / 2) * (sh + G)];
     });
   } else {
     const fit = (cols, rows) => Math.floor(Math.min((2 * ahw - (cols - 1) * G) / cols, (2 * ahh - (rows - 1) * G) / rows / shape));
-    const three = fit(3, 3), two = fit(5, 2), rows = two > three ? 2 : 3;
+    const three = n === 4 ? 0 : fit(3, 3), two = fit(n === 4 ? 3 : 5, 2), rows = two > three ? 2 : 3;
     tw = sw = Math.max(20, Math.max(three, two)); th = sh = Math.max(20, Math.round(tw * shape));
     const px = tw + G, py = th + G;
-    off = Array.from({ length: n }, (_, k) => {
-      if (rows === 3) {
-        const a = (k * 2 * Math.PI) / n, c = Math.cos(a), sn = Math.sin(a);
-        return [(n === 6 ? Math.round(2 * c) / 2 : Math.round(c)) * px, -Math.round(sn) * py];
-      }
-      const a = ((n === 6 ? k : k - 0.5) * 2 * Math.PI) / n, c = Math.cos(a), sn = Math.sin(a);
+    off = n === 4 ? PAIRS.map(([side, row]) => [side * px, row * py]) : Array.from({ length: n }, (_, k) => {
+      const a = (k * 2 * Math.PI) / n, c = Math.cos(a), sn = Math.sin(a);
+      if (rows === 3) return [(Math.round(2 * c) / 2) * px, -Math.round(sn) * py];
       return [Math.sign(c) * (Math.abs(c) > 0.7 ? 2 : 1) * px, Math.abs(sn) < 1e-6 ? 0 : (-Math.sign(sn) * py) / 2];
     });
   }
@@ -312,6 +322,14 @@ export function cellAt(g, x, y) {
     return k < 0 ? null : k;
   }
   return cellOf(g.hw, g.hh, g.r0, g.n, g.gap, qx, qy);
+}
+
+// Where the name of cell k stands: in the upper left corner of a tile, near the outer end of a wedge (its middle).
+export function tagAt(g, k) {
+  if (g.tiles) return [g.sc[0] + g.off[k][0] - g.sw / 2 + 6, g.sc[1] + g.off[k][1] - g.sh / 2 + 6];
+  const a = (k * 2 * Math.PI) / g.n, c = Math.cos(a), sn = Math.sin(a);
+  const far = Math.min(Math.abs(c) > 1e-6 ? (g.hw - 44) / Math.abs(c) : Infinity, Math.abs(sn) > 1e-6 ? (g.hh - 16) / Math.abs(sn) : Infinity);
+  return [g.sc[0] + c * far, g.sc[1] - sn * far];
 }
 
 // Which sector (0..n-1) is at the point, or -1.

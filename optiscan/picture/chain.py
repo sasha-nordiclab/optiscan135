@@ -15,9 +15,9 @@ SATURATION = 1.0   # 1.15 until 2026-12-13: against the same frames from a Front
 CONTRAST = 1.8
 # grain, sharpen and microcontrast are the detail controls (optiscan/picture/detail.py), applied to the finished picture, not by render()
 LIMITS = {"brightness": (-60.0, 60.0), "contrast": (0.5, 3.0), "saturation": (0.0, 2.0),
-          "grain": (-100.0, 100.0), "sharpen": (0.0, 100.0), "microcontrast": (0.0, 100.0)}
+          "grain": (-100.0, 100.0), "sharpen": (0.0, 100.0), "microcontrast": (0.0, 100.0), "highlights": (-100.0, 100.0), "shadows": (-100.0, 100.0)}
 PATCH_SIZE = (0.05, 1.5)
-STEPS = (2.5, 5.0, 10.0, 20.0)
+STEPS = (20.0, 10.0, 5.0, 2.5)  # in the order they are gone through: a large step first, then the smaller ones
 
 DEFAULTS = {
     "cmy": [0.0, 0.0, 0.0],
@@ -29,6 +29,8 @@ DEFAULTS = {
     "grain": 0.0,
     "sharpen": 0.0,
     "microcontrast": 0.0,
+    "highlights": 0.0,  # -100..100: the light places alone darker or lighter, and the dark ones (lights.py)
+    "shadows": 0.0,
     # a correction in each tonal range: cmy not normalised, brightness
     "ranges": {r: {"cmy": [0.0, 0.0, 0.0], "brightness": 0.0} for r in ("shadows", "mids", "highs")},
     # curves of the sRGB-encoded value, master after the channel's own
@@ -39,6 +41,9 @@ CURVES = ("master", "red", "green", "blue")
 RANGE_LIMIT = 60.0
 RANGE_K = 0.005          # per unit of a range's cmy or brightness, in sRGB value
 CURVE_POINTS = (2, 12)
+LIGHTS_MOST, DARKS_MOST = 75.0, 60.0   # what Highlights and Shadows do at 100, in units of the brightness
+LIGHTS_AT, DARKS_AT = (0.45, 0.95), (0.0, 0.5)  # how light a place is: from here on it counts as light, from there wholly; dark up to here, and no more from there
+RELIT_FLOOR = 0.002      # so that black stays black
 CURVE_GAP = 0.01         # the least distance in x between two points
 
 # Sectors, counter-clockwise from the right. effect = (cmy, brightness, contrast)
@@ -52,14 +57,10 @@ COLOUR_SECTORS = (
     (300, "more magenta", (0, -1, 0), 0, 0),
 )
 TONE_SECTORS = (
-    (0, "more contrast", (0, 0, 0), 0, 1),
-    (45, "lighter, more contrast", (0, 0, 0), 1, 1),
+    (0, "more contrast", (0, 0, 0), 0, 1),  # eight until 2026-12-30, with the four between these: nobody could tell them apart
     (90, "lighter", (0, 0, 0), 1, 0),
-    (135, "lighter, less contrast", (0, 0, 0), 1, -1),
     (180, "less contrast", (0, 0, 0), 0, -1),
-    (225, "darker, less contrast", (0, 0, 0), -1, -1),
     (270, "darker", (0, 0, 0), -1, 0),
-    (315, "darker, more contrast", (0, 0, 0), -1, 1),
 )
 SECTORS = {"colour": COLOUR_SECTORS, "tone": TONE_SECTORS}
 
@@ -74,7 +75,9 @@ def normalize_cmy(cmy) -> list[float]:
 class Clean(dict):
     """Settings as `clean` leaves them (and `slide` and `mono` after it, which copy them). `render` and `render_wide`
     take these as they are: `slide` may put a slide's contrast below LIMITS, as the page's shader takes it, and a
-    second clean would clamp it back (a slide's contrast 0.5 to 0.9 once gave the same file)."""
+    second clean would clamp it back (a slide's contrast 0.5 to 0.9 once gave the same file).
+    `light`: the light map of the frame they are for (lights.Guide), where Highlights or Shadows need it (Scan.look)."""
+    light = None
 
 
 def clean(settings: dict | None) -> dict:
@@ -247,27 +250,65 @@ def sector_label(settings: dict, mode: str, k: int, step: float) -> str:
     return f"{name} · {s['brightness']:+g} · ×{s['contrast']:.2f}"
 
 
-def render(d: np.ndarray, settings: dict, exposure: float, black: float, white: float, pivot: float) -> np.ndarray:
+def plain(grey: np.ndarray, exposure: float, black: float, white: float, pivot: float) -> np.ndarray:
+    """The value 0..1 a grey place of the balanced density `grey` has in an untouched negative (also asked for a slide: only how light a place is, for lights.py)."""
+    floor, e = 10.0**-RANGE, np.float32(exposure)
+    x = e * (10.0 ** (np.float32(RANGE) * (np.asarray(grey, dtype=np.float32) - np.float32(1.0))) - np.float32(floor)) / np.float32(1.0 - floor)
+    x = np.clip((x * (1.0 + x / (e * e)) / (1.0 + x) - np.float32(black)) / np.float32(white - black), 0.0, 1.0)
+    return contrast_curve(srgb_encode(x), pivot, CONTRAST).astype(np.float32)
+
+
+def lit(settings: dict) -> bool:
+    """Whether the light or the dark places are printed for themselves."""
+    return bool(settings.get("highlights") or settings.get("shadows"))
+
+
+def burned(settings: dict, base: np.ndarray) -> np.ndarray:
+    """How much brighter each pixel is printed for Highlights and Shadows, in units of the brightness; `base`: how light it is round it (lights.base)."""
+    def smooth(lo, hi):
+        t = np.clip((base - lo) / (hi - lo), 0.0, 1.0)
+        return t * t * (3.0 - 2.0 * t)
+    return np.float32(LIGHTS_MOST / 100.0 * settings["highlights"]) * smooth(*LIGHTS_AT) + np.float32(DARKS_MOST / 100.0 * settings["shadows"]) * (1.0 - smooth(*DARKS_AT))
+
+
+def _relit(v: np.ndarray, other: np.ndarray) -> np.ndarray:
+    """v with the luminance of `other`, the same picture printed for longer or shorter: the brightness of a place changes and its colour does not. The
+    faint colour a print leaves in its whites would otherwise grow with their differences: a white sky came out green. A colour outside
+    the range has channels below 0; they count as 0 here, or a strong red would lose luminance as it is printed lighter and turn black."""
+    y, to = np.maximum(v, 0.0) @ LUMA, np.maximum(other, 0.0) @ LUMA
+    return v * ((to + RELIT_FLOOR) / (y + RELIT_FLOOR))[..., None]
+
+
+def render(d: np.ndarray, settings: dict, exposure: float, black: float, white: float, pivot: float, base: np.ndarray | None = None) -> np.ndarray:
     """Balanced density 0..1 (..., 3) -> sRGB-encoded 0..1, float32. The same
-    steps in the same order as the fragment shader."""
+    steps in the same order as the fragment shader. `base`: render_wide."""
     s = settings if isinstance(settings, Clean) else clean(settings)
+    if lit(s):
+        base = _base(d, base, exposure, black, white, pivot)
     d = np.asarray(d, dtype=np.float32)
     d = np.clip(d + 3.0 * PURITY * (d - d.mean(axis=-1, keepdims=True)), 0.0, 1.0)
     floor = 10.0**-RANGE
     x = (10.0 ** (RANGE * (d - 1.0)) - floor) / (1.0 - floor)
     g = (10.0 ** (np.asarray(s["cmy"], dtype=np.float32) / 100.0)).astype(np.float32)
     x = x * (g / float(g @ LUMA))
+    light = x
+
+    def toned(e):
+        x = light * e
+        x = x * (1.0 + x / (e * e)) / (1.0 + x)
+        x = np.clip(x, 0.0, 1.0)
+        x = np.clip((x - black) / (white - black), 0.0, 1.0)
+        grey = (x @ LUMA)[..., None]
+        x = np.clip(grey + s["saturation"] * (x - grey), 0.0, 1.0)
+        v = np.where(x <= 0.0031308, x * 12.92, 1.055 * np.maximum(x, 1e-9) ** (1 / 2.4) - 0.055)
+        below = pivot * (np.clip(v, 0.0, pivot) / pivot) ** s["contrast"]
+        above = 1.0 - (1.0 - pivot) * ((1.0 - np.clip(v, pivot, 1.0)) / (1.0 - pivot)) ** s["contrast"]
+        return np.where(v < pivot, below, above).astype(np.float32)
+
     e = np.float32(exposure * 10.0 ** (s["brightness"] / 100.0))
-    x = x * e
-    x = x * (1.0 + x / (e * e)) / (1.0 + x)
-    x = np.clip(x, 0.0, 1.0)
-    x = np.clip((x - black) / (white - black), 0.0, 1.0)
-    grey = (x @ LUMA)[..., None]
-    x = np.clip(grey + s["saturation"] * (x - grey), 0.0, 1.0)
-    v = np.where(x <= 0.0031308, x * 12.92, 1.055 * np.maximum(x, 1e-9) ** (1 / 2.4) - 0.055)
-    below = pivot * (np.clip(v, 0.0, pivot) / pivot) ** s["contrast"]
-    above = 1.0 - (1.0 - pivot) * ((1.0 - np.clip(v, pivot, 1.0)) / (1.0 - pivot)) ** s["contrast"]
-    v = np.where(v < pivot, below, above).astype(np.float32)
+    v = toned(e)
+    if lit(s):
+        v = np.clip(_relit(v, toned(e * _times(burned(s, base)))), 0.0, 1.0)
     # tonal ranges, then the curves
     if any(r["brightness"] or any(r["cmy"]) for r in s["ranges"].values()):
         w = range_weights(v @ LUMA)
@@ -280,6 +321,17 @@ def render(d: np.ndarray, settings: dict, exposure: float, black: float, white: 
         v = np.stack([np.interp(v[..., i] * 255.0, grid, tables[c]) for i, c in enumerate(("red", "green", "blue"))], axis=-1)
         v = np.stack([np.interp(v[..., i] * 255.0, grid, tables["master"]) for i in range(3)], axis=-1).astype(np.float32)
     return v
+
+
+def _base(d, base, exposure, black, white, pivot):
+    """`base` as it was given, else that of the picture itself."""
+    from . import lights
+
+    return lights.alone(np.asarray(d), lights.Print(exposure, black, white, pivot)) if base is None else base
+
+
+def _times(brighter: np.ndarray) -> np.ndarray:
+    return (np.float32(10.0) ** (np.asarray(brighter, dtype=np.float32) / np.float32(100.0)))[..., None]
 
 
 def srgb_encode(x: np.ndarray) -> np.ndarray:
@@ -317,14 +369,17 @@ def extend(fn, v: np.ndarray, f0: float, f1: float) -> np.ndarray:
 
 
 def render_wide(d: np.ndarray, settings: dict, exposure: float, black: float, white: float, pivot: float,
-                clipped: bool = False):
+                clipped: bool = False, base: np.ndarray | None = None):
     """Balanced density 0..1 (..., 3) -> EXTENDED sRGB-encoded values, float32, unbounded: the steps of
     `render` in the same order with every clip taken out (channels may go below 0 and above 1, to the
     output, where colour.to_srgb / to_prophoto / to_display_p3 bring them into a file's gamut). Every
     per-channel curve is continued outside 0..1 (see `extend`). Pixels that `render` never clipped
     come out the same. With `clipped` also returns the mask of pixels at which `render` clips
-    somewhere (a test uses it)."""
+    somewhere (a test uses it). `base`: for Highlights and Shadows how light it is round every pixel (lights.base); None: `d` is a
+    whole frame, and it is measured on that."""
     s = settings if isinstance(settings, Clean) else clean(settings)
+    if lit(s):
+        base = _base(d, base, exposure, black, white, pivot)
     d = np.asarray(d, dtype=np.float32)
     hit = np.zeros(d.shape[:-1], dtype=bool)
 
@@ -338,16 +393,24 @@ def render_wide(d: np.ndarray, settings: dict, exposure: float, black: float, wh
     x = (10.0 ** (RANGE * (d - 1.0)) - floor) / (1.0 - floor)
     g = (10.0 ** (np.asarray(s["cmy"], dtype=np.float32) / 100.0)).astype(np.float32)
     x = x * (g / float(g @ LUMA))
+    light = x
+
+    def toned(e):
+        x = np.maximum(light * e, -0.5)
+        x = x * (1.0 + x / (e * e)) / (1.0 + x)
+        note(x)
+        x = (x - black) / (white - black)
+        note(x)
+        grey = (x @ LUMA)[..., None]
+        x = grey + s["saturation"] * (x - grey)
+        note(x)
+        return extend(lambda t: contrast_curve(t, pivot, s["contrast"]), srgb_encode(x), 0.0, 1.0)
+
     e = np.float32(exposure * 10.0 ** (s["brightness"] / 100.0))
-    x = np.maximum(x * e, -0.5)
-    x = x * (1.0 + x / (e * e)) / (1.0 + x)
-    note(x)
-    x = (x - black) / (white - black)
-    note(x)
-    grey = (x @ LUMA)[..., None]
-    x = grey + s["saturation"] * (x - grey)
-    note(x)
-    v = extend(lambda t: contrast_curve(t, pivot, s["contrast"]), srgb_encode(x), 0.0, 1.0)
+    v = toned(e)
+    if lit(s):
+        v = _relit(v, toned(e * _times(burned(s, base))))
+        note(v)
     if any(r["brightness"] or any(r["cmy"]) for r in s["ranges"].values()):
         w = range_weights(np.clip(v @ LUMA, 0.0, 1.0))
         for name, wr in zip(RANGES, w):

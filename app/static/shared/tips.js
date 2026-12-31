@@ -21,7 +21,7 @@ const inside = (el, x, y) => { const r = el.getBoundingClientRect(); return x >=
 function ownerOf(e) {
   const target = e.target instanceof Element ? e.target : null;
   if (!target) return null;
-  const off = [...target.querySelectorAll(":disabled")].find((el) => inside(el, e.clientX, e.clientY));
+  const off = [...target.querySelectorAll(":disabled")].find((el) => inside(el, e.clientX, e.clientY) && getComputedStyle(el).visibility !== "hidden");
   return (off || target).closest("[title], [data-tip]");
 }
 // The system hint is taken away: the text moves from `title` to `data-tip` (a title set again later wins).

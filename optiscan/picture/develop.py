@@ -18,7 +18,7 @@ import numpy as np
 from optiscan.core import atomic, tiff
 from optiscan.film import frames
 
-from . import chain, colour, detail, negative
+from . import chain, colour, detail, lights, negative
 from .threads import in_order
 
 BLOCK = 256   # rows of the picture written at a time
@@ -350,13 +350,22 @@ def render_region(data: np.ndarray, window, dpi: int, gains, numbers: dict, fram
     across, along = frames.picture_steps(dpi, data.shape[1])
     rows, cols = frame_size(window, dpi, data.shape[1])
     r0, r1, c0, c1 = region or (0, rows, 0, cols)
+    f = numbers["frames"][frame_number - 1]
+    print_, guide = lights.Print(numbers["exposure"], f["black"], f["white"], f["pivot"]), None
+    if chain.lit(settings):
+        guide = getattr(settings, "light", None)
+        if guide is None:  # not from the editor, which has the map of the frame at hand
+            whole = density(negative.window(data, x0, x1, y0, y1, dpi, False, gains), numbers, frame_number)
+            guide = lights.of(lights.small(whole, print_.exposure), print_)
 
     def one(first):
         last = min(r1, first + block)
         lo, hi = max(0, first - MARGIN), min(rows, last + MARGIN)
         picture = negative.window(data, x0 + c0 * along, x0 + c1 * along, y0 + lo * across, y0 + hi * across, dpi, False, gains)
         picture = picture[first - lo : last - lo]  # only the streaks look across the margin: all after them is per pixel
-        v = render_wide(density(picture, numbers, frame_number), numbers, frame_number, settings)
+        d = density(picture, numbers, frame_number)
+        base = lights.base(guide, d, (c0 / cols, first / rows, c1 / cols, last / rows), print_, sensor=True) if guide else None
+        v = chain.render_wide(d, settings, *print_, base=base)
         return first, last, finish(v) if finish else v
 
     yield from in_order(one, range(r0, r1, block))
@@ -466,7 +475,7 @@ def developed(data, window, dpi, mirror, gains, numbers, frame_number, settings,
 
 def export_frame(data: np.ndarray, window, dpi: int, mirror: bool, gains: np.ndarray | None, numbers: dict,
                  frame_number: int, settings: dict, path, block: int = BLOCK, grain: dict | None = None,
-                 space: str | None = None, touch=None, scale: float = 1.0, progress=None, scanner: str | None = None) -> tuple[int, int]:
+                 space: str | None = None, touch=None, scale: float = 1.0, progress=None, scanner: str | None = None, film: str = "") -> tuple[int, int]:
     """Writes the frame at full size as a 16-bit TIFF: the window cut as the
     previews are (`negative.window`, streaks taken out, nothing binned),
     developed with the stored numbers and the settings of the frame, turned by
@@ -479,8 +488,9 @@ def export_frame(data: np.ndarray, window, dpi: int, mirror: bool, gains: np.nda
     `scale` below 1: the frame is written that much smaller (`reduced`), its dpi tag lowered with it.
     `progress(done, in all)`: called from this thread, in order, as blocks are finished, for a bar (rows of the
     frame; see `developed` for a frame with detail controls). The file is written after the last call.
-    `scanner`: the model that made it, named in the file with this program (tiff.made_by); None: neither."""
-    icc, made = tiff_profile(space), tiff.made_by(scanner) if scanner else None
+    `scanner`: the model that made it, named in the file with this program (tiff.made_by); None: neither.
+    `film`: the name of the film, likewise."""
+    icc, made = tiff_profile(space), tiff.made_by(scanner, film) if scanner or film else None
     if scale < 1 or detail.active(chain.clean(settings)):  # filtered or made smaller as one piece (see render_float)
         words = developed(data, window, dpi, mirror, gains, numbers, frame_number, settings, grain, block, space, progress)
         if touch:
@@ -525,14 +535,16 @@ def page_picture(rgb8, kind: str = "JPEG", **how) -> bytes:
     return out.getvalue()
 
 
-def save_jpeg(rgb8: np.ndarray, path, quality: int, dpi: int | None = None, scanner: str | None = None) -> int:
+def save_jpeg(rgb8: np.ndarray, path, quality: int, dpi: int | None = None, scanner: str | None = None, film: str = "") -> int:
     """A JPEG with 4:4:4 chroma and the sRGB profile, there whole or not at all; returns the size in bytes. `dpi`: of
-    the picture on the film. `scanner`: the model that made it, for the EXIF, which names this program as well."""
+    the picture on the film. `scanner`: the model that made it, for the EXIF, which names this program as well; `film`: the name of the film, for its ImageDescription."""
     from PIL import Image
     exif = Image.Exif()
     exif[0x0131] = "NordicLab OptiScan 135"  # Software
     if scanner:
         exif[0x010F], exif[0x0110] = "Plustek", scanner  # Make, Model: as in a DNG (optiscan/core/dng.py)
+    if film:
+        exif[tiff.DESCRIPTION] = film.encode("utf-8")  # as in our TIFFs: Pillow makes "?" of letters that are not ASCII
     if dpi:
         exif[0x011A] = exif[0x011B] = float(dpi)  # XResolution, YResolution, which some programs read and not the JFIF ones
         exif[0x0128] = 2  # in inches

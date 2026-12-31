@@ -12,9 +12,11 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from app.scans import dust
+from app.scanning import filmname
+from app.scans import dust, pack
+from app.system import scanfolder
 from optiscan.core import dng
-from optiscan.picture import chain, develop, negative
+from optiscan.picture import chain, colour, develop, negative
 
 PREVIEW = 720  # the longest side of the export preview
 _running: list = []  # the folders of the scans whose frames are being exported now: the scan may not be the one open any more
@@ -57,15 +59,19 @@ def at_work(scan):
 
 def export_options(source: dict) -> dict:
     """The options of an export or of its preview, from a JSON body or a query (strings): format, border, fit, margin,
-    margin_colour, with the defaults of an export that asks for nothing. ValueError says what is wrong."""
+    margin_colour, optisave, and for a DNG "holds": the "developed" picture or the "scan" as it is, None: the scan
+    (Exports.dng_holds). With the defaults of an export that asks for nothing. ValueError says what is wrong."""
     fmt, border = source.get("format", "tiff"), source.get("border", "white")
     fit, colour_ = source.get("fit"), source.get("margin_colour", "white")
-    if fmt not in ("tiff", "tiff-prophoto", "jpeg", "instagram", "dng") or border not in ("white", "black", "crop"):
-        raise ValueError("format: tiff, tiff-prophoto, jpeg, instagram or dng; border: white, black or crop")
+    if fmt not in tuple(EXPORT_FOLDERS) or border not in ("white", "black", "crop"):
+        raise ValueError(f"format: {', '.join(EXPORT_FOLDERS)}; border: white, black or crop")
     if fit in ("", None):
         fit = None
     elif fit not in ("crop", "pad", "none"):
         raise ValueError("fit: crop, pad or none")
+    holds = source.get("holds") or None
+    if holds not in (None, "developed", "scan"):
+        raise ValueError("holds: developed or scan")
     if colour_ not in ("white", "black"):
         raise ValueError("margin_colour: white or black")
     try:
@@ -76,12 +82,12 @@ def export_options(source: dict) -> dict:
     except (TypeError, ValueError):
         raise ValueError("margin: a number from 0 to 20 (percent of the picture's shorter side)") from None
     optisave = source.get("optisave") in (True, "1", "true") and fmt in ("tiff", "tiff-prophoto")
-    return {"format": fmt, "border": border, "fit": fit, "margin": margin, "margin_colour": colour_, "optisave": optisave}
+    return {"format": fmt, "border": border, "fit": fit, "margin": margin, "margin_colour": colour_, "optisave": optisave, "holds": holds if fmt == "dng" else None}
 
 
-# The folder of each format of the export beside a scan, in <scan dir>/export/: two formats never write over each other.
-EXPORT_FOLDERS = {"tiff-prophoto": "tiff-prophoto", "tiff": "tiff-srgb", "jpeg": "jpeg", "instagram": "instagram", "dng": "dng"}
-EXPORT_EXT = {"tiff-prophoto": "tif", "tiff": "tif", "dng": "dng"}  # the others: jpg
+# The folder of each format of the export beside a scan, in <scan dir>/Export/: two formats never write over each other.
+EXPORT_FOLDERS = {"tiff-prophoto": "tiff-prophoto", "tiff": "tiff-srgb", "jpeg": "jpeg", "instagram": "instagram", "dng": "dng", "tiff-pack": "tiff-pack"}
+EXPORT_EXT = {"tiff-prophoto": "tif", "tiff": "tif", "dng": "dng", "tiff-pack": "tiffpack.tif"}  # the others: jpg
 # The bar of an export inside one frame (Scan.export_many, export_progress): up to where the rows of its develop fill it
 # (the rest is the writing of its files), the same when its dust repair is still to be made, and where that repair ends.
 EXPORT_ROWS, EXPORT_ROWS_MENDING, EXPORT_MENDED = 0.9, 0.1, 0.95
@@ -102,6 +108,10 @@ class Exports:
         if running:
             self.export_stop = True
         return running
+
+    def dng_holds(self, asked: str | None) -> str:
+        """What a DNG holds when nothing is said: the scan."""
+        return asked or "scan"
 
     @staticmethod
     def unused(path: Path) -> Path:
@@ -134,16 +144,16 @@ class Exports:
         return (cols, rows) if rotation % 180 == 0 else (rows, cols)
 
     def export(self, numbers: list[int], fmt: str = "tiff", border: str = "white", into: Path | None = None,
-               fit: str | None = None, margin: float = 0, margin_colour: str = "white", optisave: bool = False) -> list[str] | None:
+               fit: str | None = None, margin: float = 0, margin_colour: str = "white", optisave: bool = False, holds: str | None = None) -> list[str] | None:
         # "tiff": 16 bit, tagged sRGB; "tiff-prophoto": 16 bit, ProPhoto RGB (same colours, converted last)
         """Writes the frames at full size, with the numbers of the strip and the saved settings, into a folder of
-        its own for each format in <scan dir>/export/ (EXPORT_FOLDERS): fmt "tiff" (16 bit), "jpeg" (quality 95,
-        sRGB), "instagram" (see develop.instagram_image, which `border`, `fit`, `margin` and `margin_colour` are for). `into`: a folder the person chose instead of <scan dir>/export; the names there
+        its own for each format in <scan dir>/Export/ (EXPORT_FOLDERS): fmt "tiff" (16 bit), "tiff-pack" (app/scans/pack.py), "jpeg" (quality 95,
+        sRGB), "instagram" (see develop.instagram_image, which `border`, `fit`, `margin` and `margin_colour` are for). `into`: a folder the person chose instead of <scan dir>/Export; the names there
         begin with the name of the scan, so that the frames of two films do not take each other's place. The files
         are named relative to the scan's folder when they are in it, else by their whole path. One export at a time:
         None when another is running. One format of export_many."""
         done = self.export_many(numbers, [{"format": fmt, "border": border, "into": into, "fit": fit, "margin": margin,
-                                           "margin_colour": margin_colour, "optisave": optisave}])
+                                           "margin_colour": margin_colour, "optisave": optisave, "holds": holds}])
         if done is None:
             return None
         if "note" in done[0]:
@@ -152,7 +162,7 @@ class Exports:
 
     def export_many(self, numbers: list[int], targets: list[dict]) -> list[dict] | None:
         """The frames in every target at once: a target is the options of one format ({"format", "border", "fit",
-        "margin", "margin_colour", "optisave"} as export_options gives them, and "into", see `export`). Each frame is
+        "margin", "margin_colour", "optisave", "holds"} as export_options gives them, and "into", see `export`). Each frame is
         developed once for all the formats of one colour space (sRGB TIFF, JPEG and Instagram are one 16-bit frame
         written three ways), and for the two spaces together the frame is rendered once and burned twice: the files
         are those of one export per format, byte for byte. The dust repair is laid in once per space, before any
@@ -173,13 +183,22 @@ class Exports:
             self.export_started, self.export_ends = time.time(), []
             self.export_state = {"running": True, "format": targets[0]["format"], "formats": [t["format"] for t in targets], "frame": "", "at": 1,
                                  "of": len(numbers), "what": "measuring", "done": 0, "total": 0, "share": 0.0, "file": "", "started": self.export_started}
-            jobs = []
+            jobs, taken = [], set()
             for t in targets:
                 fmt, into = t["format"], t.get("into")
                 tif = fmt in ("tiff", "tiff-prophoto")
-                job = {"format": fmt, "options": t, "space": None if fmt == "dng" else "prophoto" if fmt == "tiff-prophoto" else "srgb",
-                       "folder": into if into is not None else self.dir / "export" / EXPORT_FOLDERS[fmt],
-                       "stem": f"{self.dir.name}-frame" if into is not None else "frame", "ext": EXPORT_EXT.get(fmt, "jpg"),
+                ext = EXPORT_EXT.get(fmt, "jpg")
+                folder = into if into is not None else scanfolder.export(self.dir) / EXPORT_FOLDERS[fmt]
+                if into is not None and fmt in ("instagram", "tiff-prophoto"):  # their files are called as those of JPEG and of TIFF sRGB: always here, whatever goes out with them
+                    folder = into / EXPORT_FOLDERS[fmt]
+                k, first = 1, folder
+                while (folder, ext) in taken:  # one format twice, with other options
+                    k += 1
+                    folder = into / f"{EXPORT_FOLDERS[fmt]}-{k}" if into is not None else first.with_name(f"{first.name}-{k}")  # in the folder chosen, never beside it
+                taken.add((folder, ext))
+                job = {"format": fmt, "options": t, "space": ("prophoto" if self.dng_holds(t.get("holds")) == "developed" else None) if fmt == "dng" else "prophoto" if fmt == "tiff-prophoto" else "srgb",  # None: not developed
+                       "folder": folder,
+                       "stem": f"{self.dir.name}-frame" if into is not None else "frame", "ext": ext,
                        "sizes": {n: self.optisave(n) for n in numbers if not self.export_stop} if t.get("optisave") and tif else {},  # measured before the pass is held
                        "out": {"format": fmt, "files": []}}
                 if t.get("optisave") and tif:
@@ -204,11 +223,11 @@ class Exports:
                                                share=max(self.export_state["share"], lo + (hi - lo) * done / max(1, total)))
 
             def work(samples, data):
-                pitch = develop.pitch_dpi(self.dpi, data.shape[1])
+                pitch, film = develop.pitch_dpi(self.dpi, data.shape[1]), filmname.words(self.film_named)
                 for i, n in enumerate(numbers, 1):
                     go_on()
                     own = self.settings(n)  # read once: an edit made while the frame is written does not part the picture from its key
-                    s = self.look(own)
+                    s = self.look(own, n)
                     label = self.labels[n - 1] if n <= len(self.labels) else n  # the number on the film
                     window = self.windows[n - 1]
                     path = {id(j): self.unused(j["folder"] / f"{j['stem']}-{label}.{j['ext']}") for j in jobs}
@@ -226,13 +245,18 @@ class Exports:
                             out = develop.reduced(words, scale) if scale < 1 else words
                             height, width = out.shape[:2]
                             tiff.write(p, width, height, (np.ascontiguousarray(row).tobytes() for row in out),
-                                       max(1, round(pitch * min(1.0, scale))), None, develop.tiff_profile(job["space"]), tiff.made_by(self.scanner_name()))
+                                       max(1, round(pitch * min(1.0, scale))), None, develop.tiff_profile(job["space"]), tiff.made_by(self.scanner_name(), film))
                             saved(job, scale, (width, height))
+                        elif fmt == "dng":
+                            light = colour.prophoto_light()
+                            self._dng_file(p, (light[row] for row in words), words.shape, n, s, label, pitch, True)
+                        elif fmt == "tiff-pack":  # the scanner's data go in with the picture, so that the work can be redone from the file
+                            pack.write(self, data, n, own, s, p, words, go_on)
                         elif fmt == "jpeg":
-                            develop.save_jpeg(develop.to_8bit(words), p, 95, pitch, self.scanner_name())
+                            develop.save_jpeg(develop.to_8bit(words), p, 95, pitch, self.scanner_name(), film)
                         else:
                             o = job["options"]
-                            develop.save_jpeg(develop.instagram_image(words, o.get("border", "white"), o.get("fit"), o.get("margin", 0), o.get("margin_colour", "white")), p, 92, scanner=self.scanner_name())
+                            develop.save_jpeg(develop.instagram_image(words, o.get("border", "white"), o.get("fit"), o.get("margin", 0), o.get("margin_colour", "white")), p, 92, scanner=self.scanner_name(), film=film)
                         done(job, p)
 
                     def saved(job, scale, size):
@@ -258,7 +282,7 @@ class Exports:
                     if len(dev) == 1 and dev[0]["ext"] == "tif":  # one TIFF: written from the blocks, the frame held once
                         job, sp = dev[0], spaces[0]
                         scale = job["sizes"].get(n, {}).get("scale", 1.0)
-                        size = develop.export_frame(*args, path[id(job)], grain=grain, space=sp, touch=touch[sp], scale=scale, progress=rows(0.0, top), scanner=self.scanner_name())
+                        size = develop.export_frame(*args, path[id(job)], grain=grain, space=sp, touch=touch[sp], scale=scale, progress=rows(0.0, top), scanner=self.scanner_name(), film=film)
                         saved(job, scale, size)
                         done(job, path[id(job)])
                     elif len(spaces) == 1:  # one frame for every format of the space
@@ -289,7 +313,7 @@ class Exports:
             except Stopped:
                 self.export_stopped = True
                 written = {self.dir / f for j in jobs for f in j["out"]["files"]}
-                mended = {self.dir / f for j in jobs if j["format"] != "dng" for f in j["out"]["files"]}  # a DNG has no repair in it
+                mended = {self.dir / f for j in jobs if j["space"] for f in j["out"]["files"]}  # the scan as it is has no repair in it
                 for p in begun:  # a file of the frame in work that is whole is kept
                     if p not in written:
                         p.unlink(missing_ok=True)
@@ -317,23 +341,28 @@ class Exports:
             return True
 
     def _dng(self, data, n: int, s: dict, label, path: Path) -> None:
-        """Frame n as a DNG (optiscan/core/dng.py): the samples of the pass inside the frame's window, linear and a negative
+        """Frame n as a DNG that holds the scan (optiscan/core/dng.py): the samples of the pass inside the frame's window, linear and a negative
         still (streaks taken out as in every picture of the frame, turned and mirrored as the export puts it), a small
         positive as the file's preview, and inside the file what the editor needs to develop it the same way again:
         the settings of the frame and the numbers of the film."""
         x0, x1, y0, y1 = self.windows[n - 1]
         picture = negative.window(data, x0, x1, y0, y1, self.dpi, False, self.gains)
         words = np.ascontiguousarray(develop.orient(np.clip(np.round(picture), 0, 65535).astype("<u2"), self.mirror, s["rotation"]))
+        self._dng_file(path, words, words.shape, n, s, label, develop.pitch_dpi(self.dpi, data.shape[1]), False)
+
+    def _dng_file(self, path: Path, rows, shape, n: int, s: dict, label, pitch: int, developed: bool) -> None:
+        """The file itself. `rows`: 16-bit rows as they are to be seen: the samples of the scan, or `developed` the finished picture
+        (detail work and dust repair in it) in linear ProPhoto RGB."""
         with Image.open(io.BytesIO(self.preview(n, "jpeg", size=1024)[0])) as small:
             small = small.convert("RGB")
             preview = (*small.size, small.tobytes())
         notes = json.dumps({"program": "NordicLab OptiScan 135", "notes": 1, "scan": self.dir.name, "frame": label,
-                            "picture": "the scanner's samples, linear: a positive film as scanned" if self.positive else "the scanner's samples, linear: a negative as scanned, not developed",
-                            "dpi": develop.pitch_dpi(self.dpi, data.shape[1]), "mirror": bool(self.mirror), "settings": s, "film": self.numbers},
+                            "picture": "developed, linear ProPhoto RGB" if developed else "the scanner's samples, linear: a positive film as scanned" if self.positive else "the scanner's samples, linear: a negative as scanned, not developed",
+                            "dpi": pitch, "mirror": bool(self.mirror), "settings": s, "film": self.numbers, **self.film_named},
                            default=lambda v: v.tolist() if hasattr(v, "tolist") else str(v))
-        height, width = words.shape[:2]
-        dng.write(path, width, height, (row.tobytes() for row in words), develop.pitch_dpi(self.dpi, data.shape[1]), preview, notes,
-                  self.scanner_name())
+        height, width = shape[:2]
+        dng.write(path, width, height, (np.ascontiguousarray(row).tobytes() for row in rows), pitch, preview, notes,
+                  self.scanner_name(), film=filmname.words(self.film_named), developed=developed)
 
     def scanner_name(self) -> str:
         """The scanner a file names as the one that made it: an 8200i Ai and an SE answer alike."""
@@ -376,7 +405,7 @@ class Exports:
         dust repair is put in when there is one for the frame as it is now, and never made here. Returns the JPEG and
         what is known of the dust: "repaired", "marks" (marked, no current patch) or None."""
         d = self.density[n]
-        s = self.look(self.settings(n))
+        s = self.look(self.settings(n), n)
         rgb = chain.to_bytes(self.render(n, self.smaller(d, max(1, -(-max(d.shape[:2]) // size)) if size else 1)))
         rgb = np.ascontiguousarray(np.rot90(rgb, -s["rotation"] // 90))
         state = None

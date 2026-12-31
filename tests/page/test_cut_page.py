@@ -166,6 +166,13 @@ class TrimNotApplied(unittest.TestCase):
         self.assertEqual(got[0], REMINDER)
         self.assertTrue(got[1].startswith("No frame lay off") and got[2] == got[1], got)
 
+    def test_a_frame_too_dark_to_tell_is_named(self):
+        got = self.table('console.log(JSON.stringify(await press("cut-auto")));', """const plain = globalThis.fetch;
+globalThis.fetch = async (url) => { const res = await plain(url); return { ...res, json: async () => ({ ...await res.json(), unsure: [2] }) }; };
+""")
+        self.assertIn("Frame 2: ", got)
+        self.assertIn("left whole", got)
+
     def test_a_scan_without_a_cut_kept_and_one_that_wrote_its_own(self):
         got = self.table("""
 const said = [note()];
@@ -213,6 +220,28 @@ console.log(JSON.stringify([during, note()]));""")
         self.assertTrue(got[0].startswith("Red boxes"), got)
         self.assertEqual(got[1], REMINDER)
 
+    def test_whole_and_auto_crop_for_the_chosen_frame_alone(self):
+        got = self.table("""
+const sent = [], plain = globalThis.fetch;
+globalThis.fetch = async (url, o) => {
+  if (o) sent.push([url.split("?")[0], JSON.parse(o.body)]);
+  const res = await plain(url, o);
+  return url.startsWith("/api/cut/") ? { ...res, json: async () => ({ ...await res.json(), sure: true }) } : res;
+};
+const lit = () => ["cut-reset", "cut-auto"].map((id) => $$(id).classes.has("on"));
+heard["optiscan:frame"]({ detail: { frame: 2 } });
+const [all, single] = $$("cut-for").querySelectorAll("button");
+single.onclick();
+const said = [lit()];
+said.push(await press("cut-auto"), lit(), await press("cut-reset"), lit());
+console.log(JSON.stringify([said, sent]));""", """
+const ways = ["all", "one"].map((v) => { const n = node(); n.dataset.v = v; return n; });
+$$("cut-for").querySelectorAll = () => ways;
+document.querySelectorAll = (q) => (q === "#strip-box .win" ? [node(), node()] : []);
+""")
+        self.assertEqual(got[0], [[False, False], "Frame 2: cropped to its picture, 1 % trimmed off every side.", [False, True], "Frame 2: whole.", [True, False]])
+        self.assertEqual(got[1], [["/api/cut/auto", {"trim": 1, "frame": 2}], ["/api/cut/reset", {"whole": True, "frame": 2}]])
+
     def test_a_removed_frame_is_put_back_by_a_button_of_its_own(self):
         """The page chooses the next frame as soon as the cut is made: Remove must go on meaning Remove then."""
         got = self.table("""
@@ -250,6 +279,82 @@ await press("cut-remove"); for (const t of timers.splice(0)) t.f(); await settle
 await away(); now = [[5, 900, 100, 5000]]; await away();   // cut anew elsewhere meanwhile
 console.log(JSON.stringify(says));""")
         self.assertEqual(got, [True, False])
+
+
+THREE = """
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), kept = {}; const pref = (k, d) => kept[k] ?? d ?? null, setPref = (k, v) => { kept[k] = v; };
+let windows = [[0, 900, 100, 5000], [1000, 1900, 100, 5000], [2000, 2900, 100, 5000]]; const seen = []; let free = null;
+globalThis.Event = class { constructor(type) { this.type = type; } }; globalThis.confirm = () => true;
+globalThis.fetch = async (url, o) => {
+  const say = (data) => ({ ok: true, status: 200, json: async () => data });
+  if (url === "/api/scan") return say({ name: "a", ready: true, strip: { height: 600 } });
+  if (url === "/api/cut") return say({ custom: false, how: ["whole", "whole", "whole"], windows, dpi: 3600, pixels: 5184, lines: 3000, strip_width: 500, kp: 10, kl: 10, flipped: false, found: null });
+  const b = JSON.parse(o.body); seen.push(b.windows ? "boxes " + b.windows.map((w) => w[2]).join(",") : url.split("?")[0].slice(9) + " " + (b.frame ?? "all"));
+  if (seen.length === 1) await new Promise((r) => { free = r; });
+  if (b.windows) windows = b.windows; else windows = windows.map((w, i) => (!b.frame || b.frame === i + 1 ? [w[0] + 50, w[1] - 50, 150, 4950] : w));
+  return say({ windows, trim: b.trim ?? 0, sure: true, unsure: [], found: b.frame ? [0, 0, 0, 0] : windows.map(() => [0, 0, 0, 0]) });
+};
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class QuickClicks(unittest.TestCase):
+    """The first search of a strip takes some seconds: whoever presses on is not to lose a click, nor a box moved meanwhile."""
+
+    def test_frames_cropped_one_after_another_while_the_first_is_searched(self):
+        got = run(self, "cut.js", THREE, """
+await settle(); scope = "one";
+for (const i of [0, 1, 2]) { selected = i; $$("cut-auto").onclick(); await settle(); }
+free(); for (let i = 0; i < 6; i++) await settle();
+console.log(JSON.stringify([seen, windows.map((w) => w[2]), boxes.map((b) => b.how), $$("cut-count").textContent]));""")
+        self.assertEqual(got, [["auto 1", "auto 2", "auto 3"], [150, 150, 150], ["auto"] * 3, "3 frames, Auto crop"])
+
+    def test_a_box_moved_while_another_frame_is_searched(self):
+        got = run(self, "cut.js", THREE, """
+await settle(); scope = "one"; selected = 0; $$("cut-auto").onclick(); await settle();
+boxes[2].y0 = 200; boxes[2].how = "hand"; commit(); await settle();
+free(); for (let i = 0; i < 6; i++) await settle();
+console.log(JSON.stringify([seen, windows.map((w) => w[2]), $$("cut-count").textContent]));""")
+        self.assertEqual(got, [["auto 1", "boxes 150,100,200"], [150, 100, 200], "3 frames: 1 Auto crop, 1 without crop, 1 set by hand"])
+
+    def test_a_box_moved_after_its_own_crop_was_asked_for_stays_as_it_was_moved(self):
+        got = run(self, "cut.js", THREE, """
+await settle(); scope = "one";
+for (const i of [0, 1]) { selected = i; $$("cut-auto").onclick(); await settle(); }
+boxes[1].y0 = 300; boxes[1].how = "hand"; commit(); await settle();
+free(); for (let i = 0; i < 6; i++) await settle();
+console.log(JSON.stringify([seen, windows.map((w) => w[2])]));""")
+        self.assertEqual(got, [["auto 1", "boxes 150,300,100"], [150, 300, 100]])
+
+    def test_a_box_moved_while_all_frames_are_cropped_or_made_whole(self):
+        for button, first in (("cut-auto", "auto all"), ("cut-reset", "reset all")):
+            got = run(self, "cut.js", THREE, f"""
+await settle(); $$("{button}").onclick(); await settle();
+boxes[1].y0 = 300; boxes[1].how = "hand"; commit(); await settle();
+free(); for (let i = 0; i < 6; i++) await settle();
+console.log(JSON.stringify([seen, windows.map((w) => w[2])]));""")
+            self.assertEqual(got, [[first, "boxes 150,300,150"], [150, 300, 150]])
+
+    def test_a_frame_that_comes_back_while_a_box_is_moved_moves_no_corrections(self):
+        """All frames brings back one that was taken out. The numbers of the boxes are then those of other photographs: nothing is sent with them."""
+        for button, first in (("cut-auto", "auto all"), ("cut-reset", "reset all")):
+            got = run(self, "cut.js", THREE, f"""
+await settle(); $$("{button}").onclick(); await settle();
+windows.push([3000, 3900, 100, 5000]); boxes[1].y0 = 300; boxes[1].how = "hand"; commit(); await settle();
+free(); for (let i = 0; i < 6; i++) await settle();
+console.log(JSON.stringify([seen, boxes.map((b) => b.y0)]));""")
+            self.assertEqual(got, [[first], [150] * 4])
+
+    def test_the_trim_menu_crops_nothing_that_is_not_cropped(self):
+        got = run(self, "cut.js", THREE, """
+const menu = async (v) => { $$("cut-trim").value = v; $$("cut-trim").onchange(); await settle(); return [seen.length, $$("cut-note").textContent]; };
+await settle(); const said = [await menu("2")];
+scope = "one"; selected = 0; $$("cut-auto").onclick(); await settle(); free(); for (let i = 0; i < 4; i++) await settle();
+said.push(await menu("1")); scope = "all"; said.push(await menu("0.5"));
+console.log(JSON.stringify([said, seen, boxes.map((b) => b.how), kept.cut_trim]));""")
+        self.assertEqual(got[0][0], [0, REMINDER.replace("1 %", "2 %")])
+        self.assertEqual(got[0][2], [2, "Trim 0.5 % is remembered: Auto crop applies it."])
+        self.assertEqual(got[1:], [["auto 1", "auto 1"], ["auto", "whole", "whole"], "0.5"])  # the cropped one is trimmed anew, all frames are not
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 """Masks from the dust marks of a scan (made in the Dust tab of the editor,
 see app/scans/dust.py): mask-N.png (0, 128 scratch, 255 dust) for every frame with
-marks, in <scan>/dust-marks/. Nothing here talks to the scanner.
+marks, in <scan>/OptiScan data/dust-marks/. Nothing here talks to the scanner.
 
     .venv/bin/python tools/passes/dustmark.py local/scans/<time>
 """

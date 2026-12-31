@@ -148,7 +148,7 @@ class WithoutMarks(Bed):
         self.lama.assert_not_called()
         self.assertEqual(self.calls, 0)
         self.assertEqual("onnxruntime" in sys.modules, had)
-        self.assertFalse((self.folder / "dust-marks").exists())
+        self.assertFalse((self.folder / "OptiScan data" / "dust-marks").exists())
         self.assertEqual(s.export_state, {"running": False})
 
     def test_marks_in_another_frame_leave_this_one_alone(self):
@@ -204,7 +204,7 @@ class Repaired(Bed):
         self.assertEqual(self.scan.export([1], "tiff"), [])
         self.assertTrue(self.scan.export_stopped)
         self.assertEqual(self.scan.export_dust, {"repaired": [], "unrepaired": []})
-        self.assertEqual(list((self.folder / "export").rglob("frame-*")), [])
+        self.assertEqual(list((self.folder / "Export").rglob("frame-*")), [])
         first = len(asked)
         self.marks.fill = lambda tile, hidden: (asked.append(1), fill(tile, hidden))[1]
         self.export("tiff")
@@ -222,7 +222,7 @@ class Repaired(Bed):
 
         with mock.patch.object(dust.Marks, "mend", then_stop):
             out = self.scan.export_many([1], [{"format": "dng"}, {"format": "jpeg"}])
-        self.assertEqual([o["files"] for o in out], [["export/dng/frame-1.dng"], []])
+        self.assertEqual([o["files"] for o in out], [["Export/dng/frame-1.dng"], []])
         self.assertEqual(self.scan.export_dust, {"repaired": [], "unrepaired": []})
 
     def test_a_stop_while_another_frame_is_repaired_does_not_wait_for_it(self):

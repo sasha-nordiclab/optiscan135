@@ -28,10 +28,14 @@ uniform int u_curved, u_out;
 uniform mat3 u_p3;
 uniform vec3 u_lumaS, u_lumaP3;
 uniform float u_br[9], u_con[9];
+uniform sampler2D u_light;  // the light map of the frame (optiscan/picture/lights.py): two numbers a pixel
+uniform vec2 u_lit;  // Highlights and Shadows, in units of the brightness
 uniform float u_sat, u_exposure, u_black, u_white, u_pivot, u_range, u_purity;
 out vec4 o;
 const float PI = 3.14159265358979;
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
+const float CONTRAST = 1.8, RELIT_FLOOR = 0.002;
+const vec2 LIGHTS_AT = vec2(0.45, 0.95), DARKS_AT = vec2(0.0, 0.5);
 
 vec2 src(vec2 uv) {
   if (u_rot == 90) return vec2(uv.y, 1.0 - uv.x);
@@ -61,7 +65,13 @@ float curveWide(float v, int c) {
   if (v < -1.0) r = 2.0 * f0 - f1 + (v + 1.0);
   return r;
 }
-vec3 pipeline(vec3 d, vec3 cmy, float br, float con, int slot) {
+// chain.plain: the value of a grey place in an untouched frame
+float plain(float d) {
+  float fl = pow(10.0, -u_range), x = u_exposure * (pow(10.0, u_range * (d - 1.0)) - fl) / (1.0 - fl);
+  x = clamp((x * (1.0 + x / (u_exposure * u_exposure)) / (1.0 + x) - u_black) / (u_white - u_black), 0.0, 1.0);
+  return f01(vec3(x <= 0.0031308 ? x * 12.92 : 1.055 * pow(x, 1.0 / 2.4) - 0.055), CONTRAST).r;
+}
+vec3 toned(vec3 d, vec3 cmy, float br, float con) {
   d = d + 3.0 * u_purity * (d - vec3((d.r + d.g + d.b) / 3.0));
   float fl = pow(10.0, -u_range);
   vec3 x = (pow(vec3(10.0), u_range * (d - 1.0)) - fl) / (1.0 - fl);
@@ -75,7 +85,17 @@ vec3 pipeline(vec3 d, vec3 cmy, float br, float con, int slot) {
   x = grey + u_sat * (x - grey);
   vec3 a = abs(x);
   vec3 v = sign(x) * mix(1.055 * pow(max(a, vec3(1e-9)), vec3(1.0 / 2.4)) - 0.055, a * 12.92, lessThanEqual(a, vec3(0.0031308)));
-  v = contrastWide(v, con);
+  return contrastWide(v, con);
+}
+// s: the place in the source picture, for the light map
+vec3 pipeline(vec3 d, vec3 cmy, float br, float con, int slot, vec2 s) {
+  vec3 v = toned(d, cmy, br, con);
+  if (u_lit != vec2(0.0)) {  // printed darker or lighter where it is light, or dark, round this place: its luminance alone (chain._relit)
+    vec2 ab = textureLod(u_light, s, 0.0).rg;
+    float b = clamp(ab.x * plain(dot(d, LUMA)) + ab.y, 0.0, 1.0);
+    float more = u_lit.x * smoothstep(LIGHTS_AT.x, LIGHTS_AT.y, b) + u_lit.y * (1.0 - smoothstep(DARKS_AT.x, DARKS_AT.y, b));
+    v *= (dot(max(toned(d, cmy, br + more, con), 0.0), LUMA) + RELIT_FLOOR) / (dot(max(v, 0.0), LUMA) + RELIT_FLOOR);
+  }
   // the tonal ranges: smooth weights of the luminance, each with its own delta in this cell
   float t = clamp(dot(v, LUMA), 0.0, 1.0);
   float ws = 1.0 - smoothstep(0.0, 0.5, t), wh = smoothstep(0.5, 1.0, t);
@@ -131,7 +151,7 @@ vec3 shade(vec2 uv, int which, float zoom) {
   // a close view: the full-size part where it covers the place
   if (u_fine == 1 && all(greaterThanEqual(s, u_fineRect.xy)) && all(lessThanEqual(s, u_fineRect.zw))) d = texture(u_fineTex, (s - u_fineRect.xy) / (u_fineRect.zw - u_fineRect.xy)).rgb;
   else d = u_lod >= 0.0 ? textureLod(u_tex, s, u_lod).rgb : textureGrad(u_tex, s, u_dx / zoom, u_dy / zoom).rgb;
-  return output_(pipeline(d, u_cmy[which], u_br[which], u_con[which], which));
+  return output_(pipeline(d, u_cmy[which], u_br[which], u_con[which], which, s));
 }
 // How far inside a tile a point is (e: its place against the tile's middle), negative outside: the same test as depthIn()
 // in ring.js.
@@ -256,6 +276,16 @@ export function createRenderer(canvas) {
     return tex;
   }
 
+  // the light map of a frame, two numbers a pixel
+  function makeLight(w, h, data) {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG16F, w, h, 0, gl.RG, gl.FLOAT, data);
+    for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    return tex;
+  }
+
   // the curves: tables of 256 for red, green, blue and the master (alpha), as 256 x 1 RGBA16F
   const curveTex = gl.createTexture();
   function setCurves(data) {
@@ -327,6 +357,10 @@ export function createRenderer(canvas) {
     gl.activeTexture(gl.TEXTURE3);
     gl.bindTexture(gl.TEXTURE_2D, prevTex);
     gl.uniform1i(u.u_prev, 3);
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, v.light);
+    gl.uniform1i(u.u_light, 4);
+    gl.uniform2f(u.u_lit, ...v.lit);
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform1fv(u.u_br, v.br);
     gl.uniform1fv(u.u_con, v.con);
@@ -352,5 +386,5 @@ export function createRenderer(canvas) {
     gl.readPixels(x, canvas.height - y - h, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
     return px;
   };
-  return { gl, makeTexture, makePlain, draw, keep, free, read, readRect, setCurves, space };
+  return { gl, makeTexture, makePlain, makeLight, draw, keep, free, read, readRect, setCurves, space };
 }

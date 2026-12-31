@@ -4,23 +4,27 @@ import contextlib
 import http.client
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import zipfile
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
+from urllib.parse import quote
 
 import numpy as np
 
 from app import server
 from app.scanning import scanner
 from app.scans import openscan
-from app.system import support
+from app.system import scanfolder, support
+from optiscan.picture import chain
 from optiscan.plustek import models
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -336,7 +340,7 @@ class StripNumbers(unittest.TestCase):
         self.assertEqual(len(preview.numbers["frames"]), 6)
         self.assertEqual(len(scan.numbers["frames"]), 6)
         (self.frames / "scan.json").unlink()
-        shutil.rmtree(self.frames / "app-cache")
+        shutil.rmtree(self.frames / "OptiScan data" / "app-cache")
         self.assertNotEqual(self.opened(self.frames).numbers["low"], preview.numbers["low"])  # its own colours
 
     def test_a_300_dpi_pass_is_measured_at_300_dpi(self):
@@ -427,3 +431,109 @@ class StripNumbers(unittest.TestCase):
         self.assertEqual(len(again), 2)
         self.assertNotEqual(first, again)
         self.assertIn("table3-raw-p.jpg", again)
+
+
+class OfTheOpenScan(unittest.TestCase):
+    """What the page asks of the open scan: the light map of a frame, the cut of one frame alone, the folder shown on its
+    newest file, and the working copies put away only while nothing works in the folder."""
+
+    setUp, tearDown, ask = HttpTest.setUp, HttpTest.tearDown, HttpTest.ask
+
+    def film(self):
+        self.folder = Path(self.tmp.name) / "film"
+        self.folder.mkdir()
+        textured_pass(self.folder / "pass.raw")
+
+    def opened(self):
+        self.film()
+        server.Handler.scan = openscan.Scan(self.folder.resolve(), False)
+        server.Handler.scan.load()
+        self.assertIsNone(server.Handler.scan.error)
+        return server.Handler.scan
+
+    def j(self, method, path, body=None):
+        status, answer = self.ask(method, path, None if body is None else json.dumps(body))
+        return status, json.loads(answer)
+
+    def ready(self):
+        for _ in range(600):
+            scan = server.Handler.scan
+            if scan.ready or scan.error:
+                self.assertIsNone(scan.error)
+                return scan
+            time.sleep(0.05)
+        self.fail("the scan was not opened again")
+
+    def test_the_light_map_of_a_frame_and_a_point_printed_with_it(self):
+        scan = self.opened()
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        self.addCleanup(c.close)
+        c.request("GET", "/api/frame/1/lights", headers={"Host": f"127.0.0.1:{self.port}"})
+        r = c.getresponse()
+        body, guide = r.read(), scan.light_map(1).map
+        self.assertEqual((r.status, int(r.getheader("X-Height")), int(r.getheader("X-Width"))), (200, *guide.shape[:2]))
+        sent = np.frombuffer(body, "<u2").reshape(*guide.shape) / 65535  # two numbers a pixel
+        self.assertLess(np.abs(sent - np.clip(guide, 0, 1)).max(), 1e-4)
+        d, settings = scan.level(1, 0), {"highlights": -80.0, "shadows": 60.0}
+        whole = chain.to_bytes(scan.render(1, d, settings))
+        for x, y in ((3, 2), (d.shape[1] // 2, d.shape[0] // 2), (d.shape[1] - 2, d.shape[0] - 3)):  # as the whole frame is printed there
+            status, said = self.j("GET", f"/api/frame/1/pixel?x={x + 0.5}&y={y + 0.5}&settings={quote(json.dumps(settings))}")
+            self.assertEqual(status, 200, said)
+            self.assertLessEqual(np.abs(np.array(said["rgb"], int) - whole[y, x].astype(int)).max(), 1, (x, y))
+        plain = self.j("GET", f"/api/frame/1/pixel?x={d.shape[1] // 2 + 0.5}&y={d.shape[0] // 2 + 0.5}")[1]["rgb"]
+        self.assertEqual(plain, chain.to_bytes(scan.render(1, d))[d.shape[0] // 2, d.shape[1] // 2].tolist())  # and without them as before
+
+    def test_one_frame_alone_is_cropped_and_made_whole_again(self):
+        found = [list(w) for w in self.opened().windows]
+        self.assertEqual(self.j("GET", "/api/cut")[1]["how"], ["whole"] * len(found))
+        status, said = self.j("POST", "/api/cut/auto", {"trim": 5, "frame": 2})
+        self.assertEqual((status, said["frame"], len(said["windows"])), (200, 2, len(found)), said)
+        self.assertEqual([w for i, w in enumerate(said["windows"]) if i != 1], [w for i, w in enumerate(found) if i != 1])  # the others stay
+        (a, b, c, e), (x0, x1, y0, y1) = said["windows"][1], found[1]
+        self.assertTrue(x0 < a < b < x1 and y0 < c < e < y1, said["windows"][1])
+        self.ready()
+        cut = self.j("GET", "/api/cut")[1]
+        self.assertEqual((cut["how"], cut["custom"]), (["whole", "auto", *["whole"] * (len(found) - 2)], False))  # nobody set one by hand
+        status, said = self.j("POST", "/api/cut/reset", {"frame": 2})
+        self.assertEqual((status, said["windows"]), (200, found), said)
+        self.assertEqual(self.ready().cut_info()["how"], ["whole"] * len(found))
+        for path in ("auto", "reset"):
+            status, said = self.j("POST", f"/api/cut/{path}", {"frame": len(found) + 1})
+            self.assertEqual((status, said["error"]), (400, "no such frame"))
+        self.assertEqual(self.j("POST", "/api/cut/reset", {})[0], 200)  # and all of them, as before
+        self.ready()
+        self.assertFalse((self.folder / "cut.json").exists())
+
+    def test_show_opens_a_folder_on_its_newest_file(self):
+        out = Path(self.tmp.name) / "out"
+        out.mkdir()
+        with mock.patch.object(server.desktop, "show_file") as file, mock.patch.object(server.desktop, "show_folder") as folder:
+            self.assertEqual(self.j("POST", "/api/reveal", {"path": str(out), "inside": True})[0], 200)  # nothing in it: the folder itself
+            folder.assert_called_once_with(out)
+            for at, name in enumerate(("frame-2.jpg", "frame-1.jpg", ".DS_Store")):
+                (out / name).write_bytes(b"x")
+                os.utime(out / name, (1000 + at, 1000 + at))
+            self.assertEqual(self.j("POST", "/api/reveal", {"path": str(out), "inside": True})[0], 200)
+            file.assert_called_once_with(out / "frame-1.jpg")
+            self.assertEqual(self.j("POST", "/api/reveal", {"path": str(out)})[0], 200)  # not asked for: as before
+            self.assertEqual((file.call_count, folder.call_count), (1, 2))
+
+    def test_the_working_copies_are_put_away_only_while_nothing_works_in_the_folder(self):
+        d = (Path(self.tmp.name) / "film").resolve()
+        busy = SimpleNamespace(snapshot=lambda: {"busy": "scan"})
+        idle = SimpleNamespace(snapshot=lambda: {"busy": None})
+        with mock.patch.object(scanfolder, "tidy", return_value=["app-cache is OptiScan data/app-cache"]) as tidy, \
+                mock.patch.object(support, "note") as note, mock.patch.object(server.Handler, "station", idle, create=True):
+            with mock.patch.object(server.Handler, "scan", SimpleNamespace(dir=d)):  # the scan on the screen
+                server.Handler.tidied(d)
+            with mock.patch.object(server.Handler, "station", busy):  # a pass may be written into it
+                server.Handler.tidied(d)
+            with mock.patch.object(server.exports, "exporting", lambda folder=None: folder == d):
+                server.Handler.tidied(d)
+            with mock.patch.object(server.dust, "repairing", lambda folder=None: folder == d):
+                server.Handler.tidied(d)
+            tidy.assert_not_called()
+            with mock.patch.object(server.Handler, "scan", SimpleNamespace(dir=d.parent / "another")):
+                server.Handler.tidied(d)
+            tidy.assert_called_once_with(d)
+            note.assert_called_once_with("film: app-cache is OptiScan data/app-cache")

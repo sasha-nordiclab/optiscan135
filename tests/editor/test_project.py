@@ -36,9 +36,9 @@ class Project(unittest.TestCase):
 
     @staticmethod
     def make(folder: Path) -> Path:
-        (folder / "app-cache").mkdir(parents=True)
+        (folder / "OptiScan data" / "app-cache").mkdir(parents=True)
         (folder / "pass.raw").write_bytes(b"x" * 1000)
-        (folder / "app-cache" / "meta.json").write_text("{}")
+        (folder / "OptiScan data" / "app-cache" / "meta.json").write_text("{}")
         return folder
 
     def test_the_info_names_the_folder_and_its_size(self):
@@ -145,15 +145,32 @@ class Project(unittest.TestCase):
         self.assertTrue(self.open.exists())
 
     def test_exported_files_inside_keep_the_project(self):
-        export = self.open / "export" / "jpeg"
+        export = self.open / "Export" / "jpeg"
         export.mkdir(parents=True)
         self.assertFalse(projects.project_info(self.open, self.scans)["exports_inside"])  # an empty folder holds no export
+        (export / ".DS_Store").write_bytes(b"of the Finder")
+        self.assertFalse(projects.project_info(self.open, self.scans)["exports_inside"])  # nor one the Finder has shown
         (export / "frame-1.jpg").write_bytes(b"jpg")
         self.assertTrue(projects.project_info(self.open, self.scans)["exports_inside"])
         status, doc = projects.delete_project(self.open, self.open.name, self.scans, None)
         self.assertEqual(status, 409)
         self.assertIn("Exported files", doc["error"])
         self.assertTrue((export / "frame-1.jpg").exists())
+
+    def test_files_exported_by_an_earlier_version_keep_it_too(self):
+        export = self.other / "export" / "tiff"  # up to 0.3.6, and until the scan is opened again (scanfolder.tidy)
+        export.mkdir(parents=True)
+        (export / "frame-1.tif").write_bytes(b"tif")
+        self.assertTrue(projects.project_info(self.other, self.scans)["exports_inside"])
+
+    def test_a_picture_the_program_did_not_write_keeps_it_and_its_own_do_not(self):
+        for name in ("OptiScan data/app-cache/thumb-1.jpg", "strip.tif"):
+            (self.open / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.open / name).write_bytes(b"own")
+        self.assertFalse(projects.project_info(self.open, self.scans)["exports_inside"])
+        (self.open / "for the web").mkdir()
+        (self.open / "for the web" / "frame-1.jpg").write_bytes(b"jpg")  # exported there once; no setting names the folder any more
+        self.assertTrue(projects.project_info(self.open, self.scans)["exports_inside"])
 
     def test_a_folder_chosen_for_the_export_inside_the_scan_keeps_it_too(self):
         chosen = self.open / "mine"
@@ -165,6 +182,11 @@ class Project(unittest.TestCase):
         outside = Path(self.tmp.name) / "exports"
         outside.mkdir()
         (self.scans / scanner.PREFS_FILE).write_text(json.dumps({"export": {"targets": [{"folder": str(outside)}]}}))
+        self.assertFalse(projects.project_info(self.open, self.scans)["exports_inside"])
+        films = {str(self.scans / "a film"): {"beside": True}, str(self.scans / self.open.name): {"folder": str(chosen), "text": "mine"}}
+        (self.scans / scanner.PREFS_FILE).write_text(json.dumps({"export_to": {"films": films}}))  # the one folder asked for a film (export.js)
+        self.assertTrue(projects.project_info(self.open, self.scans)["exports_inside"])
+        (self.scans / scanner.PREFS_FILE).write_text(json.dumps({"export_to": {"films": {"a film": {"folder": str(outside)}}}}))
         self.assertEqual(projects.delete_project(self.open, self.open.name, self.scans, None)[0], 200)
 
 

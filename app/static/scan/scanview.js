@@ -118,7 +118,7 @@ function findSource() {
   } else if (src) Object.assign(src, next);
   view.classList.toggle("none", !src);
   view.classList.toggle("live", !!src?.live);
-  empty.textContent = src ? "" : info?.name && !info.ready ? "Reading the scan…" : "No pass here yet. Connect the scanner and press Preview or Scan.";
+  empty.textContent = src ? "" : info?.error && info.name ? `The scan could not be read: ${info.error}` : info?.name && !info.ready ? "Reading the scan…" : "No pass here yet. Connect the scanner and press Preview or Scan.";
   $("sv-follow").classList.toggle("on", follow);
   if (src) { document.documentElement.style.setProperty("--sv-pass", `${span().P * src.wide} / ${span().L}`); describe(); }
   else { $("sv-name").textContent = ""; patch.hidden = true; loupe.hidden = true; }

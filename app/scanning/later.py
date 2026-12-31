@@ -12,11 +12,11 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from app.scanning.joins import CUT_FILE, add_settings, carry_from_preview, carry_marks, cut_windows, film_numbers, settings_for
-from app.system import jsonfile
+from app.scanning.joins import CUT_FILE, add_settings, carry_from_preview, carry_marks, cut_ways, cut_windows, film_numbers, settings_for, with_cut
+from app.system import jsonfile, scanfolder
 from optiscan.core import atomic
 
-FILES = ("edit.json", "turns.json", CUT_FILE, "dust-marks/marks.json")  # what a person changes in a scan
+FILES = ("edit.json", "turns.json", CUT_FILE, scanfolder.MARKS)  # what a person changes in a scan
 
 
 def stamp(folder: Path) -> tuple:
@@ -24,7 +24,7 @@ def stamp(folder: Path) -> tuple:
     out = []
     for name in FILES:
         try:
-            out.append((folder / name).stat().st_mtime_ns)
+            out.append(((scanfolder.dust(folder) if name == scanfolder.MARKS else folder) / name).stat().st_mtime_ns)
         except OSError:
             out.append(0)
     return tuple(out)
@@ -95,11 +95,16 @@ def _onto(source: Path, out: Path, was: list, now: list, again: set, preview: bo
                        if i.isdigit() and 0 < int(i) <= len(was) and was[int(i) - 1] in place})
     if preview:
         return
-    cut = {n: w for n, w in cut_windows(source, jsonfile.read(source / "scan.json")).items() if n in place and n not in again}
+    before = jsonfile.read(source / "scan.json")
+    cut, ways = {n: w for n, w in cut_windows(source, before).items() if n in place and n not in again}, cut_ways(source, before)
     windows, listed = jsonfile.read(out / CUT_FILE).get("windows"), jsonfile.read(out / "scan.json").get("frames")
     if cut and isinstance(windows, list) and len(windows) == len(now) and isinstance(listed, list):
-        atomic.write(out / CUT_FILE, json.dumps({"windows": [list(cut.get(n, w)) for n, w in zip(now, windows)]}))
-        jsonfile.change(out / "scan.json", frames=[{**f, "window": list(cut[f["number"]])} if isinstance(f, dict) and f.get("number") in cut else f for f in listed])
-    if (source / "dust-marks" / "marks.json").exists():  # the marks may all be gone since: those copied then are not to stay
-        (out / "dust-marks" / "marks.json").unlink(missing_ok=True)
+        kept = jsonfile.read(out / CUT_FILE)
+        own = dict(zip(now, kept["how"])) if isinstance(kept.get("how"), list) and len(kept["how"]) == len(now) else {}
+        how = [ways.get(n) or ("hand" if list(cut[n]) != list(w) else own.get(n)) if n in cut else own.get(n) for n, w in zip(now, windows)]
+        atomic.write(out / CUT_FILE, json.dumps({**{k: v for k, v in kept.items() if k == "removed"}, "windows": [list(cut.get(n, w)) for n, w in zip(now, windows)],
+                                                 **({"how": how} if all(how) else {})}))
+        jsonfile.change(out / "scan.json", frames=[with_cut(f, cut[f["number"]], ways.get(f["number"])) if isinstance(f, dict) and f.get("number") in cut else f for f in listed])
+    if (scanfolder.dust(source) / "marks.json").exists():  # the marks may all be gone since: those copied then are not to stay
+        (scanfolder.dust(out) / "marks.json").unlink(missing_ok=True)
         carry_marks(source, out, was, now, again)

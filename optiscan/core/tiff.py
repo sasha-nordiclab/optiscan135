@@ -40,7 +40,7 @@ def header(width: int, height: int, dpi: int, dpi_down: int | None = None, icc: 
     icc_at = len(extra)
     if icc:
         extra += icc + b"\x00" * (len(icc) % 2)  # the pixel data starts on an even byte
-    words = {tag: text.encode("ascii", "replace") + b"\x00" for tag, text in (made or {}).items()}
+    words = {tag: text.encode("utf-8") + b"\x00" for tag, text in (made or {}).items()}
     words = {tag: word.ljust(5, b"\x00") for tag, word in words.items()}  # one of four bytes or less would lie in the entry itself
     tags = sorted([*tags, *((tag, _ASCII, len(word), None) for tag, word in words.items())])
     extra_at, words_at = 8 + 2 + 12 * len(tags) + 4, {}
@@ -56,9 +56,13 @@ def header(width: int, height: int, dpi: int, dpi_down: int | None = None, icc: 
     return out + struct.pack("<L", 0) + extra
 
 
-def made_by(scanner: str | None) -> dict:
-    """The words of the picture's maker, as in the JPEGs (picture/develop.py save_jpeg): Software, and Make and Model of the scanner."""
-    return {0x0131: "NordicLab OptiScan 135", **({0x010F: "Plustek", 0x0110: scanner} if scanner else {})}
+DESCRIPTION = 0x010E
+
+
+def made_by(scanner: str | None, film: str = "") -> dict:
+    """The words a picture says of itself, as in the JPEGs (picture/develop.py save_jpeg): Software, Make and Model of the scanner, and as
+    its ImageDescription the film it is of, when that is known."""
+    return {0x0131: "NordicLab OptiScan 135", **({0x010F: "Plustek", 0x0110: scanner} if scanner else {}), **({DESCRIPTION: film} if film else {})}
 
 
 MOST = 0xFFFFFFFF  # bytes: the offsets of a TIFF have 32 bits

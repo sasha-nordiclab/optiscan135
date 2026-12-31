@@ -18,7 +18,7 @@ without a new *load*: `scan --after-pass`, the stage `after_pass`.
 **Ahead.** The *join* of a frame done while the scanner reads the next one, in a process of its own
 (`app/scanning/ahead.py`). Off unless "Join frames during the scan" is ticked in the settings.
 
-**App-cache.** The folder `app-cache` in a scan's folder: what the editor measured and scaled down. It can be deleted
+**App-cache.** The folder `OptiScan data/app-cache` in a scan's folder: what the editor measured and scaled down. It can be deleted
 and is made again (`app/scans/openscan.py`).
 
 **Auto.** How the editor develops a colour negative unless told otherwise: *film base*, *balance* and brightness
@@ -85,7 +85,7 @@ across become fewer too.
 **Driver.** Two things: the whole package `optiscan/`, and the class `Driver` in `optiscan/plustek/driver.py`, which
 checks the state of the scanner and runs its *sequences* for a program.
 
-**Dust marks.** What a person painted over dust and scratches in the window Dust, kept in `dust-marks/marks.json` of
+**Dust marks.** What a person painted over dust and scratches in the window Dust, kept in `OptiScan data/dust-marks/marks.json` of
 the scan. The repair is made from them. `app/scans/dust.py`.
 
 ## E
@@ -187,7 +187,7 @@ lines follow each other along the film. At 3600 dpi a whole *pass* has 36219 of 
 **Line period, LPERIOD.** The time of one line in ticks of the chip's clock, in the registers `0x7d` to `0x7f`. The
 vendor's 14000 ticks are *exposure* 1, 5.6 ms on a 135.
 
-**Linear.** Samples in proportion to the light, with no tone curve: a *pass.raw*, the TIFF negatives, a DNG.
+**Linear.** Samples in proportion to the light, with no tone curve: a *pass.raw*, the TIFF negatives, a DNG (whose finished picture is linear light too).
 
 **Load.** Pulling the holder in after it was pushed to the stop, until it stands at the *home sensor*.
 `optiscan/plustek/sequences/load.py`.
@@ -293,7 +293,7 @@ scan with, or runs the steps of this driver one by one, and packs the result. `t
 [architecture.md](architecture.md).
 
 **Sector.** A cell beside the picture in Edit that shows it with a small correction and applies it with a click. Six
-for colour, eight for tones: `SECTORS` in `optiscan/picture/chain.py`.
+for colour, four for tones: `SECTORS` in `optiscan/picture/chain.py`.
 
 **Sensor speed.** Which rows of the sensor are read. 2 is the vendor's: one row, 5184 pixels. 1 reads both rows, 10368
 pixels, half a pixel apart; the *shading table* is then applied by `optiscan/picture/wide.py` and not in the chip. A

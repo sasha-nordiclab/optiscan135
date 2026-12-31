@@ -121,6 +121,11 @@ def display_p3_profile() -> bytes:
     return icc_matrix_profile("Display P3", DISPLAY_P3_PRIMARIES, D65, None)
 
 
+def prophoto_light() -> np.ndarray:
+    """A table: the 16-bit word of ProPhoto RGB as the TIFFs have it -> the word of its linear light (a DNG's)."""
+    return np.round((np.arange(65536) / 65535.0) ** PROPHOTO_GAMMA * 65535).astype("<u2")
+
+
 def linear(v: np.ndarray) -> np.ndarray:
     """Extended sRGB-encoded -> linear light, decoded with odd symmetry."""
     v = np.asarray(v, dtype=np.float32)

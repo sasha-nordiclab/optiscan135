@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from app.system import jsonfile
+from app.system import jsonfile, scanfolder
 from optiscan.core import atomic, stored
 from optiscan.film import frames, meter
 from optiscan.picture import fill, infrared, merge, negative
@@ -751,6 +751,22 @@ def cut_windows(base: Path, before: dict) -> dict:
         return {}
 
 
+def cut_ways(base: Path, before: dict) -> dict:
+    """{film number: how its window in cut.json came to be} beside cut_windows ("whole", "auto", "hand": openscan.Scan._ways)."""
+    numbers = [f.get("number") for f in before.get("frames", []) if isinstance(f, dict)]
+    how = jsonfile.read(base / CUT_FILE).get("how")
+    return dict(zip(numbers, how)) if isinstance(how, list) and len(how) == len(numbers) else {}
+
+
+def with_cut(entry: dict, window, way: str | None = None) -> dict:
+    """The entry of a frame in scan.json with the window the person cut it to; the one it was scanned with stays beside it as
+    "whole", the way back for "Without crop" (openscan.reset_cut), and `way` ("auto", "hand") says how it was cut."""
+    window, whole = list(window), entry.get("whole") or entry.get("window")
+    if window == entry.get("window"):
+        return entry
+    return {**{k: v for k, v in entry.items() if k != "way"}, "window": window, **({"whole": whole} if whole else {}), **({"way": way} if way in ("auto", "hand") else {})}
+
+
 def without(window: list, other) -> list:
     """What is left of a window (first line, line after, first pixel, pixel after) beside another: up to four windows."""
     lo, hi, left, right = max(window[0], other[0]), min(window[1], other[1]), max(window[2], other[2]), min(window[3], other[3])
@@ -778,7 +794,7 @@ def carry_settings(base: Path, out: Path, was: list, now: list, again=()) -> Non
 
 
 def carry_marks(base: Path, out: Path, was: list, now: list, again=()) -> None:
-    """The dust marked in the Dust tab (dust-marks/marks.json, app/scans/dust.py) follows the same way, of the frames that
+    """The dust marked in the Dust tab (marks.json, app/scans/dust.py) follows the same way, of the frames that
     stay only: a frame scanned again (`again`, film numbers) has other pixels and starts without marks, and the
     records put aside of an earlier cut stay behind (all of them are still in `base`), but not the marks that wait for a
     frame to reach them again ("left", dust.Marks.follow), and those of a frame of the Cut table that has no number in the
@@ -793,7 +809,7 @@ def carry_marks(base: Path, out: Path, was: list, now: list, again=()) -> None:
     except (OSError, ValueError, KeyError, TypeError, IndexError):
         anew, told = set(), False
     try:
-        doc = json.loads((base / "dust-marks" / "marks.json").read_text())
+        doc = json.loads((scanfolder.dust(base) / "marks.json").read_text())
         moved = {int(i): place[was[int(i) - 1]] for i, e in doc["frames"].items()
                  if 0 < int(i) <= len(was) and was[int(i) - 1] in place and was[int(i) - 1] not in again and isinstance(e, dict)
                  and not (isinstance(e.get("window"), list) and tuple(e["window"]) in anew)}
@@ -818,11 +834,12 @@ def carry_marks(base: Path, out: Path, was: list, now: list, again=()) -> None:
         waiting = [since(e) for e in others + (doc.get("aside") or []) if isinstance(e, dict) and e.get("left")
                    and isinstance(e.get("window"), list) and tuple(e["window"]) not in anew]
         if marks or waiting:
-            (out / "dust-marks").mkdir(exist_ok=True)
-            atomic.write(out / "dust-marks" / "marks.json", json.dumps({"frames": marks, **({"aside": waiting} if waiting else {})}))
+            to = scanfolder.dust(out)
+            to.mkdir(parents=True, exist_ok=True)
+            atomic.write(to / "marks.json", json.dumps({"frames": marks, **({"aside": waiting} if waiting else {})}))
             for i, m in moved.items():
                 if marks[str(m)].get("repaired"):
-                    carry_repair(base / "dust-marks", out / "dust-marks", i, m)
+                    carry_repair(scanfolder.dust(base), to, i, m)
     except (OSError, ValueError, AttributeError, KeyError, TypeError):
         pass
 

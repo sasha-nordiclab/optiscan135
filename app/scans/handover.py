@@ -1,6 +1,6 @@
 """Frames handed to another program (NegPy's OptiScan backend) as linear negatives: 16-bit TIFF, nothing developed.
 
-What another program gets is what the DNG export of the editor holds (app/scans/exports.py, Exports._dng): the scanner's
+What another program gets is what a DNG "as scanned" of the editor holds (app/scans/exports.py, Exports._dng): the scanner's
 samples inside the frame's window, the colours brought to the same line, the streaks and bad columns of the sensor
 taken out, mirrored for the side of the film. No colour, no tone, no dust repair, no turn: the other program
 develops the negative itself.
@@ -47,7 +47,7 @@ def last_side(scans: Path, hand: bool = False) -> bool:
         return hand
     for d in folders:
         found = side(d)
-        if found is not None and by_hand(d) == hand:
+        if found is not None and by_hand(d) == hand and "pack" not in jsonfile.read(d / "scan.json"):  # a TIFF Pack may be another person's
             return found
     return hand
 

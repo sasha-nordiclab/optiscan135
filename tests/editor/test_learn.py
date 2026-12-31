@@ -65,7 +65,8 @@ class Numbers(unittest.TestCase):
 
     def test_every_setting_is_learned_or_left_out_on_purpose(self):
         """A setting added to a frame has to be thought of here too."""
-        self.assertEqual(set(chain.clean({})), {"brightness", "contrast", "saturation", "cmy", "ranges", "curves", "sharpen", "grain", "microcontrast", "rotation", "patch"})
+        self.assertEqual(set(chain.clean({})), {"brightness", "contrast", "saturation", "cmy", "ranges", "curves", "sharpen", "grain", "microcontrast", "rotation", "patch", "highlights", "shadows"})
+        self.assertEqual(learn.look(learn.vector({"highlights": -50}), True)["highlights"], 0)  # what lies in the lights of one frame says nothing of the next
 
 
 AUTO_GIVES = [[-0.1612, 0.3645, 0.8487], [-0.0002, 0.4207, 0.8205], [0.1488, 0.4656, 0.8093]]  # learn.tone of the three pictures below

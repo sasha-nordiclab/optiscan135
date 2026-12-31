@@ -1021,13 +1021,13 @@ class FrameByFrame(Frames):
         preview.mkdir(parents=True, exist_ok=True)
         (preview / "edit.json").write_text(json.dumps({"frames": {"1": {"rotation": 90}, "2": {"contrast": 2.0}, "3": {"rotation": 180, "brightness": 5.0}}}))
         (preview / "turns.json").write_text(json.dumps({"1": "auto", "3": "hand"}))
-        (preview / "dust-marks").mkdir()
-        (preview / "dust-marks" / "marks.json").write_text(json.dumps({"frames": {"1": {"marks": [{"r": 3, "points": [[1, 1]]}]}}}))
+        (preview / "OptiScan data" / "dust-marks").mkdir(parents=True)
+        (preview / "OptiScan data" / "dust-marks" / "marks.json").write_text(json.dumps({"frames": {"1": {"marks": [{"r": 3, "points": [[1, 1]]}]}}}))
         station.scan_frames({"name": "preview", "exposures": [3, 0, 2], "mirror": False}); first = Path(wait(station)["last_scan"])
         kept = lambda d, name: json.loads((d / name).read_text())  # noqa: E731
         self.assertEqual(kept(first, "edit.json")["frames"], {"1": {"rotation": 90}, "2": {"rotation": 180, "brightness": 5.0}})  # by the film's numbers: 1 and 3
         self.assertEqual(kept(first, "turns.json"), {"1": "auto", "2": "hand"})
-        self.assertFalse((first / "dust-marks").exists())  # those are of the pixels of the preview
+        self.assertFalse((first / "OptiScan data" / "dust-marks").exists())  # those are of the pixels of the preview
         # frame 1 corrected in the scan and scanned again keeps that; frame 2, new to the scan, has the preview's
         (first / "edit.json").write_text(json.dumps({"frames": {"1": {"rotation": 270}, "2": {"rotation": 180}}}))
         time.sleep(1.1)
@@ -1625,3 +1625,24 @@ class Placement(unittest.TestCase):
             self.assertTrue(joins.join_infrared(out, base, [100, 200], {}, 300))
             made = np.fromfile(out / joins.infrared.FILE, "<u2").reshape(whole, -1)
             self.assertEqual([int(made[y, 0]) for y in (99, 100, 129, 130, 200)], [7, 1, 1, 7, 1])
+
+
+class HandCut(unittest.TestCase):
+    """cut.json of a scan of a scanner fed by hand: how each window came to be goes on with the next frame (Station._add_frame)."""
+
+    def test_the_next_frame_keeps_how_the_ones_before_were_cut(self):
+        with tempfile.TemporaryDirectory() as d:
+            station = scanner.Station(scans=Path(d))
+            station._driver = mock.Mock(key="8200i")
+            add = lambda: station._add_frame(1200, np.zeros((10, 8, 3), "<u2"), [1, 9, 0, 8], None, {"exposure": 1, "passes": [1]}, {}, False)  # noqa: E731
+            out, count = add()
+            station._film[1200] = out
+            cut = lambda: json.loads((out / "cut.json").read_text())  # noqa: E731
+            first, second, third = [1, 9, 0, 8], [11, 19, 0, 8], [21, 29, 0, 8]
+            self.assertEqual((count, cut()), (1, {"windows": [first]}))  # as scan.json lists it: whole (openscan.Scan._ways)
+            (out / "cut.json").write_text(json.dumps({"windows": [[2, 8, 0, 8]], "how": ["hand"], "removed": 1}))
+            add()
+            self.assertEqual(cut(), {"windows": [[2, 8, 0, 8], second], "how": ["hand", "whole"], "removed": 1})
+            (out / "cut.json").write_text(json.dumps({"windows": [first, second]}))  # by a version that did not write it
+            add()
+            self.assertEqual(cut(), {"windows": [first, second, third]})

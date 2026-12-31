@@ -22,7 +22,7 @@ class Carried(bed.Bed):
         self.marks.repair(1)
         self.assertEqual(self.calls, 1)
         self.base, self.old_key = self.folder, self.marks.entry(1)["repaired"]["frame"]
-        self.before = (self.base / "dust-marks" / "repaired-1.jpg").read_bytes()
+        self.before = (self.base / "OptiScan data" / "dust-marks" / "repaired-1.jpg").read_bytes()
         self.folder = self.scans / "film-more"  # the scan the frames were added to: the same pass under another file
         self.folder.mkdir()
         shutil.copyfile(self.base / "pass.raw", self.folder / "pass.raw")
@@ -37,7 +37,7 @@ class Carried(bed.Bed):
         self.scan = self.open()
 
     def left(self):
-        return sorted(p.name for p in (self.folder / "dust-marks").glob("carried-*"))
+        return sorted(p.name for p in (self.folder / "OptiScan data" / "dust-marks").glob("carried-*"))
 
     def test_the_repair_of_the_same_picture_is_taken(self):
         self.carry()
@@ -47,16 +47,16 @@ class Carried(bed.Bed):
         self.assertEqual(self.left(), [])
         kept = self.marks.kept(1)
         self.assertEqual(kept["repaired"]["marks"], 1)
-        self.assertEqual((self.folder / "dust-marks" / "repaired-1.jpg").read_bytes(), self.before)
+        self.assertEqual((self.folder / "OptiScan data" / "dust-marks" / "repaired-1.jpg").read_bytes(), self.before)
         s = self.marks.settings(1)
         self.assertIsNotNone(self.marks.kept_patch(1, s))  # the export lays the same patch in, the model is not asked
         self.marks.repair(1)
         self.assertEqual(self.calls, 1)
-        self.assertTrue((self.base / "dust-marks" / "repaired-1.jpg").exists())  # nothing was taken from the earlier scan
+        self.assertTrue((self.base / "OptiScan data" / "dust-marks" / "repaired-1.jpg").exists())  # nothing was taken from the earlier scan
 
     def test_another_picture_does_not_take_it(self):
         self.carry()
-        path = self.folder / "dust-marks" / "carried-1.npy"
+        path = self.folder / "OptiScan data" / "dust-marks" / "carried-1.npy"
         words = np.load(path)
         words[0, 0, 0] ^= 1
         path.unlink()  # a link to the earlier scan's file: that one is not to be written into
@@ -75,9 +75,9 @@ class Carried(bed.Bed):
         self.assertIsNone(self.marks.kept_patch(1, self.marks.settings(1)))
 
     def test_a_frame_that_was_not_repaired_carries_nothing(self):
-        doc = json.loads((self.base / "dust-marks" / "marks.json").read_text())
+        doc = json.loads((self.base / "OptiScan data" / "dust-marks" / "marks.json").read_text())
         del doc["frames"]["1"]["repaired"]
-        (self.base / "dust-marks" / "marks.json").write_text(json.dumps(doc))
+        (self.base / "OptiScan data" / "dust-marks" / "marks.json").write_text(json.dumps(doc))
         self.carry()
         self.assertEqual(self.left(), [])
 
@@ -85,7 +85,7 @@ class Carried(bed.Bed):
         count = len(self.scan.windows)
         numbers = list(range(1, count + 1))
         joins.carry_settings(self.base, self.folder, numbers, numbers, {1})
-        self.assertFalse((self.folder / "dust-marks").exists() and self.left())
+        self.assertFalse((self.folder / "OptiScan data" / "dust-marks").exists() and self.left())
 
 
 if __name__ == "__main__":

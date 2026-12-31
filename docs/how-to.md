@@ -460,6 +460,10 @@ agree:
 No test compares the two in a browser by itself. The built application does it when `OPTISCAN_SELFTEST` is set
 ([packaging](../packaging/README.md)).
 
+Highlights and Shadows are in both. How light it is round each place is measured once a frame by
+`optiscan/picture/lights.py`; the page fetches that map (`GET /api/frame/N/lights`) and the server hands the same one to
+every picture it makes (`Scan.look(settings, n)`: pass the frame's number wherever a frame is developed).
+
 Sharpening, grain and microcontrast are neither: `optiscan/picture/detail.py`, made by the server only.
 
 ## Add an export format
@@ -467,10 +471,10 @@ Sharpening, grain and microcontrast are neither: `optiscan/picture/detail.py`, m
 1. In `app/scans/exports.py`:
    - its name in `export_options`, its folder in `EXPORT_FOLDERS`, its ending in `EXPORT_EXT` (without one it is `jpg`);
    - how it is written, in `put` inside `export_many`. There the frame is developed, 16 bit, turned and repaired;
-   - `"space"` of the job there: `srgb` or `prophoto`, or `None` for a format of raw samples, as DNG (`_dng`).
+   - `"space"` of the job there: `srgb` or `prophoto`, or `None` for a format of raw samples, as a DNG that holds the scan (`_dng`).
 2. If no library writes it, the writer goes into `optiscan/core/`, beside `tiff.py` and `dng.py`.
-3. In `app/static/export/export.js`: the name in `FORMATS` and `SHORT`, the ending in `EXT`, the folder in `SUB`.
-   `EXT` and `SUB` must say what `EXPORT_EXT` and `EXPORT_FOLDERS` say. Options of its own go into `options`.
+3. In `app/static/export/export.js`: the name in `FORMATS` and `SHORT`, the ending in `EXT`.
+   `EXT` must say what `EXPORT_EXT` says. Options of its own go into `options`.
 4. Export a frame in the editor and look at the preview (`GET /api/export/preview`) and the file.
 
 - **Tests**: `tests/editor/test_exportopts.py`, `tests/editor/test_dustexport.py` (its `FORMATS`),

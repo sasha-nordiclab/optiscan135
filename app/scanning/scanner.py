@@ -1430,7 +1430,7 @@ class Station(LivePicture):
             out, count = self._new_folder(), 0
             out.mkdir(parents=True)
             self._store(out, dpi, block)
-            atomic.write(out / CUT_FILE, json.dumps({"windows": [window]}))
+            atomic.write(out / CUT_FILE, json.dumps({"windows": [window], "how": ["whole"]}))
             jsonfile.change(out / "scan.json", dpi=dpi, exposure=1, mirror=mirror, film=film_choice(self.scans), model=driver.key, **said, **self._film_base(out.name, block, window))
         else:
             out, count = self._add_frame(dpi, block, window, None if infra is None else editor8200i.as_infrared(layer, dpi),
@@ -1535,11 +1535,12 @@ class Station(LivePicture):
         if out is None or not (out / "pass.raw").exists():
             out = self._new_folder()
             out.mkdir(parents=True)
-            windows, listed, first = [], [], 0
+            windows, listed, first, kept = [], [], 0, {}
         else:
             first = self._heal(out, block.shape[1])
             listed = jsonfile.read(out / "scan.json").get("frames", [])
-            windows = jsonfile.read(out / CUT_FILE).get("windows")
+            kept = jsonfile.read(out / CUT_FILE)
+            windows = kept.get("windows")
             if not isinstance(windows, list):
                 # the cut was reset (cut.json gone): the earlier frames lie where their entries say,
                 # else one block of lines each (every frame of a film has the size of this one at the same dpi)
@@ -1554,7 +1555,9 @@ class Station(LivePicture):
         self._store(out, dpi, block, infra, first)
         windows.append([first + window[0], first + window[1], window[2], window[3]])  # lines along, pixels across
         listed.append({"number": len(listed) + 1, **made, "window": list(windows[-1]), **said})
-        atomic.write(out / CUT_FILE, json.dumps({"windows": windows}))
+        # how each window came to be (openscan.Scan._ways) goes on, and that the person took a frame out
+        told = {"how": [*kept["how"], "whole"]} if isinstance(kept.get("how"), list) and len(kept["how"]) == len(windows) - 1 else {}
+        atomic.write(out / CUT_FILE, json.dumps({"windows": windows, **told, **({"removed": kept["removed"]} if told and kept.get("removed") else {})}))
         # what else is in the file stays: the base of the film (openscan.Scan._hand_numbers), what the film is
         film = film_said(jsonfile.read(out / "scan.json")) or film_choice(self.scans)
         jsonfile.change(out / "scan.json", dpi=dpi, exposure=made["exposure"], mirror=mirror, film=film, model=self._driver.key, frames=listed)

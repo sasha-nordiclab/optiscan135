@@ -16,7 +16,7 @@ from unittest import mock
 import numpy as np
 
 from app import server
-from app.scanning import scanner, simulated
+from app.scanning import joins, scanner, simulated
 from app.scans import dust, openscan
 from optiscan.film import frames
 from optiscan.picture import negative
@@ -112,17 +112,89 @@ class Cutting(unittest.TestCase):
         a, b = (list(w) for w in self.found[:2])
         (self.folder / "scan.json").write_text(json.dumps({"dpi": 300, "frames": [{"number": 1, "window": a}, {"number": 2, "window": b}]}))
         s = self.scan()
+        s.windows = [tuple(a), tuple(b)]
         s.put_cut([a, b])
         self.assertFalse(openscan.Scan(self.folder, False).cut_info()["custom"])
         s.put_cut([a, [b[0] + 10, b[1], b[2], b[3]]])
         self.assertTrue(openscan.Scan(self.folder, False).cut_info()["custom"])
+
+    def test_chosen_frames_nobody_touched_are_whole_and_go_back_to_where_they_were_laid(self):
+        """A scan of chosen frames lays them itself. How each came to be is known before the scan is built, and the window a frame was
+        scanned with stays beside the person's cut when a later scan takes the frame along (joins.with_cut)."""
+        a, b = (list(w) for w in self.found[:2])
+        laid = [[a[0] + 3, *a[1:]], [b[0] + 3, *b[1:]]]
+        mine = [b[0] + 30, b[1] - 30, *b[2:]]
+        entry = joins.with_cut({"number": 2, "window": laid[1]}, mine)
+        self.assertEqual(entry, {"number": 2, "window": mine, "whole": laid[1]})
+        self.assertEqual(joins.with_cut(entry, laid[0])["whole"], laid[1])  # cut once more: the first one is still the whole
+        self.assertEqual(joins.with_cut(entry, mine), entry)
+        (self.folder / "scan.json").write_text(json.dumps({"dpi": 300, "frames": [{"number": 1, "window": laid[0]}, entry]}))
+        with mock.patch.object(openscan.Scan, "only_preview", False):
+            s = self.scan()
+            s.put_cut([laid[0], mine])
+            s = openscan.Scan(self.folder, False)
+            self.assertEqual(s.cut_info()["how"], ["whole", "hand"])
+            s.windows = [tuple(laid[0]), tuple(mine)]
+            s.reset_cut(2)
+            self.assertEqual((s.cut_of(self.folder), openscan.Scan(self.folder, False).cut_info()["how"]), ([tuple(w) for w in laid], ["whole"] * 2))
+            s.put_cut([laid[0], mine])
+            for press in (None, None, 1, 2):  # a second press moves nothing: they are not searched for
+                s = openscan.Scan(self.folder, False)
+                s.windows = list(s.cut)
+                with mock.patch.object(s, "with_pass", side_effect=AssertionError("searched for")):
+                    s.reset_cut(press)
+                self.assertEqual((s.cut_of(self.folder), openscan.Scan(self.folder, False).cut_info()["custom"]), ([tuple(w) for w in laid], False))
+
+    def test_how_a_frame_was_cut_goes_along_into_the_next_scan(self):
+        a, b = (list(w) for w in self.found[:2])
+        cut = [[a[0] + 9, *a[1:]], [b[0] + 9, *b[1:]]]
+        said = {"dpi": 300, "frames": [{"number": 1, "window": a}, {"number": 2, "window": b}]}
+        (self.folder / "cut.json").write_text(json.dumps({"windows": cut, "how": ["auto", "hand"]}))
+        ways = joins.cut_ways(self.folder, said)
+        self.assertEqual(ways, {1: "auto", 2: "hand"})
+        listed = [joins.with_cut(f, w, ways[f["number"]]) for f, w in zip(said["frames"], cut)]
+        (self.folder / "scan.json").write_text(json.dumps({**said, "frames": listed}))
+        (self.folder / "cut.json").write_text(json.dumps({"windows": cut}))  # as the join of the next scan writes it
+        with mock.patch.object(openscan.Scan, "only_preview", False):
+            s = self.scan()
+            self.assertEqual((s.cut_info()["how"], s.cut_info()["custom"]), (["auto", "hand"], True))
+        self.assertNotIn("way", joins.with_cut(listed[0], a))  # whole again
+
+    def test_a_frame_taken_out_is_asked_about_before_all_come_back(self):
+        a, b = (list(w) for w in self.found[:2])
+        asked = lambda: openscan.Scan(self.folder, False).cut_info()["custom"]  # noqa: E731
+        s = self.scan()
+        s.windows = [tuple(a), tuple(b)]
+        s.put_cut([a, b], [1, 2], ["auto", "auto"])
+        self.assertFalse(asked())
+        s.cut = s.cut_of(self.folder)
+        s.put_cut([b], [2])
+        self.assertTrue(asked())
+        s.cut = s.cut_of(self.folder)
+        s.windows = list(s.cut)
+        s.put_cut([a, b], [None, 1], ["auto", "auto"])  # put back
+        self.assertFalse(asked())
+        s.cut = s.cut_of(self.folder)
+        s.windows = list(s.cut)
+        s.put_cut([[a[0], b[1], *a[2:]]], [1])  # joined with its neighbour: none is missing, and the box is the person's
+        self.assertNotIn("removed", json.loads((self.folder / "cut.json").read_text()))
+
+    def test_a_neighbour_that_reaches_in_is_not_to_be_removed(self):
+        a, b = (list(w) for w in self.found[:2])
+        s = self.scan()
+        s.windows = [tuple(a), (a[1] - 20, *b[1:])]
+        with self.assertRaisesRegex(ValueError, "reaches into this one: make its box smaller first"):
+            s._put_one(1, [tuple(a), tuple(b)], "whole")
+        s.windows = [tuple(a), (a[0] + 10, a[1], *a[2:])]
+        with self.assertRaisesRegex(ValueError, "Another box lies on the same photograph"):
+            s._put_one(1, [tuple(a), tuple(b)], "whole")
 
     def test_the_cut_is_used_instead_of_the_found_windows(self):
         s = self.scan()
         a = self.found[0]
         s.put_cut([[a[0] + 5, a[1] - 5, a[2], a[3]]])
         t = openscan.Scan(self.folder, False)
-        t.cache.mkdir()
+        t.cache.mkdir(parents=True)
         t.with_pass(lambda samples, data: t._build(None, {}, samples, data))
         self.assertEqual(t.windows, [(a[0] + 5, a[1] - 5, a[2], a[3])])
 
@@ -133,7 +205,7 @@ class Cutting(unittest.TestCase):
         self.assertEqual(s.cut_info()["lines"], last)  # as far as the page lets a frame go
         a = self.found[-1]
         s.put_cut([[a[0], LINES, a[2], a[3]]])
-        self.assertEqual(json.loads((self.folder / "cut.json").read_text()), {"windows": [[a[0], last, a[2], a[3]]]})
+        self.assertEqual(json.loads((self.folder / "cut.json").read_text())["windows"], [[a[0], last, a[2], a[3]]])
         for kept in (last, LINES):  # LINES: a cut kept by an earlier version
             with self.subTest(kept):
                 (self.folder / "cut.json").write_text(json.dumps({"windows": [[a[0], kept, a[2], a[3]]]}))
@@ -150,9 +222,31 @@ class Cutting(unittest.TestCase):
         s.put_cut([list(w) for w in self.found[1:]], origin=list(range(2, len(self.found) + 1)))  # frame 1 taken out: 2 is 1 now
         s = openscan.Scan(self.folder, False)
         s.dpi, s.windows = 300, list(self.found[1:])
-        s.cache.mkdir(exist_ok=True)
+        s.cache.mkdir(parents=True, exist_ok=True)
         s.auto_cut()  # finds all of them again
         self.assertEqual(json.loads((self.folder / "edit.json").read_text())["frames"], {"2": {"brightness": 2}})
+
+    def test_all_as_found_after_a_frame_was_taken_out_leaves_the_settings_with_their_frames(self):
+        (self.folder / "edit.json").write_text(json.dumps({"frames": {"1": {"brightness": 1}, "2": {"brightness": 2}}}))
+        s = self.scan()
+        s.put_cut([list(w) for w in self.found[1:]], origin=list(range(2, len(self.found) + 1)))
+        s = openscan.Scan(self.folder, False)
+        s.dpi, s.windows = 300, list(self.found[1:])
+        s.reset_cut()  # frame 1 is there again, with what it had
+        self.assertEqual(json.loads((self.folder / "edit.json").read_text())["frames"], {"1": {"brightness": 1}, "2": {"brightness": 2}})
+
+    def test_a_frame_put_back_is_cut_as_it_was(self):
+        s = self.scan()
+        a, b = (list(w) for w in self.found[:2])
+        s.windows = [tuple(a), tuple(b)]
+        s._put_one(1, [a], "auto")
+        s = openscan.Scan(self.folder, False)
+        s.windows = [tuple(a), tuple(b)]
+        s.put_cut([b], origin=[2])
+        s = openscan.Scan(self.folder, False)
+        s.windows = [tuple(b)]
+        s.put_cut([a, b], origin=[None, 1])
+        self.assertEqual(openscan.Scan(self.folder, False).cut_info()["how"][0], "auto")
 
     def test_settings_follow_their_frame(self):
         s = self.scan()
@@ -286,10 +380,10 @@ class Served(unittest.TestCase):
         self.assertEqual(self.j("/api/frame/1/settings?scan=20261201-000000", {"brightness": 30}, method="PUT")[0], 409)
         self.assertEqual(self.j("/api/frame/1/settings?scan=my%20scan", {"brightness": 7}, method="PUT")[0], 200)
         self.assertEqual(json.loads((self.folder / "edit.json").read_text())["frames"]["1"]["brightness"], 7)
-        self.assertTrue((self.folder / "app-cache").is_dir())
+        self.assertTrue((self.folder / "OptiScan data" / "app-cache").is_dir())
         code, d = self.j("/api/export", {"format": "tiff", "frames": [1]})
         self.assertEqual(code, 200)
-        self.assertTrue((self.folder / "export" / "tiff-srgb" / "frame-1.tif").is_file())  # a folder of its own for each format
+        self.assertTrue((self.folder / "Export" / "tiff-srgb" / "frame-1.tif").is_file())  # a folder of its own for each format
         self.assertEqual(list(self.scans.iterdir()), [])  # nothing was written into the scans folder
         code, d = self.j("/api/open", {"path": str(self.folder), "mirror": True})  # the film-side switch of the page
         self.assertEqual(code, 200)
@@ -351,14 +445,14 @@ class Served(unittest.TestCase):
         """The large picture of the pass is sent as it lies in app-cache: a link under its name handed out another file."""
         outside = self.dir / "outside.txt"
         outside.write_text("KEEP")
-        code, _ = self.opened_with(self.folder / "app-cache" / "table3-raw-p.jpg", outside, mirror=False)
+        code, _ = self.opened_with(self.folder / "OptiScan data" / "app-cache" / "table3-raw-p.jpg", outside, mirror=False)
         self.assertNotEqual(self.call("/api/strip.jpg?size=table&look=raw")[1], b"KEEP")
         self.assertEqual(code, 400)
 
     def test_a_folder_whose_cache_is_a_link_writes_nothing_into_the_folder_it_points_to(self):
         other = self.dir / "other"
         other.mkdir()
-        code, _ = self.opened_with(self.folder / "app-cache", other)
+        code, _ = self.opened_with(self.folder / "OptiScan data" / "app-cache", other)
         self.assertEqual(list(other.iterdir()), [])
         self.assertEqual(code, 400)
 
@@ -384,6 +478,47 @@ class Served(unittest.TestCase):
         self.assertEqual(list(other.iterdir()), [])
         self.assertIn("app-cache", scan.error)
 
+    def test_the_working_copies_of_an_earlier_version_are_put_away_when_the_scan_is_opened(self):
+        for name in ("app-cache/meta-p.json", "dust-marks/marks.json", "export/jpeg/frame-1.jpg"):
+            (self.folder / name).parent.mkdir(parents=True)
+            (self.folder / name).write_text("{}")
+        self.j("/api/open", {"path": str(self.folder)})
+        self.ready()
+        there = {p.name for p in self.folder.iterdir()}
+        self.assertLessEqual({"OptiScan data", "Export", "pass.raw"}, there)
+        self.assertTrue(there.isdisjoint({"app-cache", "dust-marks", "export"}))
+        self.assertTrue((self.folder / "OptiScan data" / "dust-marks" / "marks.json").is_file())
+        (self.folder / "dust-marks").mkdir()  # of an earlier version run meanwhile: not moved under the scan that is open
+        self.j("/api/open", {"path": str(self.folder)})
+        self.ready()
+        self.assertTrue((self.folder / "dust-marks").is_dir())
+
+    def test_formats_whose_files_are_called_alike_get_folders_of_their_own(self):
+        self.j("/api/open", {"path": str(self.folder)})
+        self.ready()
+        chosen = self.dir / "one folder"
+        chosen.mkdir()
+        targets = [{"format": f, "folder": str(chosen)} for f in ("jpeg", "instagram", "dng")]
+        code, d = self.j("/api/export", {"frames": [1], "targets": targets})
+        self.assertEqual((code, sorted(p.relative_to(chosen).as_posix() for p in chosen.rglob("*.*"))),
+                         (200, ["instagram/my scan-frame-1.jpg", "my scan-frame-1.dng", "my scan-frame-1.jpg"]), d)
+        code, d = self.j("/api/export", {"frames": [1], "targets": [{"format": "jpeg"}, {"format": "jpeg"}]})
+        self.assertEqual([r["files"] for r in d["results"]], [["Export/jpeg/frame-1.jpg"], ["Export/jpeg-2/frame-1.jpg"]])
+
+    def test_the_folder_of_the_scan_itself_means_export_in_it_and_one_that_is_gone_is_said(self):
+        self.j("/api/open", {"path": str(self.folder)})
+        self.ready()
+        (self.folder / "mine").mkdir()
+        for path, answer in ((self.folder, {"beside": True}), (self.folder / "OptiScan data", {"beside": True}), (self.folder / "mine", str(self.folder / "mine"))):
+            with mock.patch.object(server.desktop, "choose_folder", return_value=path):
+                said = self.j("/api/export-folder", {})[1]
+            self.assertEqual(said if "beside" in said else said["path"], answer)
+        self.assertEqual(self.j("/api/export-folder", {"path": str(self.dir)})[1]["path"], str(self.dir))  # typed, where there is no dialog
+        self.assertEqual(self.j("/api/export-folder", {"path": str(self.dir / "gone")})[0], 400)
+        code, d = self.j("/api/export", {"frames": [1], "targets": [{"format": "jpeg", "folder": str(self.dir / "gone")}]})
+        self.assertEqual((code, d["gone"]), (400, True))
+        self.assertEqual(self.j("/api/export?scan=another", {"frames": [1], "targets": [{"format": "jpeg"}]})[0], 409)
+
     def test_the_dialog_and_a_cancel_is_quiet(self):
         with mock.patch.object(server.desktop, "choose_folder", side_effect=server.desktop.NoDialog("no dialog")):
             self.assertEqual(self.j("/api/open-folder", {})[0], 501)
@@ -401,19 +536,19 @@ class Served(unittest.TestCase):
         self.assertEqual(code, 200, d)
         self.assertEqual(d["files"], [str(chosen / "my scan-frame-1.jpg")])  # the name of the scan first: two films do not clash
         self.assertTrue((chosen / "my scan-frame-1.jpg").is_file())
-        self.assertFalse((self.folder / "export").exists())
+        self.assertFalse((self.folder / "Export").exists())
         code, d = self.j("/api/export", {"format": "jpeg", "frames": [1], "folder": str(self.dir / "gone")})
         self.assertEqual(code, 400)
         self.assertIn("not there", d["error"])
         self.assertEqual(self.j("/api/export", {"format": "jpeg", "frames": [1], "folder": "relative"})[0], 400)
         code, d = self.j("/api/export", {"format": "jpeg", "frames": [1]})  # without a folder: beside the scan
-        self.assertEqual((code, d["files"]), (200, [str(Path("export/jpeg/frame-1.jpg"))]))
+        self.assertEqual((code, d["files"]), (200, [str(Path("Export/jpeg/frame-1.jpg"))]))
         code, d = self.j("/api/export", {"format": "instagram", "frames": [1], "folder": str(chosen)})
-        self.assertEqual((code, d["files"]), (200, [str(chosen / "my scan-frame-1-v2.jpg")]))  # into the folder itself, beside the one there
-        first = (self.folder / "export" / "jpeg" / "frame-1.jpg").read_bytes()
+        self.assertEqual((code, d["files"]), (200, [str(chosen / "instagram" / "my scan-frame-1.jpg")]))  # in the same place alone as with a JPEG: not a second version of it
+        first = (self.folder / "Export" / "jpeg" / "frame-1.jpg").read_bytes()
         names = [self.j("/api/export", {"format": "jpeg", "frames": [1]})[1]["files"] for _ in range(2)]
-        self.assertEqual(names, [[str(Path("export/jpeg/frame-1-v2.jpg"))], [str(Path("export/jpeg/frame-1-v3.jpg"))]])  # no export writes over another
-        self.assertEqual((self.folder / "export" / "jpeg" / "frame-1.jpg").read_bytes(), first)
+        self.assertEqual(names, [[str(Path("Export/jpeg/frame-1-v2.jpg"))], [str(Path("Export/jpeg/frame-1-v3.jpg"))]])  # no export writes over another
+        self.assertEqual((self.folder / "Export" / "jpeg" / "frame-1.jpg").read_bytes(), first)
 
     def test_the_export_says_how_far_it_is_and_what_became_of_the_dust(self):
         self.j("/api/open", {"path": str(self.folder)})
@@ -439,7 +574,7 @@ class Served(unittest.TestCase):
             marks.fill = None  # and no model: the frame is written all the same, the answer says what is missing
             with mock.patch.object(dust, "MODEL", self.dir / "no" / "lama_fp32.onnx"), mock.patch.object(dust, "_lama", None):
                 code, d = self.j("/api/export", {"format": "jpeg", "frames": [1]})
-        self.assertEqual((code, d["files"], d["dust"]["repaired"]), (200, [str(Path("export/jpeg/frame-1.jpg"))], []))
+        self.assertEqual((code, d["files"], d["dust"]["repaired"]), (200, [str(Path("Export/jpeg/frame-1.jpg"))], []))
         self.assertEqual(d["dust"]["unrepaired"][0]["frame"], 1)
         self.assertIn("no model", d["dust"]["unrepaired"][0]["why"])
         self.assertEqual(self.j("/api/export"), (200, {"running": False}))
@@ -572,7 +707,7 @@ class Served(unittest.TestCase):
         scan, inside, go, said = server.Handler.scan, threading.Event(), threading.Event(), []
         self.addCleanup(go.set)
 
-        def held(trim=0):
+        def held(trim=0, frame=None):
             inside.set()
             go.wait(30)
             return {}
@@ -592,7 +727,7 @@ class Served(unittest.TestCase):
         scan, w = server.Handler.scan, [int(v) for v in self.j("/api/cut")[1]["windows"][0]]
         want = [w[0] + 20, w[1] - 20, w[2], w[3]]
 
-        def held(trim=0):  # opened again before the crop is kept
+        def held(trim=0, frame=None):  # opened again before the crop is kept
             self.assertEqual(self.j("/api/open", {"name": mine.name, "mirror": True})[0], 200)
             self.ready()
             scan.put_cut([want], [1])

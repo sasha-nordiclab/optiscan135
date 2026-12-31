@@ -167,12 +167,14 @@ in the table below: `tooling/test_docs.py` fails when it is missing there.
 | `test_cut.py` | Opening a folder, cutting frames by hand, film numbers |
 | `test_cut_speed.py` | A changed cut is shown without remaking the frames that did not move |
 | `test_desktop.py` | Folder dialog, the Trash, keeping the computer awake, showing a folder, system paths |
+| `test_remove_object.py` | Remove object: a thing painted over is replaced whole, apart from the dust, and goes with the frame |
 | `test_dust.py` | Dust marks of a frame: what is replaced under a mark, the repair model, infrared marks |
 | `test_dust_all.py` | Repair of all frames in one go |
 | `test_dust_kept.py` | Dust marks are not lost when a scan is reopened or cut anew during a repair |
 | `test_dust_speed.py` | The Dust tab does not wait for work nobody asked for, and the repair is unchanged |
 | `test_dustexport.py` | The dust repair in the export; files without marks are unchanged |
 | `test_exportopts.py` | Fit and margin of the Instagram export, the preview and the progress of an export |
+| `test_filmname.py` | The film's name: written by the person, for every scan of the film, and in every format of the export |
 | `test_faults.py` | A lost USB connection, a full disk or a bug in the middle of work |
 | `test_frames8200i.py` | Frames of an 8200i are added to the film's `pass.raw` one by one |
 | `test_frames_kept.py` | Frames read whole survive a stop; cut windows and dust marks follow when frames are added |
@@ -186,9 +188,11 @@ in the table below: `tooling/test_docs.py` fails when it is missing there.
 | `test_open_speed.py` | A scan opened frame by frame gives the same pictures and numbers as one opened at once |
 | `test_orient.py` | Turning frames upright by a model |
 | `test_other_models.py` | Pictures of 135i, 8200i and 8300i scans: their levels, frames and infrared |
+| `test_pack.py` | TIFF Pack in the editor: the picture, the samples and the dust layer in the file, a scan made of it that gives the same picture, and what is refused |
 | `test_project.py` | Putting the open project into the Trash, and what is refused |
 | `test_rawcrop.py` | Full-resolution crops of a pass, also while it is being scanned |
 | `test_repair_carried.py` | A repair goes along when frames are added to a film |
+| `test_scanfolder.py` | Where the cache, the dust marks and the exports lie in the folder of a scan, and the folders of earlier versions put away. |
 | `test_scanner.py` | The editor's scanner side on a simulated driver and one that notes its calls: order of jobs, frames, eject |
 | `test_server.py` | The HTTP layer: static files, the Host check, size limits, errors, preferences |
 | `test_station135i.py` | The editor with a made-up 135i, from Connect to Eject: preview, frames, infrared, faults |
@@ -201,7 +205,7 @@ in the table below: `tooling/test_docs.py` fails when it is missing there.
 |---|---|
 | `test_page.py` | What is where on the editor's page, read from its files; some scripts run in `node` |
 | `test_cut_page.py` | The Cut tab's scripts when answers arrive in the wrong order |
-| `test_page_requests.py` | What the page does when a request fails or its answer comes late; Reset colour |
+| `test_page_requests.py` | What the page does when a request fails or its answer comes late; Reset colour and the other resets, the step that gets smaller, no scan open, the card of the opening, the loupe of Cut |
 | `test_undo_page.py` | The wiring of the one-step undo and of the question before Trim cuts again |
 | `test_uifit.py` | Runs `uifit.mjs` against the editor on a simulated scanner (`OPTISCAN_UI=1`) |
 | `uifit.mjs` | Drives headless Chrome at several window sizes and reports controls and text that do not fit |
@@ -218,6 +222,7 @@ in the table below: `tooling/test_docs.py` fails when it is missing there.
 | `test_develop_speed.py` | The faster ways of developing give the same bits as the plain ones |
 | `test_framefind.py` | Frames and the holder found by the picture |
 | `test_frames.py` | Frame cutting at several resolutions, and the TIFF writer |
+| `test_lights.py` | Highlights and Shadows: what is light is parted, the rest stays; the same map for a part, a block and the page |
 | `test_honeycomb.py` | The picture of a Frontier SP-500 from its shots: a made-up scene taken apart and put together. |
 | `test_infrared.py` | Dust from an infrared pass, on synthetic film |
 | `test_merge.py` | Merging passes of different exposures |
@@ -229,6 +234,7 @@ in the table below: `tooling/test_docs.py` fails when it is missing there.
 | `test_quality.py` | The scan-quality numbers: sharpness and how full the converter was |
 | `test_stripes.py` | Streaks of single sensor pixels: found and taken out |
 | `test_tiff.py` | The TIFF files written, header and errors |
+| `test_tiffpack.py` | TIFF Pack: written and read back bit for bit, the finished picture first, and what is refused |
 | `test_wide.py` | Joining the two sensor rows of a pass at sensor speed 1 |
 
 ### `tooling/`

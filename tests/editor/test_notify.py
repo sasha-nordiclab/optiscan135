@@ -107,7 +107,7 @@ class OnlyAPreview(unittest.TestCase):
         for by_hand, dpi, listed, want in ((False, 300, [], True), (False, 300, [{}], True), (False, 3600, [], False), (False, 1800, [{}], False),
                                            (True, 1200, [], True), (True, 1200, [{}], False), (True, 3600, [{}], False)):
             with self.subTest(by_hand=by_hand, dpi=dpi, listed=listed):
-                scan = SimpleNamespace(by_hand=by_hand, dpi=dpi, _listed=lambda listed=listed: listed)
+                scan = SimpleNamespace(by_hand=by_hand, dpi=dpi, dir=Path("no such scan"), _listed=lambda listed=listed: listed)
                 self.assertIs(openscan.Scan.only_preview.fget(scan), want)
 
     def test_the_dust_page_is_told(self):

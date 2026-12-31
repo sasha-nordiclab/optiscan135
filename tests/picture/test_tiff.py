@@ -5,10 +5,13 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
+from xml.etree import ElementTree
+
+import numpy as np
 
 from optiscan.core import dng, tiff
 
-TYPE_SIZE = {2: 1, 3: 2, 4: 4, 5: 8, 7: 1}
+TYPE_SIZE = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 10: 8, 11: 4}
 
 
 def parse(data: bytes) -> dict:
@@ -16,6 +19,10 @@ def parse(data: bytes) -> dict:
     the entry points (a rational as (numerator, denominator))."""
     order, magic, first = struct.unpack("<2sHL", data[:8])
     assert (order, magic) == (b"II", 42)
+    return parse_at(data, first)
+
+
+def parse_at(data: bytes, first: int) -> dict:
     (n,) = struct.unpack("<H", data[first : first + 2])
     tags, at = {}, first + 2
     for _ in range(n):
@@ -26,9 +33,11 @@ def parse(data: bytes) -> dict:
         body = data[where : where + size] if where is not None else raw[:size]
         if kind == 3:
             value = struct.unpack("<%dH" % count, body)
-        elif kind == 5:
+        elif kind in (5, 10):
             value = struct.unpack("<%dL" % (2 * count), body)
-        elif kind == 2:
+        elif kind == 11:
+            value = struct.unpack("<%df" % count, body)
+        elif kind in (1, 2):
             value = body
         elif kind == 7:
             value = (where, body)
@@ -160,6 +169,60 @@ class Write(unittest.TestCase):
             with self.assertRaises(OSError):
                 dng.write(path, 2, 2, stopped(), 3600, (1, 1, bytes(3)))
             self.assertEqual((path.read_bytes(), len(list(Path(folder).iterdir()))), (whole, 1))
+
+
+class TheFilm(unittest.TestCase):
+    """The name of the film in a DNG: ImageDescription, dc:description, and UserComment of the EXIF directory."""
+
+    def said(self, film, notes='{"a": 1}'):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "a.dng"
+            dng.write(path, 2, 2, [bytes(range(12))] * 2, 3600, (1, 1, b"rgb"), notes, film=film)
+            data, kept = path.read_bytes(), dng.read_notes(path)
+        whole = parse_at(data, struct.unpack("<L", data[4:8])[0])
+        raw = parse_at(data, whole[330][2][0])
+        self.assertEqual(data[whole[273][2][0]:][:3], b"rgb")  # the pictures are where the directories say
+        self.assertEqual(data[raw[273][2][0]:], bytes(range(12)) * 2)
+        self.assertEqual(kept, notes or None)
+        return data, whole
+
+    def test_it_is_said_in_the_three_places(self):
+        for film, comment in (("Kodak Gold <200> & more", b"ASCII\0\0\0" + b"Film: Kodak Gold <200> & more"),
+                              ("Свема 64", b"UNICODE\0" + "Film: Свема 64".encode("utf-16-le"))):
+            for notes in ('{"a": 1}', ""):
+                data, whole = self.said(film, notes)
+                self.assertEqual(whole[270][2], film.encode() + b"\0")
+                exif = parse_at(data, whole[34665][2][0])
+                self.assertEqual((exif[0x9000][2][1], exif[0x9286][2][1]), (b"0230", comment))
+                packet = bytes(whole[700][2])
+                (said,) = [e.text for e in ElementTree.fromstring(packet).iter("{http://purl.org/dc/elements/1.1/}description") for e in e.iter() if (e.text or "").strip()]
+                self.assertEqual((said, dng.settings_in(packet)), (film, notes or None))
+
+    def test_a_developed_picture_brings_a_profile_that_leaves_it_as_it_is(self):
+        """What Lightroom needs to show the samples as they are (seen in Camera Raw on 2026-12-31): their colours, no curve, no black point, no sharpening."""
+        from optiscan.picture import colour
+
+        with tempfile.TemporaryDirectory() as folder:
+            files = []
+            for developed in (True, False):
+                path = Path(folder) / "a.dng"
+                dng.write(path, 2, 2, [bytes(range(12))] * 2, 3600, (1, 1, b"rgb"), "", developed=developed)
+                files.append(path.read_bytes())
+        one, scan = (parse_at(data, struct.unpack("<L", data[4:8])[0]) for data in files)
+        self.assertEqual(one[50940][2], (0.0, 0.0, 1.0, 1.0))
+        self.assertEqual((one[50936][2], one[50934][2]), (b"OptiScan\0",) * 2)
+        packet = bytes(one[700][2]).decode()
+        for words in ('crs:CameraProfile="OptiScan"', 'crs:Sharpness="0"', 'crs:ColorNoiseReduction="0"', 'crs:AlreadyApplied="False"'):
+            self.assertIn(words, packet)
+        ElementTree.fromstring(packet)
+        self.assertFalse({700, 50936, 50940, 50964, 51110} & set(scan))  # the scan as it is says nothing of a look
+        np.testing.assert_allclose(np.reshape(dng.XYZ_FROM_PROPHOTO, (3, 3)), colour.PROPHOTO_TO_XYZ50, atol=1e-6)
+        np.testing.assert_allclose(np.reshape(dng.PROPHOTO_FROM_XYZ, (3, 3)), np.linalg.inv(colour.PROPHOTO_TO_XYZ50), atol=1e-6)
+
+    def test_without_one_the_file_has_none_of_them(self):
+        data, whole = self.said("")
+        self.assertFalse({270, 34665} & set(whole))
+        self.assertNotIn(b"purl.org", data)
 
 
 if __name__ == "__main__":
