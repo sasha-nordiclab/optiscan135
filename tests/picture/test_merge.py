@@ -378,6 +378,25 @@ class ReadPassesTest(unittest.TestCase):
         self.assertEqual([r["exposure"] for r in recs], [2.8, 1])
 
 
+class LinesWithoutLight(unittest.TestCase):
+    """A pass whose first lines had no light yet, over an empty window (a 135i after a turn, issue 46): that is no
+    clipping, and the scale is that of the rest of the pass."""
+
+    def test_they_are_not_taken_for_a_pass_that_clips(self):
+        rng = np.random.default_rng(6)
+        level = np.kron(rng.uniform(100, 14000, (50, 100)), np.ones((8, 8)))  # in pieces as large as the blocks of the fit
+        level[:40] = 20000  # the empty window: the brightest tenth of the reference
+        short = np.stack([level, level * 0.95, level * 1.1], axis=2)
+        long = short * 0.99
+        long[:40] = short[:40] * 0.012
+        short = (short + rng.normal(0, 30, short.shape)).clip(0).astype(np.uint16)
+        long = (long + rng.normal(0, 30, long.shape)).clip(0).astype(np.uint16)
+        for c in range(3):
+            a, b, _, clip = merge.fit_scale(short, long, np.ones(level.shape, bool), c)
+            self.assertEqual(clip, merge.FULL)
+            self.assertAlmostEqual(a, 0.99, delta=0.01)
+
+
 class ClipInTheThinnestPlacesOnly(unittest.TestCase):
     """A long pass that clips in a hundredth of the picture only: the clip level is found all the same."""
 

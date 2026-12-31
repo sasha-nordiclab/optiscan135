@@ -311,15 +311,25 @@ def fit_scale(short: np.ndarray, longr: np.ndarray, valid: np.ndarray, c: int) -
     top = pred > np.percentile(pred, 85)
     sag = top & (y < 0.97 * pred)
     clip = FULL
-    if sag.sum() > 0.5 * top.sum():
+    # a level at which a pass clips is the most it reads anywhere. Where the long pass reads far more elsewhere, the
+    # places that fall short are something else, and nothing is to be cut off there: the first lines of a pass of a
+    # 135i after a turn had 1.2 % of the light for 90 lines, over an empty window, the brightest of the short pass.
+    # That was taken for a pass clipping at 310 and fitted on the holder's bar alone, scale 0.005, and a good pass
+    # was dropped (sipkewoudstra, issue 46, 2026-12-28).
+    most = float(np.percentile(y, 99.5))
+
+    def clipped(fallen: np.ndarray) -> bool:  # the blocks that fall short read about the most the pass reads
+        return most < 1.25 * float(np.median(y[fallen]))
+
+    if sag.sum() > 0.5 * top.sum() and clipped(sag):
         clip = float(np.percentile(y[top], 90))
     # a pass that clips only in the thinnest places of the negative (a hundredth of the blocks): the rule above
     # does not see it and the clipped light was averaged in (red of the frame of 2026-12-13 at exposures 2.9, 4.9
     # and 10.8 came out 3 % low at 32000, 8 % at 41000 and 12 % at 47000 against the pass at 2.9 alone)
     peak = pred >= np.sort(pred)[-max(50, pred.size // 100)]
-    if np.median(y[peak]) < 0.97 * np.median(pred[peak]):
+    if np.median(y[peak]) < 0.97 * np.median(pred[peak]) and clipped(peak):
         clip = min(clip, float(np.median(y[peak])))
-    use = y < 0.8 * clip
+    use = (y < 0.8 * clip) & (y > 0.5 * pred - 200)  # and not where the long pass had no light: far from the line, such blocks turn it
     if use.sum() < 200:
         raise MergeError("too few pixels inside the range to fit the scale (%s)" % NAMES[c])
     a, b, sd = robust_line(x[use], y[use])

@@ -11,6 +11,8 @@ Settings › General › About and in `optiscan --version`.
 - **Delete project takes the preview along.** The preview a scan was made of stayed in the scans folder, about 100 MB for every strip. It now
   goes into the Trash with the scan, when no other scan was made of it and no exported files lie in it; the question names it and its size.
   Found by sipkewoudstra.
+- **OptiScan: a pass that began without light is not dropped** (135i). After a turn the first lines of a pass can come nearly dark; over an
+  empty window of the holder that was taken for a pass that clips, and the whole pass was left out of the frame. Measured by sipkewoudstra.
 
 ## 0.3.6 (2026-12-27)
 
