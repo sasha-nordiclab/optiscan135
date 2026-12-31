@@ -26,6 +26,23 @@ OPTISAVE_LEAST = 0.25  # never smaller than this share of the full size
 OPTISAVE_WORTH = 0.9  # a reduction to more than this is not made: it saves little and resamples the picture
 
 
+_answer: dict = {}  # what the last export of several formats answered, under the word its request came with (answer)
+
+
+def keep_answer(word, out: dict) -> None:
+    """Keeps the answer of an export for the page that asked for it with `word`: a window gives a request up when no
+    answer has come for a minute (WKWebView), and an export to a slow disk or with dust repairs takes longer. The
+    files are written all the same; without this the page could not say so (issue 51)."""
+    _answer.clear()
+    if isinstance(word, str) and word:
+        _answer[word] = out
+
+
+def answer(word) -> dict | None:
+    """The answer kept for `word`, None when there is none (yet)."""
+    return _answer.get(word)
+
+
 def exporting(folder: Path | None = None) -> bool:
     """Whether frames are being exported, of the scan in `folder` or of any."""
     return folder in _running if folder is not None else bool(_running)

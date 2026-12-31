@@ -249,6 +249,17 @@ class Served(Bed):
         status, body, _ = self.call("/api/export")
         self.assertEqual(json.loads(body), {"running": False})
 
+    def test_the_answer_of_an_export_is_kept_for_the_page_whose_request_was_cut_off(self):
+        status, body, _ = self.call("/api/export", {"id": "word-1", "frames": [1], "targets": [{"format": "jpeg"}]})
+        self.assertEqual(status, 200)
+        answer = json.loads(body)
+        self.assertEqual(json.loads(self.call("/api/export?id=word-1")[1]), {"running": False, "answer": answer})
+        self.assertEqual(answer["results"][0]["files"], ["export/jpeg/frame-1.jpg"])
+        for other in ("/api/export", "/api/export?id=word-2"):  # the bar of another window, and another export's word
+            self.assertEqual(json.loads(self.call(other)[1]), {"running": False}, other)
+        self.call("/api/export", {"id": "word-2", "frames": [2], "targets": [{"format": "jpeg"}]})
+        self.assertEqual(json.loads(self.call("/api/export?id=word-1")[1]), {"running": False})  # only the last is kept
+
     def test_a_stopped_export_keeps_the_frames_written_and_leaves_the_one_in_work_out(self):
         self.assertEqual(json.loads(self.call("/api/export/stop", {})[1]), {"stopping": False})  # none runs
         real = openscan.Scan._dust

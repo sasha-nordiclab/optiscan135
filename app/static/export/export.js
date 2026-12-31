@@ -306,6 +306,20 @@ const plural = (n) => (n === 1 ? "" : "s");
 const clock = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
 // The bar under the Export button: which frame of how many, its file, the time gone and left, and what is done to the
 // frame now with how far that is (developing by its rows, the dust repair, a file being written).
+// The answer of the export asked for with the word `id`, whose request was cut off: asked for until that export has
+// ended. null when the server has none: the export never began, or the program is gone.
+async function answered(id) {
+  for (let missed = 0; missed < 10;) {
+    await new Promise((done) => setTimeout(done, POLL));
+    try {
+      const s = await (await fetch(`/api/export?id=${encodeURIComponent(id)}`)).json();
+      if (s.answer) return s.answer;
+      missed = s.running ? 0 : missed + 1;  // not running and no answer: it may be kept a moment later
+    } catch { missed += 1; }
+  }
+  return null;
+}
+
 const POLL = 300;  // ms between two questions; the answer is a few numbers kept by the server, and holds nothing up
 function progress(text, s) {
   const share = s.total ? s.done / s.total : 0, pct = `${Math.round(100 * share)} %`;
@@ -360,9 +374,16 @@ async function run(numbers) {
       } catch { /* asked again at the next tick */ }
     }, POLL);
     try {
-      const body = { ...(numbers ? { frames: numbers } : {}), targets: list.map((t) => ({ ...options(t), ...(t.folder ? { folder: t.folder } : {}) })) };
-      r = await fetch("/api/export", { method: "POST", body: JSON.stringify(body) });
-      out = await r.json();
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const body = { id, ...(numbers ? { frames: numbers } : {}), targets: list.map((t) => ({ ...options(t), ...(t.folder ? { folder: t.folder } : {}) })) };
+      try {
+        r = await fetch("/api/export", { method: "POST", body: JSON.stringify(body) });
+        out = await r.json();
+      } catch (e) {  // the window gave the request up (after a minute without an answer): the export goes on
+        out = await answered(id);
+        if (!out) throw e;
+        r = { ok: true };
+      }
     } finally {
       asking = false;
       clearInterval(poll);
@@ -420,7 +441,8 @@ async function askProject() {
     $("project-ask-text").textContent = `Exported files lie inside ${info.folder}. Deleting it would delete them too, so it stays. Export into another folder first (Export, Into a folder), or keep the project.`;
     del.hidden = true;
   } else {
-    $("project-ask-text").textContent = `Put the scan ${info.name} (${size(info.bytes)}) into the ${info.trash}? The folder ${info.folder} goes there with everything in it: you can put it back until the ${info.trash} is emptied, and its room on the disk is free only then. Exported files in other folders are not touched.`;
+    const preview = info.preview ? ` The preview it was made of, ${info.preview} (${size(info.preview_bytes)}), goes with it.` : "";
+    $("project-ask-text").textContent = `Put the scan ${info.name} (${size(info.bytes)}) into the ${info.trash}?${preview} The folder ${info.folder} goes there with everything in it: you can put it back until the ${info.trash} is emptied, and its room on the disk is free only then. Exported files in other folders are not touched.`;
     del.textContent = `Move to ${info.trash}`;
     del.hidden = false;
   }

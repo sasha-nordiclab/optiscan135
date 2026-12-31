@@ -3,6 +3,12 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
+## Not released yet
+
+- **An export of more than a minute said "Export failed: Load failed"** while every file was written, and its bar stayed on the screen.
+  The window gave up waiting for the answer after a minute; it now asks for it again until the export has ended. Seen with folders on a
+  network disk. Found by sipkewoudstra, who wrote the repair this follows.
+
 ## 0.3.6 (2026-12-27)
 
 Tried on models of the scanners and on simulated scans; this version has not run on a scanner yet.
