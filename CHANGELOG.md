@@ -3,9 +3,15 @@
 What changed for the people who use the program. The newest version is at the top; the version of a copy is in
 Settings › General › About and in `optiscan --version`.
 
-## Not released yet
+## 0.4.0 (2026-12-31)
 
-Tried on stored scans and on models of the scanners; none of this has run on a scanner yet.
+Run on the author's OpticFilm 135 on 2026-12-31: Connect, two previews and a strip of six frames at 3600 dpi, two of them in three passes.
+Eject stopped twice in that run with "the loader sensor bit dropped", and the cause is not found yet. If you see it: switch the scanner off
+for 30 seconds, on again, and press Eject. Everything else was tried on stored scans and on models of the scanners; this version has not run on a
+135i, 8200i or 8300i.
+
+- **The passes of a frame fit each other more finely.** With OptiScan each pass is now placed to a fraction of a line and of a pixel before it is
+  joined with the others, all along the frame; before, small shifts between the passes softened the finest detail. Written by sipkewoudstra.
 
 - **Highlights and Shadows in Edit.** Highlights below 0 brings back a sky that is nearly white, Shadows above 0 opens what lies in the dark; the
   rest of the frame and the colour of each place stay.
@@ -32,6 +38,13 @@ Tried on stored scans and on models of the scanners; none of this has run on a s
 - **A finished DNG.** Format › DNG holds the scanner's samples as before, or, with Finished, the picture as you see it, for Lightroom.
 - **TIFF Pack: one frame in one file.** Any program shows its finished picture; OptiScan opens it again as a scan, with the samples of the
   scanner, your corrections and the dust marks, on another computer too.
+- **A user guide**: what every button, list and slider does, a quick start and what to do when something goes wrong. Help › OptiScan Guide
+  opens it in the browser.
+- **Closing the window never deletes a scan.** It asks nothing any more: corrections are saved and the scan stays. Delete project… puts a scan into
+  the Trash, from where it can be put back. The Trash of Windows and Linux was not tried.
+- **Edit: a small view is as light as 100 %.** The whole frame on the screen was a little darker than the same frame at full size.
+- **Edit: Reset colour**, with one step back.
+- **Less memory**: pictures not looked at for two minutes, and those of a finished repair or export, are let go.
 - **The name of the film** can be typed in Edit › Film. It is in the list of scans and in the exported files.
 - **Dust: Remove object** paints out what you outline, and Erase mark takes one mark away.
 - **The folder of a scan is tidier.** What the program keeps for itself moves into `OptiScan data`, the exported files into `Export`; it is done
