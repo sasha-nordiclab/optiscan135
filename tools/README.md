@@ -81,7 +81,7 @@ function names.
 
 ## `tester/`: the Scanner Tester
 
-An application for owners of a Plustek OpticFilm or a PrimeFilm 1800 AFL who want to help: it records what a scanning
+An application for owners of a Plustek OpticFilm, a PrimeFilm 1800 AFL or a Reflecta RPS 10M who want to help: it records what a scanning
 program sends, or runs trials of OptiScan's own driver. Its files and how to build it: [tester/README.md](tester/README.md).
 
 ## `practice/`: the editor without a scanner

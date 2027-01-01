@@ -100,11 +100,30 @@ class TestPlan(unittest.TestCase):
         self.assertIn("lock", steps)
         self.assertNotIn("lock", {s.id for s in plan.checks(plan.model(0x0119), "CyberView X", True)})
 
+    def test_the_steps_of_an_rps_10m(self):
+        m = plan.model(0x0144)
+        self.assertEqual((plan.vendor_of(0x0144), m.infrared, m.strip, m.windows_only), (0x05E3, True, True, False))
+        for program, more in (("CyberView X", []), ("VueScan", ["lock"])):
+            found = plan.checks(m, program)
+            self.assertEqual([s.id for s in found if s.usual], ["open", "load", "preview", "plain", "infrared", "low", "top", "frames", *more])
+            self.assertEqual([s.id for s in found if not s.usual], ["exposure", "slides", "ladder", "cancel"])
+            self.assertEqual([s.title for s in found if s.id in ("plain", "low", "top")], ["Scan at 5000 dpi", "Scan at 2500 dpi", "Scan at 10000 dpi"])
+            self.assertTrue(all(s.infrared is None for s in found))   # the 135i's reading of its registers does not fit it
+            texts = " ".join(" ".join(s.todo) for s in found)
+            self.assertIn("Cmd+Q", texts)
+            for word in ("holder", "Windows", "Finish the recording", "Preparing film scanner", "1800", "900 dpi"):
+                self.assertNotIn(word, texts)
+        by_hand = " ".join(" ".join(s.todo) for s in plan.checks(m, "CyberView X", True))
+        self.assertIn("press Finish the recording", by_hand)
+        self.assertNotIn("Cmd+Q", by_hand)
+
     def test_devices_without_the_serial_number(self):
         tree = {"IORegistryEntryChildren": [
             {"idVendor": 0x07B3, "idProduct": 0x1436, "bcdDevice": 256, "USB Serial Number": "SECRET"}, {"idVendor": 1, "idProduct": 2}]}
         found = devices_of(tree)
         self.assertEqual([d["product"] for d in found], [0x1436])
+        others = {"IORegistryEntryChildren": [{"idVendor": 0x05E3, "idProduct": 0x0608}, {"idVendor": 0x05E3, "idProduct": 0x0144}, {"idVendor": 0x2770, "idProduct": 0x0144}]}
+        self.assertEqual([d["product"] for d in devices_of(others)], [0x0144])   # a hub of Genesys's is no scanner
         self.assertNotIn("SECRET", str(found))
 
 
@@ -1503,6 +1522,17 @@ class TestWindows(TesterCase):
         self.assertEqual(run.snapshot()["slot"], "Leave the film out.")
         self.assertIn("- USB: 2770:0119", run.report())
 
+    def test_an_rps_10m_on_a_mac_from_the_choice_to_the_report(self):
+        self.system = Pretend(0x0144, seconds=0.2)
+        run = self.run_ = self.fresh()
+        run.choose_scanner(0x0144)
+        self.assertEqual([p["kind"] for p in run.look()["programs"]], ["CyberView X"])
+        run.choose_program("/Pretend/CyberView X.app")
+        shot = run.snapshot()
+        self.assertEqual((shot["windowsOnly"], shot["slot"], shot["names"][0]), (False, "Leave the film out.", "Reflecta RPS 10M"))
+        self.assertIn("infrared", [c["id"] for c in shot["checks"] if c["usual"]])
+        self.assertIn("- USB: 05e3:0144", run.report())
+
     def test_a_primefilm_has_nothing_to_record_on_a_mac(self):
         self.system = Pretend(0x0119)
         run = self.fresh()
@@ -1517,7 +1547,7 @@ class TestWindows(TesterCase):
         every = [{"path": k, "name": k, "kind": k, "version": ""} for k in ("QuickScan Plus", "VueScan", "CyberView X")]
         here.programs = lambda: every
         run = Run(here, self.home, self.home)
-        for product, kinds in ((0x0119, {"VueScan", "CyberView X"}), (0x1825, {"VueScan", "QuickScan Plus"})):
+        for product, kinds in ((0x0119, {"VueScan", "CyberView X"}), (0x0144, {"VueScan", "CyberView X"}), (0x1825, {"VueScan", "QuickScan Plus"})):
             here.devices = lambda p=product: [{"product": p, "version": 0x100, "usb_name": ""}]
             run.choose_scanner(product)
             self.assertEqual({p["kind"] for p in run.look()["programs"]}, kinds)

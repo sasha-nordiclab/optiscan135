@@ -18,7 +18,7 @@ from optiscan.core import runlog
 from . import drive, infrared, plan
 from .mac import Problem, Unread
 
-VERSION = "0.12.0"
+VERSION = "0.13.0"
 END_SECONDS = 20                            # a program that was asked to quit and has not is stopped after this long
 FREE_GB = 10
 OFF_SECONDS = 30

@@ -1,15 +1,15 @@
 # Scanner tester
 
-An application for Mac and Windows, for owners of any Plustek OpticFilm scanner or a PrimeFilm 1800 AFL who want to help OptiScan support it. It needs no
+An application for Mac and Windows, for owners of any Plustek OpticFilm scanner, a PrimeFilm 1800 AFL or a Reflecta RPS 10M who want to help OptiScan support it. It needs no
 terminal: a checklist on the left, one step at a time on the right, one file on the Desktop at the end.
 
 Download for a Mac (Apple silicon or Intel) or a Windows PC: [releases](https://github.com/sasha-nordiclab/optiscan135/releases), "Scanner Tester".
 
 ## What it does
 
-1. Finds the scanner on USB and names the model (`plan.py`, 20 USB ids; other Plustek ones are tested under their USB id, paper scanners
+1. Finds the scanner on USB and names the model (`plan.py`, 21 USB ids; other Plustek ones are tested under their USB id, paper scanners
    are refused).
-2. Lets the person choose the scanning program they use: QuickScan Plus or VueScan, with a PrimeFilm 1800 AFL CyberView X or VueScan. SilverFast is not offered.
+2. Lets the person choose the scanning program they use: QuickScan Plus or VueScan, with a PrimeFilm 1800 AFL or a Reflecta RPS 10M CyberView X or VueScan. SilverFast is not offered.
 3. Asks what is written on the scanner (the 8300i SE and Ai look the same over USB) and which checks to make. The ones
    needed for that model are ticked: the less is known of it, the more of them.
 4. Watches the scanner being switched off for 30 seconds and on again, then records the USB traffic (`tools/usbtrace`) while
@@ -58,6 +58,17 @@ It pulls the bare strip in, so its steps (`_checks_strip`) speak of film and not
 vendor's driver waits for a sensor of the film's way without an end, and has been seen to hang there. Every step says what to do then.
 It is tested on Windows only: CyberView X for a Mac is a PowerPC program, and VueScan needs it. Our driver has no commands for it.
 
+## The Reflecta RPS 10M
+
+Pacific Image's PrimeFilm XAs under Reflecta's name (`05e3:0144`, which the RPS 10S has too, so the person is asked what is written
+on the scanner). It feeds the bare strip like the 1800 AFL and has the same kind of steps, with resolutions of its own: the
+basic scan at 5000 dpi, then with infrared (Magic Touch in CyberView X, Infrared clean in VueScan), 2500, 10000 dpi, three
+frames, two exposures (VueScan); not ticked multi-exposure, a slide, other resolutions, a cancelled scan. The tester cannot
+read from a recording whether its infrared was on. It is offered on a Mac and on Windows, with CyberView X or VueScan.
+It is another machine than the 1800 AFL: SCSI commands through a parallel port the USB chip stands for (SANE's
+`pieusb_usb.c`), with the vendor requests `04` and `0c` the recorders already know and the picture on a bulk pipe. Nobody
+has recorded one with the tester; whether the recorder for a Mac hears CyberView X is not known. Our driver has no commands for it.
+
 ## Try it and build it
 
     .venv/bin/python -m tools.tester.server --pretend 1b00
@@ -100,6 +111,7 @@ Privacy & Security > Open Anyway.
 | 1b00 | 120 Pro | not known | nothing but the id and 5300 dpi optical; Plustek and SilverFast support it on macOS | VueScan's and SilverFast's pages |
 | 2770:0119 | Pacific Image PrimeFilm 1800 AFL, MediaX SilverScan 1800AFL | SQ "Scan08" | the wire format, a register map, the order of a scan; no whole recording | [MattLD13/FilmScanner](https://github.com/MattLD13/FilmScanner), a real scanner; VueScan's page has the same id |
 | 05e3:0121 | the same name | not known | nothing; one source gives this id, no scanner with it has been seen | aalkaswan/1800i-reloaded |
+| 05e3:0144 | Reflecta RPS 10M, Pacific Image PrimeFilm XAs; Reflecta RPS 10S | not known | scans, after a short trial by one owner (model number `48`); no recording of its own program | SANE `pieusb` (`pieusb.conf.in`, sane-devel 2021-08); the ids from VueScan's pages |
 
 The ids without a vendor are Plustek's, `07b3`. The PrimeFilm 1800, 1800i and 1800u (`05e3:0120`) are other machines and not in the list.
 
@@ -135,6 +147,9 @@ the start. VueScan may refuse to run as a copy too, or ask for its licence again
 
 ## Versions
 
+- **0.13.0** (2027-01-01). The Reflecta RPS 10M (Pacific Image PrimeFilm XAs), on a Mac and on Windows, with CyberView X or VueScan: the
+  steps of the 1800 AFL at 5000, 2500 and 10000 dpi, a scan with infrared, and not ticked multi-exposure. The other scanners are
+  tested as before. Run only with the made-up scanner; not released.
 - **0.12.0** (2026-12-27). The PrimeFilm 1800 AFL of Pacific Image, on Windows, with CyberView X or VueScan: opening, the film in and
   out, a preview, 1800 and 900 dpi, three frames, two exposures (VueScan); not ticked a slide, other resolutions, a cancelled
   scan. Only programs that can drive the chosen scanner are offered. The Plustek scanners are tested as before. Run only with

@@ -107,7 +107,7 @@ function checksStep() {
   const label = el("input", { type: "text", id: "label", value: state.label, maxLength: 100, placeholder: state.names[0] || state.scanner.name });
   if (state.names.length) label.setAttribute("list", "names");
   return [el("label", { class: "name" }, "Name written on the scanner", label), el("datalist", { id: "names" }, ...state.names.map((n) => el("option", { value: n }))),
-    state.names.length ? el("p", { class: "dim" }, `${state.names.join(" and ")} look the same over USB, so please write which one you have.`) : null,
+    state.names.length ? el("p", { class: "dim" }, `${state.names.length > 2 ? `${state.names.slice(0, -1).join(", ")} and ${state.names.at(-1)}` : state.names.join(" and ")} look the same over USB, so please write which one you have.`) : null,
     el("div", { class: "checks" }, ...state.checks.map(box)),
     el("div", { class: "row" }, button("Save and go on", () => act("checks", { checks: [...document.querySelectorAll(".check-box:checked")].map((c) => c.value), label: $("label").value }, goNext), true))];
 }

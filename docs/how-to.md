@@ -342,8 +342,8 @@ The Fujifilm Frontier SP-500 has gone the first half of this way: a driver in `o
   the resolutions, the profile `of`) it inherits from `ByHand` in `optiscan/plustek/model8200i/editor8200i.py`.
 - Write that class first, playing a stored picture. Then the editor can be tried before a byte is sent to the scanner:
   name the class in `SIMULATED` of `app/server.py` and start with `--simulate-model <name>`.
-- The Scanner Tester records one scanner of another maker, the PrimeFilm 1800 AFL, on Windows. The driver has no
-  commands for it.
+- The Scanner Tester records two scanners of another maker: the PrimeFilm 1800 AFL, on Windows, and the Reflecta RPS 10M.
+  The driver has no commands for them.
 
 **What is not known:**
 

@@ -1,4 +1,4 @@
-"""What the scanner tester knows: Plustek's film scanners and one of Pacific Image by USB id and what is known of each, the scanning programs it
+"""What the scanner tester knows: Plustek's film scanners and two of Pacific Image by USB id and what is known of each, the scanning programs it
 can record, and the checks of a test. Data and texts only; nothing here touches the Mac or the scanner. Where each
 model's line comes from: tools/tester/README.md, "The models"."""
 
@@ -58,6 +58,8 @@ MODELS = {
                   top=1800, wanted=True, vendor=SQ, programs=("CyberView X", "VueScan"), windows_only=True, strip=True),
     0x0121: Model("PrimeFilm 1800 AFL (id 05e3:0121)", False, "", NOTHING, "One source gives a PrimeFilm 1800 AFL this id; nobody has shown such a scanner. It is tested on Windows only.",
                   top=1800, vendor=GENESYS, programs=("CyberView X", "VueScan"), windows_only=True, strip=True),
+    0x0144: Model("Reflecta RPS 10M", True, "", SCANS, "Made by Pacific Image, who sell it as PrimeFilm XAs; the Reflecta RPS 10S has the same USB id. SANE's pieusb has scanned with one owner's; no recording of its own program is published.",
+                  top=10000, names=("Reflecta RPS 10M", "Pacific Image PrimeFilm XAs", "Reflecta RPS 10S"), wanted=True, vendor=GENESYS, programs=("CyberView X", "VueScan"), strip=True),
 }
 # One id, two machines: the version number of the USB device tells them apart (SANE, pyopticfilm).
 VERSIONS = {(0x0C3A, 0x0400): ("v1", "GL843"), (0x0C3A, 0x0605): ("v2", "GL845"),
@@ -352,7 +354,7 @@ def checks(m: Model, program: str, by_hand: bool = False) -> list[Step]:
     if program == OWN:
         return trials(m)
     if m.strip:
-        return _checks_strip(m, program)
+        return _checks_strip(m, program, by_hand)
     quit_it = f"Quit {program} with Cmd+Q. Closing its window is not enough."
     opens = f"Press Start recording. {program} opens by itself; do not open it yourself."
     if by_hand:
@@ -422,21 +424,47 @@ def checks(m: Model, program: str, by_hand: bool = False) -> list[Step]:
     return new + [s._replace(usual=False) for s in out] if new else out   # an owner has sent all the others
 
 
-def _checks_strip(m: Model, program: str) -> list[Step]:
-    """The PrimeFilm 1800 AFL: no holder, the scanner pulls the strip in and moves it from frame to frame. On Windows only.
-    There is no scan without film: the vendor's driver waits for a sensor of the film's way without an end."""
+# A scanner that feeds the strip itself, by its highest resolution: the basic scan, the second resolution, the other ones,
+# and what its program has been seen to say while it hangs.
+_STRIP = {1800: (1800, 900, "300, 450 and 600", " (CyberView X may say Preparing film scanner)"),
+          10000: (5000, 2500, "1250, 2000 and 3333", "")}
+
+
+def _checks_strip(m: Model, program: str, by_hand: bool = True) -> list[Step]:
+    """The PrimeFilm 1800 AFL (on Windows only) and the Reflecta RPS 10M: no holder, the scanner pulls the strip in and moves
+    it from frame to frame. There is no scan without film: the 1800 AFL's driver waits for a sensor of the film's way without
+    an end. The RPS 10M has infrared; the tester cannot read from a recording whether it was on."""
     vue = program == "VueScan"
-    opens = f"Press Start recording and answer Yes when Windows asks. When this page says Recording, open {program}."
-    if not vue:
-        opens += " If yours opens only from inside another program, such as Photoshop, open it there."
-    quit_it = f"Close {program}, come back here and press Finish the recording."
+    basic, low, others, says = _STRIP[m.top]
+    if by_hand:
+        opens = f"Press Start recording and answer Yes when Windows asks. When this page says Recording, open {program}."
+        if not vue:
+            opens += " If yours opens only from inside another program, such as Photoshop, open it there."
+        quit_it = f"Close {program}, come back here and press Finish the recording."
+        ends = "close the program, press Finish the recording"
+    else:
+        opens = f"Press Start recording. {program} opens by itself; do not open it yourself."
+        quit_it = f"Quit {program} with Cmd+Q. Closing its window is not enough."
+        ends = "quit the program"
     film = "Put a strip of colour negative into the slot the way you always do and let the scanner pull it in. Take a strip you can spare."
     out = f"Bring the film out with {program}'s eject command. Do not pull it."
-    stuck = ("If nothing moves and nothing changes for five minutes (CyberView X may say Preparing film scanner), switch the scanner off, close the program, press Finish the recording "
+    stuck = (f"If nothing moves and nothing changes for five minutes{says}, switch the scanner off, {ends} "
              "and write so in the note: that is worth knowing too. Then switch it on, bring the film out and record the step again.")
     colour = "Choose colour negative and 16 bits per colour (48 bit), if they are offered."
-    plain = "Switch off multi-exposure, dust removal and every other correction you can." if vue else "Switch off every correction of the picture you can (GEM, ROC, auto colour)."
+    near = "" if basic == m.top else ", or the nearest that is offered"
+    if vue:
+        plain = "Switch off multi-exposure, dust removal and every other correction you can."
+        ir_on = ("On the Input tab set Media to Color negative. On the Filter tab set Infrared clean to Medium. "
+                 "If there is no Filter tab, press More at the bottom of the window.")
+        many = "On the Input tab tick Multi exposure."
+    elif m.infrared:
+        plain = "Switch off every correction of the picture you can (Magic Touch, multiple exposure, auto colour)."
+        ir_on = "Switch on Magic Touch, the dust removal with infrared, in the program's scan settings."
+        many = "Switch on multiple exposure in the program's scan settings. If it is not there, quit the program and skip this step."
+    else:
+        plain = "Switch off every correction of the picture you can (GEM, ROC, auto colour)."
     lone = "Scan one frame and save it."
+    again = "Scan the same frame and save it."
     out_steps = [
         Step("open", "Open and close the program", "record", "What the program sends before any scan: it wakes the scanner and reads its state.",
              ("Leave the film out.", opens, "Wait until it shows the scanner as ready. Do not preview or scan.", quit_it)),
@@ -444,24 +472,37 @@ def _checks_strip(m: Model, program: str) -> list[Step]:
              (opens, film, "Wait until the scanner is quiet. If the program begins a preview by itself, let it finish.", out, quit_it, stuck)),
         Step("preview", "Preview one frame", "record", "The warm-up, the calibration and the focus, with little image data after them.",
              (opens, film, "Make one preview of the first frame. Do not scan.", out, quit_it, stuck), True, least=300_000),
-        Step("plain", f"Scan at {m.top} dpi", "record", "The scan that matters most: the full resolution with its calibration, focus and exposure.",
-             (opens, film, f"Choose {m.top} dpi. {colour}", plain, lone, out, quit_it, stuck), True),
-        Step("low", "Scan at 900 dpi", "record", "A second resolution shows which settings change with it.",
-             (opens, film, f"Choose 900 dpi, or the nearest that is offered. {colour}", plain, "Scan the same frame and save it.", out, quit_it, stuck), True, least=1_000_000),
-        Step("frames", "Scan three frames in a row", "record", "How the film goes from one frame to the next and how the scanner finds the edge of a frame.",
-             (opens, film, "Choose 900 dpi and scan the first three frames one after another, as a batch if the program can.", out, quit_it, "Write in the note whether the frames were cut right.", stuck), True, least=1_000_000),
+        Step("plain", f"Scan at {basic} dpi", "record", "The scan that matters most: the full resolution with its calibration, focus and exposure." if basic == m.top
+             else "The basic scan: warm-up, calibration, exposure and colour.",
+             (opens, film, f"Choose {basic} dpi{near}. {colour}", plain, lone, out, quit_it, stuck), True),
     ]
+    if m.infrared:
+        out_steps.append(Step("infrared", "Scan with infrared", "record", "Shows how the infrared light is switched and read.",
+                              (opens, film, f"Choose {basic} dpi{near}. {colour}", ir_on, again, out, quit_it,
+                               "Switch the dust removal off again the next time you open the program.", stuck), True))
+    out_steps.append(Step("low", f"Scan at {low} dpi", "record", "A second resolution shows which settings change with it.",
+                          (opens, film, f"Choose {low} dpi, or the nearest that is offered. {colour}", plain, again, out, quit_it, stuck), True, least=1_000_000))
+    if basic != m.top:
+        out_steps.append(Step("top", f"Scan at {m.top} dpi", "record", "The highest resolution: the slowest motor and the whole sensor. The recording can be several GB.",
+                              (opens, film, f"Choose {m.top} dpi. {colour}", plain, lone, out, quit_it, stuck), True))
+    out_steps.append(Step("frames", "Scan three frames in a row", "record", "How the film goes from one frame to the next and how the scanner finds the edge of a frame.",
+                          (opens, film, f"Choose {low} dpi and scan the first three frames one after another, as a batch if the program can.", out, quit_it,
+                           "Write in the note whether the frames were cut right.", stuck), True, least=1_000_000))
     if vue:
         out_steps.append(Step("lock", "Scan with two exposures", "record", "The same frame with the usual and with twice the exposure shows how the scanner sets its light.",
-                              (opens, film, "Choose 900 dpi and press Preview.",
+                              (opens, film, f"Choose {low} dpi and press Preview.",
                                "On the Input tab tick Lock exposure. If it is not there, set Options on the Input tab to Professional; if it still is not there, close VueScan and skip this step.",
                                "Scan one frame.", "Under Lock exposure there is now RGB exposure with a number. Type a number twice as large and scan the same frame again.",
                                out, quit_it, "Write both numbers in the note. Untick Lock exposure the next time you open VueScan.", stuck), True, least=1_000_000))
+    if m.infrared:
+        out_steps.append(Step("exposure", "Scan with multi-exposure", "record", "The second, longer exposure shows how far the sensor and the light can go.",
+                              (opens, film, f"Choose {low} dpi. {colour}", many, lone, out, quit_it,
+                               "Switch multi-exposure off again the next time you open the program.", stuck), True, usual=False, least=1_000_000))
     out_steps += [
         Step("slides", "Scan a mounted slide", "record", "A slide goes in another way and is exposed differently.",
-             (opens, "Put a mounted slide in the way you always do and choose positive.", f"Scan it at {m.top} dpi.", "Take the slide out.", quit_it, stuck), True, usual=False),
+             (opens, "Put a mounted slide in the way you always do and choose positive.", f"Scan it at {basic} dpi.", "Take the slide out.", quit_it, stuck), True, usual=False),
         Step("ladder", "Scan at other resolutions", "record", "Each resolution has its own motor speed and sensor timing.",
-             (opens, film, "Scan the same frame at 300, 450 and 600 dpi, one after another. Leave out what is not offered.", out, quit_it,
+             (opens, film, f"Scan the same frame at {others} dpi, one after another. Leave out what is not offered.", out, quit_it,
               "Write the resolutions you scanned, in order, in the note.", stuck), True, usual=False, least=300_000),
         Step("cancel", "Cancel a scan", "record", "How the program stops a running scan.",
              (opens, film, f"Start a scan at {m.top} dpi. When the picture begins to come, press Cancel in the program.", "Wait until the scanner is quiet.", out, quit_it, stuck), usual=False),
